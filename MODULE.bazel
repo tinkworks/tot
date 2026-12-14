@@ -22,7 +22,6 @@ crate.from_cargo(
         "//:Cargo.toml",
         "//apps/tot:Cargo.toml",
         "//crates/tot-attest:Cargo.toml",
-        "//crates/tot-boundary-example:Cargo.toml",  # strip:boundary-example
         "//crates/tot-classify:Cargo.toml",
         "//crates/tot-client:Cargo.toml",
         "//crates/tot-core:Cargo.toml",
@@ -33,8 +32,6 @@ crate.from_cargo(
         "//crates/tot-testkit:Cargo.toml",
         "//crates/tot-tls:Cargo.toml",
         "//crates/tot-tokens:Cargo.toml",
-        "//crates/tot-tunnel:Cargo.toml",  # strip:tunnel
-        "//crates/tot-web:Cargo.toml",  # strip:web
     ],
 )
 use_repo(crate, "crates")

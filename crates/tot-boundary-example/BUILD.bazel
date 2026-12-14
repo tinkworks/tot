@@ -1,7 +1,0 @@
-load("//bazel:crate.bzl", "tot_library")
-
-exports_files(["Cargo.toml"])
-
-tot_library(
-    name = "tot-boundary-example",
-)

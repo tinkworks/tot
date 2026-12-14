@@ -22,7 +22,6 @@ rust_binary(
         "//crates/tot-telemetry",
         "//crates/tot-tls",
         "//crates/tot-tokens",
-        "//crates/tot-tunnel",  # strip:tunnel
     ],
 )
 
@@ -72,7 +71,6 @@ rust_test(
         "//crates/tot-telemetry",
         "//crates/tot-tls",
         "//crates/tot-tokens",
-        "//crates/tot-tunnel",  # strip:tunnel
         "//crates/tot-testkit",
     ],
 )

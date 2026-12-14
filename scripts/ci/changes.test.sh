@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Table test for changes.sh: each row is one expected output line (key=value), then the changed
 # paths. The formal-check rows read the checkout: tot-core's quota.rs has loom tests.
-# tot-tunnel has Kani harnesses. strip:tunnel
 set -euo pipefail
 here=$(dirname "$0")
 fail=0
@@ -18,8 +17,6 @@ check() {
 check rust=false docs/ci.md
 check rust=false CHANGELOG.md LICENSE-MIT
 check rust=true CONTRIBUTING.md
-check rust=false web/src/main.tsx # strip:web
-check rust=false .github/workflows/web.yml # strip:web
 check rust=false .github/workflows/audit.yml .github/workflows/new.yml
 check rust=true .github/workflows/release.yml
 check rust=false scripts/ci/vm.py scripts/ci/vm.test.sh ci/vm/provision.sh
@@ -46,7 +43,6 @@ check rust=true rust-toolchain.toml
 check rust=true .cargo/config.toml
 check rust=true .github/workflows/ci.yml
 check rust=true scripts/ci/changes.sh
-check rust=true desktop/src/main.rs # strip:desktop
 check rust=true docs/ci.md crates/tot-core/src/lib.rs
 check rust=false
 check tla=true docs/verification/JobLease.cfg
@@ -55,11 +51,6 @@ check tla=false docs/ci.md crates/tot-jobs/src/mem.rs
 check loom=true crates/tot-core/src/quota.rs
 check loom=true Cargo.lock
 check loom=false crates/tot-core/src/retry.rs docs/verification/JobLease.tla
-check kani=tot-tunnel crates/tot-tunnel/src/target.rs crates/tot-tunnel/src/allow.rs crates/tot-core/src/quota.rs # strip:tunnel
-check kani= crates/tot-core/src/retry.rs crates/tot-tunnel/Cargo.toml docs/verification/JobLease.tla # strip:tunnel
-check kani=tot-tunnel ci/tools.txt # strip:tunnel
-check kani=tot-tunnel scripts/verify.sh # strip:tunnel
-check loom=false crates/tot-boundary-example/Cargo.toml # strip:boundary-example
 check loom=true crates/tot-core/Cargo.toml
 check kani=
 check release=false apps/tot/src/main.rs crates/tot-core/src/lib.rs

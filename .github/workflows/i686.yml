@@ -40,8 +40,6 @@ jobs:
           crates=(
             tot-core
             tot-tokens
-            tot-tunnel # strip:tunnel
-            tot-boundary-example # strip:boundary-example
           )
           args=()
           for c in "${crates[@]}"; do args+=(-p "$c"); done

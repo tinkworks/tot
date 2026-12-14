@@ -8,7 +8,6 @@ use std::time::Duration;
 use tot_core::clock::lock;
 
 #[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))] // strip:web
 #[serde(rename_all = "camelCase")]
 pub struct TrafficStat {
     pub method: String,
