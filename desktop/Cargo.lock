@@ -3154,136 +3154,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rb-client"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "futures-util",
- "http",
- "http-body-util",
- "hyper",
- "hyper-util",
- "rb-core",
- "rb-telemetry",
- "rb-tls",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
- "tower",
- "tracing",
-]
-
-[[package]]
-name = "rb-core"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "rb-db"
-version = "0.1.0"
-dependencies = [
- "rb-core",
- "rb-tls",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "rb-desktop"
-version = "0.1.0"
-dependencies = [
- "rb-client",
- "rb-core",
- "rb-server",
- "rb-tls",
- "rune",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "rb-jobs"
-version = "0.1.0"
-dependencies = [
- "prometheus-client",
- "rb-core",
- "rb-db",
- "ring",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "rb-server"
-version = "0.1.0"
-dependencies = [
- "axum",
- "futures-util",
- "http",
- "hyper",
- "hyper-util",
- "rb-core",
- "rb-db",
- "rb-jobs",
- "rb-telemetry",
- "rb-tls",
- "rb-tokens",
- "serde",
- "serde_json",
- "tokio",
- "tokio-rustls",
- "tower",
- "tower-http",
- "tracing",
-]
-
-[[package]]
-name = "rb-telemetry"
-version = "0.1.0"
-dependencies = [
- "http",
- "prometheus-client",
- "thiserror 2.0.21",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "rb-tls"
-version = "0.1.0"
-dependencies = [
- "rcgen",
- "rustls",
- "rustls-pki-types",
- "thiserror 2.0.21",
- "webpki-roots",
-]
-
-[[package]]
-name = "rb-tokens"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "rb-core",
- "ring",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "rcgen"
 version = "0.14.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4535,6 +4405,136 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6769c452d71ba30696c6b37770c439a9cc9110f47f7d5cdbeda79840ef5ea31"
 dependencies = [
  "winnow",
+]
+
+[[package]]
+name = "tot-client"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tot-core",
+ "tot-telemetry",
+ "tot-tls",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "tot-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "tot-db"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "tokio",
+ "tot-core",
+ "tot-tls",
+ "tracing",
+]
+
+[[package]]
+name = "tot-desktop"
+version = "0.1.0"
+dependencies = [
+ "rune",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tot-client",
+ "tot-core",
+ "tot-server",
+ "tot-tls",
+]
+
+[[package]]
+name = "tot-jobs"
+version = "0.1.0"
+dependencies = [
+ "prometheus-client",
+ "ring",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tot-core",
+ "tot-db",
+ "tracing",
+]
+
+[[package]]
+name = "tot-server"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "http",
+ "hyper",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+ "tot-core",
+ "tot-db",
+ "tot-jobs",
+ "tot-telemetry",
+ "tot-tls",
+ "tot-tokens",
+ "tower",
+ "tower-http",
+ "tracing",
+]
+
+[[package]]
+name = "tot-telemetry"
+version = "0.1.0"
+dependencies = [
+ "http",
+ "prometheus-client",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "tot-tls"
+version = "0.1.0"
+dependencies = [
+ "rcgen",
+ "rustls",
+ "rustls-pki-types",
+ "thiserror 2.0.21",
+ "webpki-roots",
+]
+
+[[package]]
+name = "tot-tokens"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "ring",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tot-core",
 ]
 
 [[package]]

@@ -41,21 +41,21 @@ filegroup(
         exclude = ["**/__pycache__/**"] + SECRETS,
         exclude_directories = 1,
     ) + [
-        "//apps/rb:repo_files",
-        "//crates/rb-attest:repo_files",
-        "//crates/rb-boundary-example:repo_files",  # strip:boundary-example
-        "//crates/rb-classify:repo_files",
-        "//crates/rb-client:repo_files",
-        "//crates/rb-core:repo_files",
-        "//crates/rb-db:repo_files",
-        "//crates/rb-jobs:repo_files",
-        "//crates/rb-server:repo_files",
-        "//crates/rb-telemetry:repo_files",
-        "//crates/rb-testkit:repo_files",
-        "//crates/rb-tls:repo_files",
-        "//crates/rb-tokens:repo_files",
-        "//crates/rb-tunnel:repo_files",  # strip:tunnel
-        "//crates/rb-web:repo_files",  # strip:web
+        "//apps/tot:repo_files",
+        "//crates/tot-attest:repo_files",
+        "//crates/tot-boundary-example:repo_files",  # strip:boundary-example
+        "//crates/tot-classify:repo_files",
+        "//crates/tot-client:repo_files",
+        "//crates/tot-core:repo_files",
+        "//crates/tot-db:repo_files",
+        "//crates/tot-jobs:repo_files",
+        "//crates/tot-server:repo_files",
+        "//crates/tot-telemetry:repo_files",
+        "//crates/tot-testkit:repo_files",
+        "//crates/tot-tls:repo_files",
+        "//crates/tot-tokens:repo_files",
+        "//crates/tot-tunnel:repo_files",  # strip:tunnel
+        "//crates/tot-web:repo_files",  # strip:web
     ],
     visibility = ["//visibility:public"],
 )

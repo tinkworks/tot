@@ -1,0 +1,10 @@
+load("//bazel:crate.bzl", "tot_library")
+
+exports_files(["Cargo.toml"])
+
+tot_library(
+    name = "tot-tls",
+    dev_deps = [
+        "//crates/tot-testkit",
+    ],
+)

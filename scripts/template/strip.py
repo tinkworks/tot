@@ -78,25 +78,25 @@ COMPONENTS = {
             ".github/workflows/bazel.yml",
             "docs/bazel.md",
             "tools/ci-spikes/scripts/bazel-bench.py",
-            "apps/rb/BUILD.bazel",
-            "crates/rb-attest/BUILD.bazel",
-            "crates/rb-boundary-example/BUILD.bazel",
-            "crates/rb-classify/BUILD.bazel",
-            "crates/rb-client/BUILD.bazel",
-            "crates/rb-core/BUILD.bazel",
-            "crates/rb-db/BUILD.bazel",
-            "crates/rb-jobs/BUILD.bazel",
-            "crates/rb-server/BUILD.bazel",
-            "crates/rb-telemetry/BUILD.bazel",
-            "crates/rb-testkit/BUILD.bazel",
-            "crates/rb-tls/BUILD.bazel",
-            "crates/rb-tokens/BUILD.bazel",
-            "crates/rb-tunnel/BUILD.bazel",
-            "crates/rb-web/BUILD.bazel",
+            "apps/tot/BUILD.bazel",
+            "crates/tot-attest/BUILD.bazel",
+            "crates/tot-boundary-example/BUILD.bazel",
+            "crates/tot-classify/BUILD.bazel",
+            "crates/tot-client/BUILD.bazel",
+            "crates/tot-core/BUILD.bazel",
+            "crates/tot-db/BUILD.bazel",
+            "crates/tot-jobs/BUILD.bazel",
+            "crates/tot-server/BUILD.bazel",
+            "crates/tot-telemetry/BUILD.bazel",
+            "crates/tot-testkit/BUILD.bazel",
+            "crates/tot-tls/BUILD.bazel",
+            "crates/tot-tokens/BUILD.bazel",
+            "crates/tot-tunnel/BUILD.bazel",
+            "crates/tot-web/BUILD.bazel",
         ),
         edits=(
             Edit(
-                "apps/rb/tests/e2e.rs",
+                "apps/tot/tests/e2e.rs",
                 "    // Absolute: Bazel sets a path relative to the test's directory, and the release tests change it.\n"
                 "    std::path::absolute(&manifest).expect(\"an absolute manifest dir\").join(\"../..\")\n",
                 "    std::path::Path::new(&manifest).join(\"../..\")\n",
@@ -105,10 +105,10 @@ COMPONENTS = {
         leftovers=(r"(?i)\bbazel", r"(?i)buildbuddy"),
     ),
     "boundary-example": Component(
-        summary="crates/rb-boundary-example (the compiled unsafe-boundary example) and the Miri "
+        summary="crates/tot-boundary-example (the compiled unsafe-boundary example) and the Miri "
         "workflow that tests it; scripts/check-unsafe.sh then allows `unsafe` nowhere",
         paths=(
-            "crates/rb-boundary-example",
+            "crates/tot-boundary-example",
             ".github/workflows/miri.yml",
         ),
         edits=(
@@ -120,7 +120,7 @@ COMPONENTS = {
             ),
             Edit(
                 "docs/unsafe-boundaries.md",
-                "`crates/rb-boundary-example` is the compiled example.\n",
+                "`crates/tot-boundary-example` is the compiled example.\n",
                 "There is none yet; the template's example was stripped (docs/strip.md).\n",
             ),
             Edit(
@@ -133,8 +133,8 @@ COMPONENTS = {
             line("scripts/ci/dispatch.sh", "#               miri    miri"),
         ),
         leftovers=(
-            r"rb-boundary-example",
-            r"rb_boundary_example",
+            r"tot-boundary-example",
+            r"tot_boundary_example",
             r"miri\.yml",
             r"dispatch\.sh miri|`miri`",
         ),
@@ -178,8 +178,8 @@ COMPONENTS = {
                 " The desktop workflow builds nightly on macOS, Linux and Windows, and only\n"
                 "when something it depends on changed since the last successful nightly (or on demand).",
             ),
-            Edit("README.md", "`rb_client::loadgen`, and the desktop app's load card", "`rb_client::loadgen`"),
-            Edit("README.md", "`rb admin`, and the desktop app (traffic, health, embedded server)", "`rb admin`"),
+            Edit("README.md", "`tot_client::loadgen`, and the desktop app's load card", "`tot_client::loadgen`"),
+            Edit("README.md", "`tot admin`, and the desktop app (traffic, health, embedded server)", "`tot admin`"),
             Edit("README.md", "- **Gates:** `desktop/Cargo.toml` must match `workspace.package.version`, the commit must be on\n  `main`,", "- **Gates:** the commit must be on `main`,"),
             line("README.md", "- **Desktop app:** a macOS `.app` (ad-hoc signed), a Linux tar.gz and a Windows zip."),
             Edit(
@@ -187,9 +187,9 @@ COMPONENTS = {
                 "3. Optional repository variables: `RELEASE_DESKTOP=false` skips the desktop app,\n   `HOMEBREW_TAP=false` skips the tap.",
                 "3. Optional repository variable: `HOMEBREW_TAP=false` skips the tap.",
             ),
-            Edit("crates/rb-core/src/lib.rs", "the server, client, CLI and desktop app.", "the server, client and CLI."),
-            Edit("crates/rb-server/src/store.rs", "//! tests, demos and the desktop app's embedded server.", "//! tests and demos."),
-            Edit("apps/rb/tests/e2e.rs", "this checkout's Cargo.toml (and desktop/Cargo.toml) plus", "this checkout's Cargo.toml plus"),
+            Edit("crates/tot-core/src/lib.rs", "the server, client, CLI and desktop app.", "the server, client and CLI."),
+            Edit("crates/tot-server/src/store.rs", "//! tests, demos and the desktop app's embedded server.", "//! tests and demos."),
+            Edit("apps/tot/tests/e2e.rs", "this checkout's Cargo.toml (and desktop/Cargo.toml) plus", "this checkout's Cargo.toml plus"),
             Edit("changelog.d/README.md", ", `desktop/src/`", ""),
             Edit(
                 "docs/development.md",
@@ -201,15 +201,15 @@ COMPONENTS = {
             Edit("docs/development.md", "Bump them together, with Rune's toolchain (`desktop/`). Dependabot's", "Bump them together. Dependabot's"),
             Edit(
                 "scripts/release/notes.sh",
-                "The desktop app (\\`rb-desktop-*\\`) is ad-hoc signed on macOS: after unzipping, run\n"
-                "\\`xattr -dr com.apple.quarantine rust-build.app\\`. On Linux it needs \\`libxkbcommon-x11-0\\`,\n"
+                "The desktop app (\\`tot-desktop-*\\`) is ad-hoc signed on macOS: after unzipping, run\n"
+                "\\`xattr -dr com.apple.quarantine tot.app\\`. On Linux it needs \\`libxkbcommon-x11-0\\`,\n"
                 "\\`libwayland-client0\\` and a Vulkan driver. musl builds",
                 "musl builds",
             ),
         ),
         leftovers=(
             r"desktop/",
-            r"rb-desktop",
+            r"tot-desktop",
             r"desktop\.yml",
             r"RELEASE_DESKTOP",
             r"(?i)\bdesktop (app|workspace|crate|check|version)",
@@ -226,7 +226,7 @@ COMPONENTS = {
         ),
         edits=(
             line("AGENTS.md", "- `fuzz/` — cargo-fuzz targets for the network parsers: own workspace, pinned nightly (docs/fuzzing.md)."),
-            Edit("crates/rb-tunnel/src/target.rs", "// Found by the `tunnel_path` fuzz target: ", "// Found by fuzzing: "),
+            Edit("crates/tot-tunnel/src/target.rs", "// Found by the `tunnel_path` fuzz target: ", "// Found by fuzzing: "),
         ),
         leftovers=(
             r"fuzz/",
@@ -237,35 +237,35 @@ COMPONENTS = {
         ),
     ),
     "tunnel": Component(
-        summary="crates/rb-tunnel, `rb tunnel`, its e2e tests, metrics families and docs, and the "
+        summary="crates/tot-tunnel, `tot tunnel`, its e2e tests, metrics families and docs, and the "
         "fuzz targets for its parsers (tunnel_path, allow_rules) when fuzz/ stays",
         paths=(
-            "crates/rb-tunnel",
-            "apps/rb/src/cmd/tunnel.rs",
+            "crates/tot-tunnel",
+            "apps/tot/src/cmd/tunnel.rs",
             "fuzz/fuzz_targets/tunnel_path.rs",
             "fuzz/fuzz_targets/allow_rules.rs",
         ),
         edits=(
             Edit("AGENTS.md", ", TLS tunnel", ""),
-            Edit("AGENTS.md", "`#![deny(clippy::arithmetic_side_effects)]`\n  (`rb_tunnel::target`) and uses", "`#![deny(clippy::arithmetic_side_effects)]` and\n  uses"),
-            line("AGENTS.md", "- `crates/rb-tunnel` — TLS tunnel server/client: raw 1:1 and HTTP/2-multiplexed modes (`server.rs`, `client.rs`), target allowlist (`allow.rs`), stream path codec (`target.rs`), relay + idle timeout (`io.rs`)."),
+            Edit("AGENTS.md", "`#![deny(clippy::arithmetic_side_effects)]`\n  (`tot_tunnel::target`) and uses", "`#![deny(clippy::arithmetic_side_effects)]` and\n  uses"),
+            line("AGENTS.md", "- `crates/tot-tunnel` — TLS tunnel server/client: raw 1:1 and HTTP/2-multiplexed modes (`server.rs`, `client.rs`), target allowlist (`allow.rs`), stream path codec (`target.rs`), relay + idle timeout (`io.rs`)."),
             Edit("Cargo.toml", '"tls", "tunnel", "server"', '"tls", "server"'),
-            Edit("apps/rb/Cargo.toml", "load generator, TLS tunnel, certs", "load generator, certs"),
-            Edit("apps/rb/README.md", "load generator, TLS tunnel, certs", "load generator, certs"),
-            Edit("apps/rb/src/main.rs", "load generator, TLS tunnel", "load generator"),
-            Edit("crates/rb-server/src/api.rs", "/// aren't the API server, such as `rb tunnel --metrics-addr`.", "/// aren't the API server."),
-            Edit("crates/rb-telemetry/src/lib.rs", "with the HTTP, WebSocket and tunnel\n//!   families the server and tunnel record into,", "with the HTTP and WebSocket\n//!   families the server records into,"),
-            Edit("crates/rb-tls/Cargo.toml", "for servers, clients and tunnels;", "for servers and clients;"),
-            Edit("crates/rb-tls/README.md", "for servers, clients and tunnels;", "for servers and clients;"),
-            Edit("crates/rb-tls/src/lib.rs", "; empty for raw tunnels).", "; empty for none)."),
+            Edit("apps/tot/Cargo.toml", "load generator, TLS tunnel, certs", "load generator, certs"),
+            Edit("apps/tot/README.md", "load generator, TLS tunnel, certs", "load generator, certs"),
+            Edit("apps/tot/src/main.rs", "load generator, TLS tunnel", "load generator"),
+            Edit("crates/tot-server/src/api.rs", "/// aren't the API server, such as `tot tunnel --metrics-addr`.", "/// aren't the API server."),
+            Edit("crates/tot-telemetry/src/lib.rs", "with the HTTP, WebSocket and tunnel\n//!   families the server and tunnel record into,", "with the HTTP and WebSocket\n//!   families the server records into,"),
+            Edit("crates/tot-tls/Cargo.toml", "for servers, clients and tunnels;", "for servers and clients;"),
+            Edit("crates/tot-tls/README.md", "for servers, clients and tunnels;", "for servers and clients;"),
+            Edit("crates/tot-tls/src/lib.rs", "; empty for raw tunnels).", "; empty for none)."),
             Edit("README.md", ", a TLS tunnel", ""),
             Edit("README.md", "HTTP/2 and a TLS tunnel.", "HTTP/2.", after=("desktop",)),
             Edit("README.md", "TLS everywhere, HTTP/2.", "TLS everywhere and HTTP/2.", after=("desktop",)),
             Edit("README.md", "`loadgen`, `tunnel server|client`, `cert`", "`loadgen`, `cert`"),
-            line("README.md", "cargo run -p rb -- tunnel server --listen :9443 --upstream 127.0.0.1:8080 --cert certs/cert.pem --key certs/key.pem"),
-            line("README.md", "cargo run -p rb -- tunnel client --listen 127.0.0.1:9000 --remote 127.0.0.1:9443 --ca certs/cert.pem"),
-            Edit("README.md", "`rb-tls`, `rb-tunnel`, HTTP/2", "`rb-tls`, HTTP/2"),
-            Edit("docs/development.md", "  (`rb-tunnel` `target`, `rb-core` `paginator`), a rule agrees with a naive reference\n  (`rb-tunnel` `allow`), a computation", "  (`rb-core` `paginator`), a computation"),
+            line("README.md", "cargo run -p tot -- tunnel server --listen :9443 --upstream 127.0.0.1:8080 --cert certs/cert.pem --key certs/key.pem"),
+            line("README.md", "cargo run -p tot -- tunnel client --listen 127.0.0.1:9000 --remote 127.0.0.1:9443 --ca certs/cert.pem"),
+            Edit("README.md", "`tot-tls`, `tot-tunnel`, HTTP/2", "`tot-tls`, HTTP/2"),
+            Edit("docs/development.md", "  (`tot-tunnel` `target`, `tot-core` `paginator`), a rule agrees with a naive reference\n  (`tot-tunnel` `allow`), a computation", "  (`tot-core` `paginator`), a computation"),
             Edit(
                 "docs/development.md",
                 "A model over real sockets (the tunnel's\n`sockets` module: an HTTP/2 tunnel and a counting echo upstream) costs tens of milliseconds a case,\nso it is named outside",
@@ -274,24 +274,24 @@ COMPONENTS = {
             Edit(
                 "docs/fuzzing.md",
                 " The first run of `tunnel_path` found one: `%5Bz` decoded to the host\n"
-                "`[z`, which encoded back as `z` (`rb_tunnel::target`, test `a_bracket_in_a_decoded_host_is_refused`).",
+                "`[z`, which encoded back as `z` (`tot_tunnel::target`, test `a_bracket_in_a_decoded_host_is_refused`).",
             ),
-            Edit("docs/timing-tests.md", "\nThe tunnel tests (`rb_tunnel` unit tests and `settle` in `apps/rb/tests/e2e.rs`) wait for\nconnections to close the same way.\n"),
-            Edit("scripts/release/update-brew-formula.sh", "load generator and TLS tunnel (rb)", "and load generator (rb)"),
+            Edit("docs/timing-tests.md", "\nThe tunnel tests (`tot_tunnel` unit tests and `settle` in `apps/tot/tests/e2e.rs`) wait for\nconnections to close the same way.\n"),
+            Edit("scripts/release/update-brew-formula.sh", "load generator and TLS tunnel (tot)", "and load generator (tot)"),
         ),
         leftovers=(
-            r"rb-tunnel",
-            r"rb_tunnel",
+            r"tot-tunnel",
+            r"tot_tunnel",
             r"(?i)\btunnel",
             r"tunnel_path|allow_rules",
         ),
     ),
     "web": Component(
-        summary="the web UI (web/, crates/rb-web, the `web` feature, the ts-rs `ts` features), "
+        summary="the web UI (web/, crates/tot-web, the `web` feature, the ts-rs `ts` features), "
         "its workflow, its release and Docker build stages, Makefile targets",
         paths=(
             "web",
-            "crates/rb-web",
+            "crates/tot-web",
             ".github/workflows/web.yml",
         ),
         edits=(
@@ -305,22 +305,22 @@ COMPONENTS = {
                 "  `bunx shadcn add <name>` (the project is initialized with `-b radix`).\n",
             ),
             line("AGENTS.md", "make web-test                # web: lint, types, unit tests + coverage gate, knip, build (bun)"),
-            line("AGENTS.md", "make web-e2e                 # web: Playwright + axe against rb serve --features web"),
-            line("AGENTS.md", "- `crates/rb-web` — embeds `web/dist` (feature `web` on `apps/rb`); `rb_server::router_with_fallback` mounts it."),
+            line("AGENTS.md", "make web-e2e                 # web: Playwright + axe against tot serve --features web"),
+            line("AGENTS.md", "- `crates/tot-web` — embeds `web/dist` (feature `web` on `apps/tot`); `tot_server::router_with_fallback` mounts it."),
             Edit(
                 "AGENTS.md",
                 "- `web/` — TypeScript SPA (bun 1.4.5): `src/routes/` (TanStack file routes), `src/api/` (client behind\n"
                 "  an `ApiClient` interface; `gen/` is ts-rs output, never hand-edited), `src/components/ui/` (vendored\n"
-                "  shadcn, `-b radix`), `test/` (bun:test + fakes), `e2e/` (Playwright + axe against `rb serve`).\n",
+                "  shadcn, `-b radix`), `test/` (bun:test + fakes), `e2e/` (Playwright + axe against `tot serve`).\n",
             ),
             Edit("README.md", "`valkey`, `web`; what releases", "`valkey`; what releases"),
             Edit("README.md", " (web UI included):", ":"),
             Edit("README.md", "docs- or web-only PRs skip", "docs-only PRs skip"),
             Edit(
                 "README.md",
-                " `rb-web` embeds\n"
+                " `tot-web` embeds\n"
                 "  `web/dist` in a checkout; for the packaged crate the release copies the built UI into the\n"
-                "  crate's gitignored `dist/`, which its `include` packages, so a published `rb-web` serves the UI.\n"
+                "  crate's gitignored `dist/`, which its `include` packages, so a published `tot-web` serves the UI.\n"
                 "  cargo counts that copy as uncommitted, so `publish.sh` passes `--allow-dirty` only after\n"
                 "  checking that git shows no modified or untracked file.",
             ),
@@ -328,18 +328,18 @@ COMPONENTS = {
             Edit("CONTRIBUTING.md", ", plus `make web-test` if you touched `web/`", ""),
             Edit(".github/pull_request_template.md", " `make web-test`,", ""),
             Edit(".github/workflows/release.yml", "TLS, WebSockets, web UI", "TLS, WebSockets"),
-            Edit("apps/rb/Cargo.toml", " (what `--features web` mounts)", ""),
-            Edit("apps/rb/tests/e2e.rs", "    // What `rb serve --features web` mounts: here a stand-in for the embedded UI.\n", "    // A stand-in for an app mounted behind the API (a single-page UI, say).\n"),
-            Edit("apps/rb/tests/e2e.rs", "// rb-web packages the release's copy of web/dist from its gitignored dist/, which cargo counts as\n// uncommitted.", "// A crate can package a generated, gitignored file, which cargo counts as uncommitted."),
+            Edit("apps/tot/Cargo.toml", " (what `--features web` mounts)", ""),
+            Edit("apps/tot/tests/e2e.rs", "    // What `tot serve --features web` mounts: here a stand-in for the embedded UI.\n", "    // A stand-in for an app mounted behind the API (a single-page UI, say).\n"),
+            Edit("apps/tot/tests/e2e.rs", "// tot-web packages the release's copy of web/dist from its gitignored dist/, which cargo counts as\n// uncommitted.", "// A crate can package a generated, gitignored file, which cargo counts as uncommitted."),
             Edit("changelog.d/README.md", ", `web/src/`", ""),
             Edit("ci/Dockerfile", ", Valkey and the web UI.", " and Valkey."),
             Edit("AGENTS.md", ", the TS\n  types (`make types`).", "."),
             Edit("scripts/lint.sh", "isn't Rust or the web UI:", "isn't Rust:"),
-            Edit("crates/rb-server/src/api.rs", " This is how `rb serve --features web` mounts the\n/// embedded web UI.", ""),
+            Edit("crates/tot-server/src/api.rs", " This is how `tot serve --features web` mounts the\n/// embedded web UI.", ""),
             Edit("docs/ci.md", "a docs- or web-only PR", "a docs-only PR"),
             Edit("docs/ci.md", " `web`: `web`, `e2e`.", ""),
             Edit("docs/ci.md", " `web`,", ""),
-            Edit("scripts/release/publish.sh", "(rb-web's dist/, the release's copy of web/dist)", "(a crate's generated dist/, say)"),
+            Edit("scripts/release/publish.sh", "(tot-web's dist/, the release's copy of web/dist)", "(a crate's generated dist/, say)"),
             line("scripts/ci/dispatch.sh", "#               web     web,e2e"),
             Edit(".github/workflows/ci.yml", "# Docs- or web-only PR:", "# Docs-only PR:", every=True),
             Edit(".github/workflows/hosts.yml", "# Docs- or web-only PR,", "# Docs-only PR,"),
@@ -347,8 +347,8 @@ COMPONENTS = {
             Edit(".github/workflows/ci-tick.yml", '"Release","Web"]', '"Release"]'),
         ),
         leftovers=(
-            r"rb-web",
-            r"rb_web",
+            r"tot-web",
+            r"tot_web",
             r"(?<![\w.-])web/",
             r"web\.yml",
             r"web-dist",

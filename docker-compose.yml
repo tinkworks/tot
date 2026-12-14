@@ -1,7 +1,7 @@
-# The local stack `rb devup` drives: Postgres, Valkey, an OpenTelemetry collector and the API.
-#   rb devup up            # all services, waits for health checks
-#   rb devup up postgres valkey && eval "$(rb devup env)" && cargo run -p rb --features full -- serve --migrate
-# Ports, user and password match `rb devup env` (an e2e test keeps them in step).
+# The local stack `tot devup` drives: Postgres, Valkey, an OpenTelemetry collector and the API.
+#   tot devup up            # all services, waits for health checks
+#   tot devup up postgres valkey && eval "$(tot devup env)" && cargo run -p tot --features full -- serve --migrate
+# Ports, user and password match `tot devup env` (an e2e test keeps them in step).
 
 services:
   postgres:
@@ -45,15 +45,15 @@ services:
       DATABASE_URL: postgres://appuser:apppass@postgres:5432/appdb?sslmode=disable
       VALKEY_URL: redis://valkey:6379
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-      RB_MIGRATE_ON_BOOT: "true"
-      RB_JOBS: "true"
+      TOT_MIGRATE_ON_BOOT: "true"
+      TOT_JOBS: "true"
     ports: ["127.0.0.1:8080:8080"]
     depends_on:
       postgres: { condition: service_healthy }
       valkey: { condition: service_healthy }
       otel-collector: { condition: service_started }
     healthcheck:
-      test: ["CMD", "/rb", "get", "http://127.0.0.1:8080/readyz"]
+      test: ["CMD", "/tot", "get", "http://127.0.0.1:8080/readyz"]
       interval: 2s
       timeout: 5s
       retries: 30

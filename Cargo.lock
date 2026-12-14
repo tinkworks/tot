@@ -1577,225 +1577,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
-name = "rb"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "bytes",
- "clap",
- "futures-util",
- "http",
- "rb-client",
- "rb-core",
- "rb-db",
- "rb-jobs",
- "rb-server",
- "rb-telemetry",
- "rb-testkit",
- "rb-tls",
- "rb-tokens",
- "rb-tunnel",
- "rb-web",
- "ring",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "rb-attest"
-version = "0.1.0"
-dependencies = [
- "rb-testkit",
- "ring",
- "tear-pbt",
- "thiserror",
-]
-
-[[package]]
-name = "rb-boundary-example"
-version = "0.1.0"
-
-[[package]]
-name = "rb-classify"
-version = "0.1.0"
-dependencies = [
- "rb-testkit",
- "tear-pbt",
-]
-
-[[package]]
-name = "rb-client"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "futures-util",
- "http",
- "http-body-util",
- "hyper",
- "hyper-util",
- "rb-core",
- "rb-telemetry",
- "rb-tls",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
- "tower",
- "tracing",
-]
-
-[[package]]
-name = "rb-core"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "loom",
- "serde",
- "serde_json",
- "tear-pbt",
- "ts-rs",
-]
-
-[[package]]
-name = "rb-db"
-version = "0.1.0"
-dependencies = [
- "crc32fast",
- "deadpool-postgres",
- "rb-core",
- "rb-tls",
- "redis",
- "thiserror",
- "tokio",
- "tokio-postgres",
- "tokio-rustls",
- "tracing",
-]
-
-[[package]]
-name = "rb-jobs"
-version = "0.1.0"
-dependencies = [
- "prometheus-client",
- "rb-core",
- "rb-db",
- "ring",
- "serde",
- "serde_json",
- "tear-pbt",
- "thiserror",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "rb-server"
-version = "0.1.0"
-dependencies = [
- "axum",
- "futures-util",
- "http",
- "hyper",
- "hyper-util",
- "rb-core",
- "rb-db",
- "rb-jobs",
- "rb-telemetry",
- "rb-tls",
- "rb-tokens",
- "serde",
- "serde_json",
- "tokio",
- "tokio-rustls",
- "tower",
- "tower-http",
- "tracing",
- "ts-rs",
-]
-
-[[package]]
-name = "rb-telemetry"
-version = "0.1.0"
-dependencies = [
- "http",
- "opentelemetry",
- "opentelemetry-http",
- "opentelemetry-otlp",
- "opentelemetry_sdk",
- "prometheus-client",
- "thiserror",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "rb-testkit"
-version = "0.1.0"
-
-[[package]]
-name = "rb-tls"
-version = "0.1.0"
-dependencies = [
- "rb-testkit",
- "rcgen",
- "rustls",
- "rustls-pki-types",
- "thiserror",
- "webpki-roots",
-]
-
-[[package]]
-name = "rb-tokens"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "rb-core",
- "ring",
- "serde",
- "serde_json",
- "tear-pbt",
- "thiserror",
- "ts-rs",
-]
-
-[[package]]
-name = "rb-tunnel"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "http",
- "http-body-util",
- "hyper",
- "hyper-util",
- "rb-core",
- "rb-telemetry",
- "rb-tls",
- "tear-pbt",
- "tokio",
- "tokio-rustls",
- "tracing",
-]
-
-[[package]]
-name = "rb-web"
-version = "0.1.0"
-dependencies = [
- "axum",
- "http",
- "http-body-util",
- "include_dir",
- "ring",
- "tokio",
- "tower",
- "tracing",
-]
-
-[[package]]
 name = "rcgen"
 version = "0.14.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2421,6 +2202,225 @@ dependencies = [
  "libc",
  "pin-project-lite",
  "tokio",
+]
+
+[[package]]
+name = "tot"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "bytes",
+ "clap",
+ "futures-util",
+ "http",
+ "ring",
+ "serde_json",
+ "tokio",
+ "tot-client",
+ "tot-core",
+ "tot-db",
+ "tot-jobs",
+ "tot-server",
+ "tot-telemetry",
+ "tot-testkit",
+ "tot-tls",
+ "tot-tokens",
+ "tot-tunnel",
+ "tot-web",
+ "tracing",
+]
+
+[[package]]
+name = "tot-attest"
+version = "0.1.0"
+dependencies = [
+ "ring",
+ "tear-pbt",
+ "thiserror",
+ "tot-testkit",
+]
+
+[[package]]
+name = "tot-boundary-example"
+version = "0.1.0"
+
+[[package]]
+name = "tot-classify"
+version = "0.1.0"
+dependencies = [
+ "tear-pbt",
+ "tot-testkit",
+]
+
+[[package]]
+name = "tot-client"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tot-core",
+ "tot-telemetry",
+ "tot-tls",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "tot-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "loom",
+ "serde",
+ "serde_json",
+ "tear-pbt",
+ "ts-rs",
+]
+
+[[package]]
+name = "tot-db"
+version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "deadpool-postgres",
+ "redis",
+ "thiserror",
+ "tokio",
+ "tokio-postgres",
+ "tokio-rustls",
+ "tot-core",
+ "tot-tls",
+ "tracing",
+]
+
+[[package]]
+name = "tot-jobs"
+version = "0.1.0"
+dependencies = [
+ "prometheus-client",
+ "ring",
+ "serde",
+ "serde_json",
+ "tear-pbt",
+ "thiserror",
+ "tokio",
+ "tot-core",
+ "tot-db",
+ "tracing",
+]
+
+[[package]]
+name = "tot-server"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "http",
+ "hyper",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+ "tot-core",
+ "tot-db",
+ "tot-jobs",
+ "tot-telemetry",
+ "tot-tls",
+ "tot-tokens",
+ "tower",
+ "tower-http",
+ "tracing",
+ "ts-rs",
+]
+
+[[package]]
+name = "tot-telemetry"
+version = "0.1.0"
+dependencies = [
+ "http",
+ "opentelemetry",
+ "opentelemetry-http",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
+ "prometheus-client",
+ "thiserror",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "tot-testkit"
+version = "0.1.0"
+
+[[package]]
+name = "tot-tls"
+version = "0.1.0"
+dependencies = [
+ "rcgen",
+ "rustls",
+ "rustls-pki-types",
+ "thiserror",
+ "tot-testkit",
+ "webpki-roots",
+]
+
+[[package]]
+name = "tot-tokens"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "ring",
+ "serde",
+ "serde_json",
+ "tear-pbt",
+ "thiserror",
+ "tot-core",
+ "ts-rs",
+]
+
+[[package]]
+name = "tot-tunnel"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "tear-pbt",
+ "tokio",
+ "tokio-rustls",
+ "tot-core",
+ "tot-telemetry",
+ "tot-tls",
+ "tracing",
+]
+
+[[package]]
+name = "tot-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "http",
+ "http-body-util",
+ "include_dir",
+ "ring",
+ "tokio",
+ "tower",
+ "tracing",
 ]
 
 [[package]]

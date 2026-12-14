@@ -38,10 +38,10 @@ jobs:
         run: |
           set -euo pipefail
           crates=(
-            rb-core
-            rb-tokens
-            rb-tunnel # strip:tunnel
-            rb-boundary-example # strip:boundary-example
+            tot-core
+            tot-tokens
+            tot-tunnel # strip:tunnel
+            tot-boundary-example # strip:boundary-example
           )
           args=()
           for c in "${crates[@]}"; do args+=(-p "$c"); done

@@ -1,0 +1,12 @@
+load("//bazel:crate.bzl", "tot_library")
+
+exports_files(["Cargo.toml"])
+
+tot_library(
+    name = "tot-tunnel",
+    deps = [
+        "//crates/tot-core",
+        "//crates/tot-telemetry",
+        "//crates/tot-tls",
+    ],
+)

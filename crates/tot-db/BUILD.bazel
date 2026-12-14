@@ -1,0 +1,12 @@
+load("//bazel:crate.bzl", "tot_library")
+
+exports_files(["Cargo.toml"])
+
+tot_library(
+    name = "tot-db",
+    compile_data = glob(["migrations/*.sql"]),
+    deps = [
+        "//crates/tot-core",
+        "//crates/tot-tls",
+    ],
+)
