@@ -1,6 +1,25 @@
 # tot
 
-Rust port of golang-build: API server, CLI clients.
+This or that: small, fast decision models in Rust that classify, score and detect. No LLMs.
+
+tot: runtime and eval harness for small decision models; erk, mek and maybe waaagh ship their
+own. Nothing works yet.
+
+Never break:
+
+- Never an LLM; never generates text or acts. Classify, score, detect only.
+- Every decision is explainable: features, score, threshold.
+- CPU inference in Rust, no Python; same input, same answer everywhere.
+- Hosted mek's anti-abuse weights and thresholds never enter this repo.
+- Evals are versioned and gate CI. Parsers never panic on bad input and are fuzzed.
+- No secret or real user data in datasets, tests or logs.
+
+Next:
+
+- Choose the runtime and model format (milestone 1).
+- Cut the template's server, db, jobs, client and TLS crates if unneeded (docs/template.md).
+- README and `docs/` still carry template text.
+- `bazel` job needs the owner's grotz secrets; repo settings are not set.
 
 ## Working rules
 
