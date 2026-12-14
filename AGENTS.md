@@ -153,6 +153,6 @@ Keep them thin: logic stays in safe crates. None yet; to add one, follow `docs/u
 - `crates/tot-jobs` — background jobs: `Store` trait with `MemStore` (`mem.rs`) and `PgStore` (`pg.rs`, feature `postgres`), `Runner` (`runner.rs`), `/metrics` families (`metrics.rs`), the `Store` contract suite (`conformance.rs`, feature `conformance`; e2e runs it against Postgres).
 - `crates/tot-client` — `HttpClient` (custom TCP+TLS connector, ALPN h2), `ws`, `loadgen`.
 - `apps/tot` — CLI; one module per subcommand under `src/cmd/`.
-- `scripts/template/strip.py` — drops optional components (`--list`); their lines carry `strip:<component>` markers or are edits in `strip.py`, and the `strip` workflow fails on a leftover (docs/strip.md).
+- `scripts/template/strip.py` — drops optional components (`--list`); their lines carry `strip:<component>` markers or are edits in `strip.py`, and `strip-check.sh` fails on a leftover (docs/strip.md).
 - `scripts/prepush.sh` — the pre-push gate: CI's commands for what changed (hook: `make hooks`).
 - `fuzz/` — cargo-fuzz targets for the network parsers: own workspace, pinned nightly (docs/fuzzing.md).

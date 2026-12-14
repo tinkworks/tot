@@ -81,8 +81,7 @@ tables in step with the code. None of it is tot's own.
 cargo c && cargo lint && cargo t
 ```
 
-After a one-line edit, `cargo c` takes 0.81 s ([B2](docs/benchmarks.md#build-loop)) on the
-template's 4-vCPU cloud VM. That is the template's number, not tot's.
+[docs/benchmarks.md](docs/benchmarks.md) is where tot's own measurements go; it has none yet.
 
 ## License
 
