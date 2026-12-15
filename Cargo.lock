@@ -2247,9 +2247,11 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "loom",
+ "ring",
  "serde",
  "serde_json",
  "tear-pbt",
+ "tot-testkit",
 ]
 
 [[package]]

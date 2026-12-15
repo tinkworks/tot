@@ -8,6 +8,7 @@ and property tests miss.
 |-----------------|-------------------------------------------------|--------------------------------------------------|
 | `token_verify`  | `tot_tokens::Hmac256::verify`                    | nothing verifies under a key that signed nothing |
 | `cursor_decode` | `tot_core::paginator::decode`                    | a decoded cursor re-encodes to the same value    |
+| `dataset_parse` | `tot_core::dataset::parse_examples`, `Manifest::parse` | parsed examples round-trip through the canonical form with the same version id |
 
 `fuzz/` is its own workspace with its own `Cargo.lock`, on the nightly pinned in
 `fuzz/rust-toolchain.toml`; the main workspace and its CI never build it.
