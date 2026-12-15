@@ -20,4 +20,6 @@ extend-exclude = [
     # Hex bit patterns of margins: no words in them.
     "crates/tot-model/tests/golden/bits.json",
     "crates/tot-model/tests/golden/feature-bits.txt",
+    # Generated dataset examples carry random tokens; only the datasheet and generator are prose.
+    "datasets/*/examples.jsonl",
 ]

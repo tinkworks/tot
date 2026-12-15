@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "name": "secret-vs-not",
+  "version": "1.0.0",
+  "description": "Synthetic secret-vs-not examples: made-up provider keys, private keys, passwords and their context, and harmless hashes, ids, blobs and text.",
+  "labels": [
+    "not_secret",
+    "secret"
+  ],
+  "provenance": {
+    "source": "tot generator tools/datasets/gen_secret_vs_not.py (seed tot-secret-vs-not-v1; ZZZZ/example markers, .invalid hosts; no real secret)",
+    "synthetic": true,
+    "license": "CC0-1.0",
+    "labeled_by": "generator: secret when the value is a credential to redact, not_secret otherwise",
+    "created": "2026-12-15"
+  },
+  "examples": {
+    "file": "examples.jsonl",
+    "count": 480,
+    "id": "sha256:8c40c984b5dc41aa6d2f7fa05ac73ab037b20750d9f96a73076c41825e7fc0e5"
+  }
+}

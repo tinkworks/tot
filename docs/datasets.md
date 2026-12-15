@@ -153,6 +153,13 @@ input, and `fuzz/fuzz_targets/dataset_parse.rs` ([fuzzing.md](fuzzing.md)) check
   Nothing is trusted until `load` passes. Fetching is not in the library.
 - Evals cite a dataset by id, so an eval result names exactly the data it ran on.
 
+### Committed datasets
+
+- [`datasets/secret-vs-not/`](../datasets/secret-vs-not/DATASHEET.md), version 1.0.0: the
+  synthetic secret-vs-not set for erk's classifier ([#9](https://github.com/tinkworks/tot/issues/9)),
+  480 examples in 24 generator families, with a datasheet. Its generator,
+  `tools/datasets/gen_secret_vs_not.py`, writes the files and the id.
+
 ## Private data
 
 tot's code and format are open; a project that uses tot may hold data that can't be. Such a project

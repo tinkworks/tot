@@ -2540,6 +2540,44 @@ fn gate_skips_a_model_without_a_baseline() {
     assert!(text.contains(&format!("no model file {} next to its baseline", model.display())), "{text}");
 }
 
+/// The committed secret-vs-not dataset (#9) loads against its own pin, is synthetic, carries both
+/// labels with 20 examples in each generator family, and has a datasheet that names its id.
+#[test]
+fn secret_vs_not_dataset_loads_and_has_a_datasheet() {
+    use std::collections::BTreeMap;
+    use tot_core::dataset::{Limits, Manifest, load};
+    let manifest = repo_file("datasets/secret-vs-not/manifest.json");
+    let parsed = Manifest::parse(&manifest, &Limits::default()).expect("manifest parses");
+    assert_eq!(parsed.name, "secret-vs-not");
+    assert_eq!(parsed.version, "1.0.0");
+    assert_eq!(parsed.labels, ["not_secret", "secret"]);
+    assert!(parsed.provenance.synthetic, "committed datasets are synthetic");
+    let dir = repo_root().join("datasets/secret-vs-not");
+    let pin = parsed.examples.id.clone();
+    let ds = load(&dir, Some(&pin), &Limits::default()).expect("loads against its own pin");
+    assert_eq!(ds.id(), pin);
+    assert_eq!(ds.examples().len() as u64, parsed.examples.count);
+
+    let mut labels = BTreeMap::<&str, usize>::new();
+    let mut sources = BTreeMap::<&str, usize>::new();
+    for ex in ds.examples() {
+        *labels.entry(ex.label.as_str()).or_default() += 1;
+        let source = ex.meta.get("source").expect("every example names its generator family");
+        *sources.entry(source.as_str()).or_default() += 1;
+        for key in ex.meta.keys() {
+            assert!(matches!(key.as_str(), "name" | "prefix" | "path" | "surrounding" | "source"), "{}: unexpected meta key {key}", ex.id);
+        }
+    }
+    assert_eq!(labels.get("secret"), Some(&240));
+    assert_eq!(labels.get("not_secret"), Some(&240));
+    assert_eq!(sources.len(), 24, "12 secret and 12 not-secret families");
+    assert!(sources.values().all(|n| *n == 20), "{sources:?}");
+    assert!(sources.contains_key("other_provider_keys") && sources.contains_key("slug_sk"));
+    let datasheet = repo_file("datasets/secret-vs-not/DATASHEET.md");
+    assert!(datasheet.contains(&pin), "the datasheet names the version id");
+    assert!(datasheet.contains("tools/datasets/gen_secret_vs_not.py"), "and its generator");
+}
+
 /// README "Commands" names every `tot` subcommand and no other: a hand-kept table that mirrors the
 /// code drifts unless something checks it (AGENTS.md, "Layout").
 #[test]
