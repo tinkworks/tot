@@ -1,17 +1,19 @@
 //! Datasets: labeled examples with provenance and a version, read and verified by hash.
 //!
 //! A dataset is a directory with a `manifest.json` and one JSON Lines file of examples. Its
-//! version is the SHA-256 of the examples' canonical form ([`canonical`]), so the same examples
-//! have the same version on every machine, whatever the whitespace or key order of the file they
-//! came from. [`load`] reads a directory, rejects anything malformed or over a [`Limits`] bound,
-//! and fails unless the hash matches the manifest (and the caller's pin, if given). The format is
-//! specified in docs/datasets.md.
+//! version id is the SHA-256 of a domain tag, the manifest's identifying fields ([`header`]: name,
+//! version, description, labels, provenance) and the examples' canonical form ([`canonical`]), so
+//! the same dataset has the same id on every machine, whatever the whitespace or key order of the
+//! files it came from, and changing the labels or provenance changes the id too. [`load`] reads a
+//! directory, rejects anything malformed or over a [`Limits`] bound, and fails unless the hash
+//! matches the manifest (and the caller's pin, if given). The format is specified in
+//! docs/datasets.md.
 //!
 //! Everything read from a file is bounded and parsed without panicking; the parser is fuzzed
 //! (`fuzz/fuzz_targets/dataset_parse.rs`).
 #![deny(clippy::arithmetic_side_effects)]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::io::Read as _;
 use std::path::Path;
@@ -25,6 +27,9 @@ pub const FORMAT: u32 = 1;
 pub const MANIFEST_FILE: &str = "manifest.json";
 /// Prefix of a version id: `sha256:` and 64 lowercase hex digits.
 pub const ID_PREFIX: &str = "sha256:";
+/// Domain tag hashed before the header and examples, so a dataset id can't collide with a hash
+/// of the same bytes made for another purpose.
+pub const DOMAIN: &str = "tot-dataset-v1";
 
 /// Bounds on what a loader reads, so a hostile or corrupt file can't exhaust memory.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,11 +42,20 @@ pub struct Limits {
     pub max_line_bytes: usize,
     /// Most examples.
     pub max_examples: usize,
+    /// Refuse a dataset whose provenance says `synthetic: false`. On by default: only a project
+    /// loading its own private data (docs/datasets.md) turns it off.
+    pub require_synthetic: bool,
 }
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { max_manifest_bytes: 1 << 20, max_bytes: 64 << 20, max_line_bytes: 1 << 20, max_examples: 1_000_000 }
+        Limits {
+            max_manifest_bytes: 1 << 20,
+            max_bytes: 64 << 20,
+            max_line_bytes: 1 << 20,
+            max_examples: 1_000_000,
+            require_synthetic: true,
+        }
     }
 }
 
@@ -101,11 +115,35 @@ pub struct Manifest {
     pub examples: Examples,
 }
 
-/// A dataset that passed verification.
+/// A dataset that passed verification. Only [`verify`] and [`load`] make one, so holding a value
+/// proves the checks passed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Dataset {
-    pub manifest: Manifest,
-    pub examples: Vec<Example>,
+    manifest: Manifest,
+    examples: Vec<Example>,
+}
+
+impl Dataset {
+    #[must_use]
+    pub fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
+    #[must_use]
+    pub fn examples(&self) -> &[Example] {
+        &self.examples
+    }
+
+    /// The dataset's version id (the manifest's `examples.id`, which verification matched).
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.manifest.examples.id
+    }
+
+    #[must_use]
+    pub fn into_parts(self) -> (Manifest, Vec<Example>) {
+        (self.manifest, self.examples)
+    }
 }
 
 /// Why a dataset was refused.
@@ -134,6 +172,8 @@ pub enum Error {
         expected: u64,
         actual: usize,
     },
+    /// The provenance says the examples are not synthetic, and [`Limits::require_synthetic`] is set.
+    NotSynthetic,
 }
 
 impl fmt::Display for Error {
@@ -145,6 +185,7 @@ impl fmt::Display for Error {
             Error::Line { line, reason } => write!(f, "dataset line {line}: {reason}"),
             Error::HashMismatch { expected, actual } => write!(f, "dataset hash is {actual}, expected {expected}"),
             Error::CountMismatch { expected, actual } => write!(f, "dataset has {actual} examples, manifest says {expected}"),
+            Error::NotSynthetic => write!(f, "dataset is not marked synthetic"),
         }
     }
 }
@@ -177,7 +218,7 @@ impl Manifest {
             return bad("labels must be sorted and unique");
         }
         let file = &self.examples.file;
-        if file.is_empty() || file.contains(['/', '\\']) || file == "." || file == ".." || file == MANIFEST_FILE {
+        if !is_plain_file_name(file) || file.eq_ignore_ascii_case(MANIFEST_FILE) {
             return bad("examples.file must be a plain file name next to the manifest");
         }
         if !is_id(&self.examples.id) {
@@ -185,6 +226,26 @@ impl Manifest {
         }
         Ok(())
     }
+}
+
+/// Whether `name` is one plain file name that means the same on every platform: no separator,
+/// drive or stream (`:`), no `.`/`..`, no control character, no trailing dot or space, and not a
+/// Windows device name (`CON`, `NUL`, `COM1`, ... with or without an extension).
+#[must_use]
+pub fn is_plain_file_name(name: &str) -> bool {
+    if name.is_empty() || name == "." || name == ".." || name.ends_with(['.', ' ']) {
+        return false;
+    }
+    if name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*')) {
+        return false;
+    }
+    let upper = name.split('.').next().unwrap_or(name).trim_end_matches(' ').to_ascii_uppercase();
+    let numbered = |prefix: &str| {
+        upper
+            .strip_prefix(prefix)
+            .is_some_and(|n| matches!(n.chars().collect::<Vec<_>>()[..], ['1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}']))
+    };
+    !(matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || numbered("COM") || numbered("LPT"))
 }
 
 fn is_id(s: &str) -> bool {
@@ -200,6 +261,7 @@ pub fn parse_examples(bytes: &[u8], labels: &[String], limits: &Limits) -> Resul
     }
     let mut out: Vec<Example> = Vec::new();
     let mut ids: BTreeSet<String> = BTreeSet::new();
+    let known: HashSet<&str> = labels.iter().map(String::as_str).collect();
     let body = bytes.strip_suffix(b"\n").unwrap_or(bytes);
     if bytes.is_empty() {
         return Ok(out);
@@ -223,7 +285,7 @@ pub fn parse_examples(bytes: &[u8], labels: &[String], limits: &Limits) -> Resul
         if ex.id.is_empty() {
             return fail("empty id");
         }
-        if !labels.contains(&ex.label) {
+        if !known.contains(ex.label.as_str()) {
             return fail("label is not in the manifest's labels");
         }
         if !ids.insert(ex.id.clone()) {
@@ -249,10 +311,51 @@ pub fn canonical(examples: &[Example]) -> Vec<u8> {
     out
 }
 
-/// The version id of `examples`: `sha256:` and the hex SHA-256 of [`canonical`].
+/// The manifest fields the id covers, in the order they are hashed. Borrowed, so hashing copies
+/// nothing.
+#[derive(Serialize)]
+struct Header<'a> {
+    format: u32,
+    name: &'a str,
+    version: &'a str,
+    description: &'a str,
+    labels: &'a [String],
+    provenance: &'a Provenance,
+}
+
+/// The canonical header of `manifest`: one line of compact JSON, fields in the order `format`,
+/// `name`, `version`, `description`, `labels`, `provenance` (itself `source`, `synthetic`,
+/// `license`, `labeled_by`, `created`), ending in `\n`. It leaves out `examples`: the file name
+/// and count don't define the dataset, and the id can't contain itself.
 #[must_use]
-pub fn version_id(examples: &[Example]) -> String {
-    let sum = digest::digest(&digest::SHA256, &canonical(examples));
+pub fn header(manifest: &Manifest) -> Vec<u8> {
+    let h = Header {
+        format: manifest.format,
+        name: &manifest.name,
+        version: &manifest.version,
+        description: &manifest.description,
+        labels: &manifest.labels,
+        provenance: &manifest.provenance,
+    };
+    let mut out = Vec::new();
+    // Serializing strings, a bool and a number can't fail.
+    if serde_json::to_writer(&mut out, &h).is_ok() {
+        out.push(b'\n');
+    }
+    out
+}
+
+/// The version id of a dataset: `sha256:` and the hex SHA-256 of [`DOMAIN`], `\n`, the
+/// [`header`] of `manifest` and the [`canonical`] form of `examples`. The header is one line of
+/// JSON, which has no raw newline, so where it ends and the examples begin is unambiguous.
+#[must_use]
+pub fn version_id(manifest: &Manifest, examples: &[Example]) -> String {
+    let mut ctx = digest::Context::new(&digest::SHA256);
+    ctx.update(DOMAIN.as_bytes());
+    ctx.update(b"\n");
+    ctx.update(&header(manifest));
+    ctx.update(&canonical(examples));
+    let sum = ctx.finish();
     let mut id = String::from(ID_PREFIX);
     for b in sum.as_ref() {
         id.push(char::from_digit(u32::from(b >> 4), 16).unwrap_or('0'));
@@ -261,8 +364,9 @@ pub fn version_id(examples: &[Example]) -> String {
     id
 }
 
-/// Parses `manifest_text` and `examples_bytes` and verifies them: the count and the hash must
-/// match the manifest, and `pin` (an id the caller trusts) must equal the manifest's id.
+/// Parses `manifest_text` and `examples_bytes` and verifies them: the count and the hash (of the
+/// manifest's identifying fields and the examples) must match the manifest, and `pin` (an id the
+/// caller trusts) must equal the manifest's id. The pin is checked before the examples are parsed.
 pub fn verify(manifest_text: &str, examples_bytes: &[u8], pin: Option<&str>, limits: &Limits) -> Result<Dataset, Error> {
     let manifest = Manifest::parse(manifest_text, limits)?;
     if let Some(pin) = pin
@@ -270,8 +374,11 @@ pub fn verify(manifest_text: &str, examples_bytes: &[u8], pin: Option<&str>, lim
     {
         return Err(Error::HashMismatch { expected: pin.to_owned(), actual: manifest.examples.id });
     }
+    if limits.require_synthetic && !manifest.provenance.synthetic {
+        return Err(Error::NotSynthetic);
+    }
     let examples = parse_examples(examples_bytes, &manifest.labels, limits)?;
-    let actual = version_id(&examples);
+    let actual = version_id(&manifest, &examples);
     if actual != manifest.examples.id {
         return Err(Error::HashMismatch { expected: manifest.examples.id, actual });
     }
@@ -289,12 +396,23 @@ pub fn load(dir: &Path, pin: Option<&str>, limits: &Limits) -> Result<Dataset, E
     // The manifest names the file; `Manifest::parse` (inside `verify`) refuses a path, so check
     // before joining it to the directory.
     let manifest = Manifest::parse(&manifest_text, limits)?;
+    // `Manifest::parse` accepted `file` only as a plain file name, so this stays inside `dir`.
     let bytes = read_bounded(&dir.join(&manifest.examples.file), limits.max_bytes, "examples file")?;
     verify(&manifest_text, &bytes, pin, limits)
 }
 
 fn read_bounded(path: &Path, limit: usize, what: &'static str) -> Result<Vec<u8>, Error> {
-    let file = std::fs::File::open(path).map_err(|e| Error::Io(format!("{}: {e}", path.display())))?;
+    let io = |e: std::io::Error| Error::Io(format!("{}: {e}", path.display()));
+    // Refuse a symlink (or anything but a regular file) rather than follow it out of the dataset
+    // directory. Checked before opening and again on the open handle; a swap between the two
+    // checks needs write access to the directory, which already decides the dataset's content.
+    if !std::fs::symlink_metadata(path).map_err(io)?.is_file() {
+        return Err(Error::Io(format!("{}: not a regular file", path.display())));
+    }
+    let file = std::fs::File::open(path).map_err(io)?;
+    if !file.metadata().map_err(io)?.is_file() {
+        return Err(Error::Io(format!("{}: not a regular file", path.display())));
+    }
     let cap = u64::try_from(limit).unwrap_or(u64::MAX).saturating_add(1);
     let mut buf = Vec::new();
     file.take(cap).read_to_end(&mut buf).map_err(|e| Error::Io(format!("{}: {e}", path.display())))?;
@@ -319,8 +437,12 @@ mod tests {
     }
 
     fn manifest_for(lines: &str) -> String {
+        serde_json::to_string_pretty(&sample(lines)).expect("serializes")
+    }
+
+    fn sample(lines: &str) -> Manifest {
         let examples = parse_examples(lines.as_bytes(), &labels(), &Limits::default()).expect("fixture parses");
-        let m = Manifest {
+        let mut m = Manifest {
             format: FORMAT,
             name: "toy-spam".to_owned(),
             version: "1.0.0".to_owned(),
@@ -333,9 +455,10 @@ mod tests {
                 labeled_by: "author".to_owned(),
                 created: "2026-12-15".to_owned(),
             },
-            examples: Examples { file: "examples.jsonl".to_owned(), count: examples.len() as u64, id: version_id(&examples) },
+            examples: Examples { file: "examples.jsonl".to_owned(), count: examples.len() as u64, id: String::new() },
         };
-        serde_json::to_string_pretty(&m).expect("serializes")
+        m.examples.id = version_id(&m, &examples);
+        m
     }
 
     #[test]
@@ -344,9 +467,9 @@ mod tests {
         std::fs::write(dir.join(MANIFEST_FILE), manifest_for(LINES)).expect("write");
         std::fs::write(dir.join("examples.jsonl"), LINES).expect("write");
         let ds = load(&dir, None, &Limits::default()).expect("verifies");
-        assert_eq!(ds.examples.len(), 2);
-        assert_eq!(ds.manifest.name, "toy-spam");
-        let pin = ds.manifest.examples.id.clone();
+        assert_eq!(ds.examples().len(), 2);
+        assert_eq!(ds.manifest().name, "toy-spam");
+        let pin = ds.id().to_owned();
         assert!(load(&dir, Some(&pin), &Limits::default()).is_ok());
     }
 
@@ -358,7 +481,8 @@ mod tests {
         );
         let a = parse_examples(LINES.as_bytes(), &labels(), &Limits::default()).expect("a");
         let b = parse_examples(reordered.as_bytes(), &labels(), &Limits::default()).expect("b");
-        assert_eq!(version_id(&a), version_id(&b));
+        let m = sample(LINES);
+        assert_eq!(version_id(&m, &a), version_id(&m, &b));
         assert!(verify(&manifest_for(LINES), reordered.as_bytes(), None, &Limits::default()).is_ok());
     }
 
@@ -367,10 +491,11 @@ mod tests {
         let a = parse_examples(LINES.as_bytes(), &labels(), &Limits::default()).expect("a");
         let mut swapped = a.clone();
         swapped.reverse();
-        assert_ne!(version_id(&a), version_id(&swapped));
+        let m = sample(LINES);
+        assert_ne!(version_id(&m, &a), version_id(&m, &swapped));
         let mut edited = a.clone();
         edited[0].label = "ham".to_owned();
-        assert_ne!(version_id(&a), version_id(&edited));
+        assert_ne!(version_id(&m, &a), version_id(&m, &edited));
     }
 
     #[test]
@@ -461,7 +586,7 @@ mod tests {
 
     #[test]
     fn oversized_input_is_bounded() {
-        let small = Limits { max_manifest_bytes: 64, max_bytes: 100, max_line_bytes: 60, max_examples: 2 };
+        let small = Limits { max_manifest_bytes: 64, max_bytes: 100, max_line_bytes: 60, max_examples: 2, require_synthetic: true };
         // File over the byte limit.
         let big = LINES.repeat(3);
         assert!(matches!(parse_examples(big.as_bytes(), &labels(), &small), Err(Error::TooLarge { what: "examples file", .. })));
@@ -496,9 +621,195 @@ mod tests {
 
     #[test]
     fn empty_dataset_has_a_stable_version() {
-        // SHA-256 of the empty string.
-        assert_eq!(version_id(&[]), "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        // The id of the fixture's header with no examples: pinned like `PINNED`.
+        assert_eq!(version_id(&sample(""), &[]), EMPTY);
         assert_eq!(parse_examples(b"", &labels(), &Limits::default()).expect("empty").len(), 0);
+    }
+
+    /// Loads `manifest` (edited by `edit`) with the fixture's examples, pinned to the unedited id.
+    fn pinned_load_after(edit: impl FnOnce(&mut Manifest)) -> Result<Dataset, Error> {
+        let original = sample(LINES);
+        let mut m = original.clone();
+        edit(&mut m);
+        // Keep the old id in the manifest: the edit is a tamper, not a re-issue.
+        let text = serde_json::to_string(&m).expect("serializes");
+        verify(&text, LINES.as_bytes(), Some(&original.examples.id), &Limits::default())
+    }
+
+    #[test]
+    fn id_covers_every_manifest_field_that_defines_the_dataset() {
+        type Edit = (&'static str, fn(&mut Manifest));
+        let edits: &[Edit] = &[
+            ("name", |m| m.name.push('x')),
+            ("version", |m| m.version = "1.0.1".to_owned()),
+            ("description", |m| m.description.push('x')),
+            ("labels", |m| m.labels.push("zzz".to_owned())),
+            ("source", |m| m.provenance.source.push('x')),
+            ("license", |m| m.provenance.license = "MIT".to_owned()),
+            ("labeled_by", |m| m.provenance.labeled_by.push('x')),
+            ("created", |m| m.provenance.created = "2026-12-16".to_owned()),
+            ("synthetic", |m| m.provenance.synthetic = false),
+        ];
+        let base = sample(LINES);
+        let examples = parse_examples(LINES.as_bytes(), &labels(), &Limits::default()).expect("parses");
+        for (what, edit) in edits {
+            let mut m = base.clone();
+            edit(&mut m);
+            assert_ne!(version_id(&m, &examples), base.examples.id, "{what} is not covered by the id");
+            // With the stale id kept, the dataset no longer verifies, even under a pin.
+            // (`synthetic` is refused earlier, by the default limits.)
+            let err = pinned_load_after(edit).expect_err(what);
+            assert!(matches!(err, Error::HashMismatch { .. } | Error::NotSynthetic), "{what}: {err}");
+            // And with the tamper re-hashed into the manifest, the pin still refuses it.
+            m.examples.id = version_id(&m, &examples);
+            let text = serde_json::to_string(&m).expect("serializes");
+            let relaxed = Limits { require_synthetic: false, ..Limits::default() };
+            let err = verify(&text, LINES.as_bytes(), Some(&base.examples.id), &relaxed).expect_err(what);
+            assert!(matches!(err, Error::HashMismatch { .. }), "{what}: {err}");
+        }
+    }
+
+    #[test]
+    fn id_ignores_where_the_examples_are_stored() {
+        let base = sample(LINES);
+        let mut m = base.clone();
+        m.examples.file = "other.jsonl".to_owned();
+        m.examples.count = 99;
+        let examples = parse_examples(LINES.as_bytes(), &labels(), &Limits::default()).expect("parses");
+        assert_eq!(version_id(&m, &examples), base.examples.id);
+    }
+
+    #[test]
+    fn header_is_domain_separated_and_unambiguous() {
+        let m = sample(LINES);
+        let h = header(&m);
+        assert!(h.ends_with(b"\n"));
+        assert_eq!(h.iter().position(|b| *b == b'\n'), Some(h.len() - 1));
+        assert!(h.starts_with(b"{\"format\":1,\"name\":\"toy-spam\",\"version\":\"1.0.0\""));
+        // The domain tag is hashed: the same bytes without it are another digest.
+        let mut plain = header(&m);
+        plain.extend_from_slice(&canonical(&[]));
+        let bare = digest::digest(&digest::SHA256, &plain);
+        let tagged = version_id(&m, &[]);
+        assert_ne!(tagged.strip_prefix(ID_PREFIX), Some(bare.as_ref().iter().map(|b| format!("{b:02x}")).collect::<String>().as_str()));
+    }
+
+    #[test]
+    fn non_synthetic_is_refused_by_default() {
+        let mut m = sample(LINES);
+        m.provenance.synthetic = false;
+        let examples = parse_examples(LINES.as_bytes(), &labels(), &Limits::default()).expect("parses");
+        m.examples.id = version_id(&m, &examples);
+        let text = serde_json::to_string(&m).expect("serializes");
+        assert!(matches!(verify(&text, LINES.as_bytes(), None, &Limits::default()), Err(Error::NotSynthetic)));
+        let private = Limits { require_synthetic: false, ..Limits::default() };
+        assert!(verify(&text, LINES.as_bytes(), None, &private).is_ok());
+    }
+
+    #[test]
+    fn plain_file_names() {
+        for ok in ["examples.jsonl", "a", "data.v2.jsonl", "conx.jsonl", "COM10", "com0", "LPT", "x y.jsonl"] {
+            assert!(is_plain_file_name(ok), "{ok}");
+        }
+        let bad = [
+            "",
+            ".",
+            "..",
+            "a/b",
+            "a\\b",
+            "../x",
+            "/etc/passwd",
+            "C:examples.jsonl",
+            "C:\\x",
+            "c:",
+            "a:stream",
+            "\\\\host\\share",
+            "CON",
+            "con",
+            "Con.jsonl",
+            "PRN",
+            "AUX.txt",
+            "NUL",
+            "nul.jsonl",
+            "COM1",
+            "com9.jsonl",
+            "LPT1",
+            "lpt9",
+            "CONIN$",
+            "COM\u{b9}",
+            "CON .txt",
+            "x.",
+            "x ",
+            "a\0b",
+            "a\nb",
+            "a*",
+            "a?",
+            "a|b",
+            "<a>",
+            "\"a\"",
+        ];
+        for name in bad {
+            assert!(!is_plain_file_name(name), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn manifest_refuses_unplain_file_names() {
+        let good = manifest_for(LINES);
+        for name in ["C:examples.jsonl", "CON", "nul.jsonl", "a\\\\b", "..", "Manifest.JSON"] {
+            let t = good.replace("\"examples.jsonl\"", &format!("\"{name}\""));
+            assert!(Manifest::parse(&t, &Limits::default()).is_err(), "{name}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_are_not_followed() {
+        let dir = Scratch::new("dataset-link");
+        let outside = Scratch::new("dataset-outside");
+        std::fs::write(outside.join("examples.jsonl"), LINES).expect("write");
+        std::fs::write(dir.join(MANIFEST_FILE), manifest_for(LINES)).expect("write");
+        std::os::unix::fs::symlink(outside.join("examples.jsonl"), dir.join("examples.jsonl")).expect("link");
+        let err = load(&dir, None, &Limits::default()).expect_err("symlinked examples");
+        assert!(matches!(err, Error::Io(ref e) if e.contains("not a regular file")), "{err}");
+        // A symlinked manifest too.
+        let dir2 = Scratch::new("dataset-link2");
+        std::fs::write(outside.join(MANIFEST_FILE), manifest_for(LINES)).expect("write");
+        std::fs::write(dir2.join("examples.jsonl"), LINES).expect("write");
+        std::os::unix::fs::symlink(outside.join(MANIFEST_FILE), dir2.join(MANIFEST_FILE)).expect("link");
+        assert!(matches!(load(&dir2, None, &Limits::default()), Err(Error::Io(_))));
+    }
+
+    #[test]
+    fn a_directory_is_not_a_dataset_file() {
+        let dir = Scratch::new("dataset-dir");
+        std::fs::create_dir(dir.join(MANIFEST_FILE)).expect("mkdir");
+        assert!(matches!(load(&dir, None, &Limits::default()), Err(Error::Io(_))));
+    }
+
+    /// A forged manifest with a huge label set must not make each example's label check linear in
+    /// it: 300 000 labels and 100 000 examples all using the last label would be 3 * 10^10
+    /// comparisons with a scan.
+    #[test]
+    fn many_labels_do_not_make_parsing_quadratic() {
+        let labels: Vec<String> = (0..300_000).map(|i| format!("l{i:07}")).collect();
+        let last = labels.last().expect("labels").clone();
+        let lines: String = (0..100_000).map(|i| format!("{{\"id\":\"{i}\",\"input\":\"\",\"label\":\"{last}\"}}\n")).collect();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let r = parse_examples(lines.as_bytes(), &labels, &Limits::default()).map(|e| e.len());
+            let _ = tx.send(r.ok());
+        });
+        // A generous cap, not a measurement: the scan takes minutes, the set well under a second.
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(30)).expect("parsed within the cap"), Some(100_000));
+    }
+
+    #[test]
+    fn a_pin_is_checked_before_the_examples_are_read() {
+        let wrong = format!("{ID_PREFIX}{}", "1".repeat(64));
+        // Bytes that would fail to parse: a pin mismatch is reported first, without parsing them.
+        let err = verify(&manifest_for(LINES), b"not json", Some(&wrong), &Limits::default()).expect_err("pin");
+        assert!(matches!(err, Error::HashMismatch { .. }), "{err}");
     }
 
     /// The hash is part of the format: pin the fixture's id so a change to the canonical form
@@ -507,8 +818,10 @@ mod tests {
     fn canonical_form_is_pinned() {
         let ex = parse_examples(LINES.as_bytes(), &labels(), &Limits::default()).expect("parses");
         assert_eq!(canonical(&ex), LINES.as_bytes());
-        assert_eq!(version_id(&ex), PINNED);
+        assert_eq!(version_id(&sample(LINES), &ex), PINNED);
+        assert_eq!(sample(LINES).examples.id, PINNED);
     }
 
-    const PINNED: &str = "sha256:ac1e7170f424fba51ffea031f24df0a67c41f5b707c4b6a187942bebfaa43f1f";
+    const EMPTY: &str = "sha256:02ffa55e863eb806c4516dbcf34e4ba8ace6e9c9b161209a6c0bc5135937d14f";
+    const PINNED: &str = "sha256:61aeb47b69ead47303a7f0fbbb1e9b4488d497e597ca587e86f159745fabede5";
 }
