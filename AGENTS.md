@@ -2,8 +2,9 @@
 
 This or that: small, fast decision models in Rust that classify, score and detect. No LLMs.
 
-tot: runtime and eval harness for small decision models; erk, mek and maybe waaagh ship their
-own. Nothing works yet.
+tot: runtime, eval harness, datasets and home of small decision models. It trains and ships the
+model files, with their recipes and eval reports; erk, mek and maybe waaagh load them through tot's
+library and keep their own thresholds (owner decision, tinkworks/tot#33). Nothing works yet.
 
 Never break:
 

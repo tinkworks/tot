@@ -5,7 +5,7 @@ This or that: small, fast decision models in Rust that classify, score and detec
 ## Status
 
 Nothing works yet. The repository is the [rust-build](https://github.com/tinkworks/rust-build)
-template, renamed and cut down. It has no models, no datasets and no eval harness. The plan is in
+template, renamed and cut down. Its first models, datasets and eval harness are not built yet. The plan is in
 the milestones and issues of this repository.
 
 ## What it is
@@ -17,13 +17,20 @@ It runs on the CPU in Rust, with no Python at runtime.
 Every decision can be explained: the features it saw, the score, and the threshold it was compared
 to. tot never generates text and never acts. It does not call or contain an LLM.
 
-tot ships no models of its own. Each project that uses it trains and ships its own.
+tot is the home of small decision models. It owns the datasets and trains the models, and it
+ships each model as a model file with its recipe (data, features, training settings) and its eval
+report. The first is the secret-or-not classifier, trained on tot's own dataset of fake secrets.
+
+A project that uses a model loads the model file through tot's library and runs it. It does not
+retrain it. It keeps its own thresholds and its own end-to-end evals; erk's thresholds are for erk
+to decide.
 
 ## Where it sits
 
 tot is one of the tinkworks projects around [mek](https://github.com/tinkworks/mek).
 
-- **erk** (secrets scrubber) uses tot classifiers to tell a secret from a harmless string.
+- **erk** (secrets scrubber) loads tot's secret classifier to tell a secret from a harmless
+  string, and keeps its own thresholds.
 - **mek** (source host and issue tracker) uses tot to moderate requests and issues from strangers,
   to score trust, and to spot spam and low-quality AI-written content.
 - **waaagh** (agent operator) may use it too.
