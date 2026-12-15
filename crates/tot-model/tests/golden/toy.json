@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "features": 3,
+  "input_precision": "f64",
+  "feature_names": ["length", "entropy_bits_per_char", "has_known_prefix"],
+  "margin_threshold": 0.0,
+  "meta": {
+    "about": "The toy model of #4: a hand-written linear model over a typed input, not trained on any data. It scores how random a token looks."
+  },
+  "model": {
+    "linear": {
+      "bias": -6.0,
+      "weights": [0.05, 1.5, 2.0]
+    }
+  }
+}

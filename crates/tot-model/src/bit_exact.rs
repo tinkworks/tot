@@ -26,7 +26,7 @@ use crate::exported::{
     LIGHTGBM_ZERO_ID, LIGHTGBM_ZERO_PARITY, Parity, XGBOOST, XGBOOST_ID, XGBOOST_PARITY,
 };
 use crate::golden::{GBDT, GBDT_ID, LINEAR, LINEAR_ID, golden};
-use crate::{Limits, Model, ModelId, load};
+use crate::{Limits, LoadedModel, ModelId, load};
 
 const BITS: &str = include_str!("../tests/golden/bits.json");
 /// The SHA-256 of `tests/golden/bits.json`.
@@ -35,12 +35,12 @@ const BITS_SHA256: &str = "a7af07b1f95cbab7cdf6640820358a341c121b704077af222e013
 /// Each model's rows: `None` is a missing value.
 type Rows = Vec<Vec<Option<f64>>>;
 
-fn model(text: &str, id: &str) -> Model {
+fn model(text: &str, id: &str) -> LoadedModel {
     load(text.as_bytes(), &ModelId::parse(id).expect("pin syntax"), &Limits::default()).expect("golden model loads")
 }
 
 /// Every model's name, the model and its rows, in one fixed order.
-fn cases() -> Vec<(&'static str, Model, Rows)> {
+fn cases() -> Vec<(&'static str, LoadedModel, Rows)> {
     let g = golden();
     let wrap = |rows: &[Vec<f64>]| -> Rows { rows.iter().map(|r| r.iter().map(|v| Some(*v)).collect()).collect() };
     let mut with_extra = wrap(&g.rows);
@@ -57,7 +57,7 @@ fn cases() -> Vec<(&'static str, Model, Rows)> {
 }
 
 /// The margin's bits as 16 hex digits, or `None` where the model refuses the row.
-fn bits(m: &Model, row: &[Option<f64>]) -> Option<String> {
+fn bits(m: &LoadedModel, row: &[Option<f64>]) -> Option<String> {
     let x: Vec<f64> = row.iter().map(|v| v.unwrap_or(f64::NAN)).collect();
     let margin = m.margin(&x).ok()?;
     // `evaluate` goes through the explanation's own sums: it must agree with `margin` to the bit.
