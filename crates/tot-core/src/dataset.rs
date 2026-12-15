@@ -423,6 +423,9 @@ fn read_bounded(path: &Path, limit: usize, what: &'static str) -> Result<Vec<u8>
 }
 
 #[cfg(test)]
+mod props;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use tot_testkit::Scratch;

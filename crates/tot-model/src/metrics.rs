@@ -519,4 +519,7 @@ fn text_metrics(out: &mut String, name: &str, m: &Metrics) {
 }
 
 #[cfg(test)]
+mod props;
+
+#[cfg(test)]
 mod tests;
