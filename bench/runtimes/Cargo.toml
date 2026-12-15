@@ -1,0 +1,32 @@
+# Throwaway prototypes for issue #2: one toy decision problem run by each shortlisted runtime
+# (docs/research/model-formats.md). Its own workspace, not a member of the root one, so the root
+# Cargo.lock, deny policy and CI are untouched. Not built by CI. README.md says how to run it.
+[workspace]
+resolver = "3"
+members = [
+    "common",
+    "gen",
+    "ort",
+    "own",
+    "tract",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+rt-common = { path = "common" }
+ort = { version = "2.0.0-rc.15" }
+prost = "0.14"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tract-onnx = "0.23"
+
+# As root's `dist` profile: what a consumer would ship.
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true

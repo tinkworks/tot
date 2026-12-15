@@ -1,0 +1,10 @@
+[package]
+name = "rt-tract"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+rt-common = { workspace = true }
+tract-onnx = { workspace = true }
