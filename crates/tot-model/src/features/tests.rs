@@ -348,7 +348,7 @@ fn names_split_into_words() {
         ("token_count", [1.0, 0.0, 0.0, 0.0]),
         ("token_limit", [1.0, 0.0, 0.0, 0.0]),
         ("token_ttl_seconds", [1.0, 0.0, 0.0, 0.0]),
-        // The exclusion is the exact neighbouring word, not a word starting with it.
+        // The exclusion is the exact neighboring word, not a word starting with it.
         ("maximum_token", [1.0, 1.0, 0.0, 0.0]),
         ("api_token", [1.0, 1.0, 0.0, 0.0]),
         ("", [0.0, 0.0, 0.0, 0.0]),

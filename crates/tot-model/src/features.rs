@@ -679,7 +679,7 @@ impl<'a> Words<'a> {
     /// (`SECRETKEY`, `accesstoken`, `privkey`), and so is a pair of adjacent words joined
     /// (`api` `Key2` is `apikey`) — unless it is a setting: right after [`NOT_SECRET_BEFORE`]
     /// (`max_tokens`) or right before [`NOT_SECRET_AFTER`] (`token_ttl`), in which case it does
-    /// not count as a secret. The exclusion compares the bare neighbours, so `max2_tokens`
+    /// not count as a secret. The exclusion compares the bare neighbors, so `max2_tokens`
     /// is excused too.
     fn look(&mut self, prev: &[u8], word: &[u8], next: &[u8]) {
         if word.len() > MAX_WORD {
