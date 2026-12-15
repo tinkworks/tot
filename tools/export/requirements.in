@@ -1,0 +1,9 @@
+# The exporters' and parity script's Python dependencies, offline only (docs/exporters.md).
+# Regenerate requirements.txt after changing this file:
+#   uv pip compile --universal --python-version 3.11 --generate-hashes tools/export/requirements.in -o tools/export/requirements.txt
+lightgbm==4.7.0
+numpy==2.4.6
+scipy==1.17.1
+# The CPU-only build where it exists: the full one pulls NVIDIA's NCCL (hundreds of MB) on Linux.
+xgboost==3.2.0; sys_platform == "darwin"
+xgboost-cpu==3.2.0; sys_platform != "darwin"

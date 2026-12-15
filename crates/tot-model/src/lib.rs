@@ -22,6 +22,8 @@ pub use id::{DOMAIN, ID_PREFIX, ModelId};
 pub use model::{Evaluation, Explanation, Kind, Model, Step, TreePath, id_of, load, load_file};
 
 #[cfg(test)]
+mod exported;
+#[cfg(test)]
 mod golden;
 #[cfg(test)]
 mod props;
