@@ -13,7 +13,7 @@ case "${1:-}" in
   "") printf '%s\n' "$spdx" ;;
   --brew)
     if [[ "$spdx" == *" OR "* ]]; then
-      # "FSL-1.1-ALv2" -> license any_of: ["MIT", "Apache-2.0"]
+      # "MIT OR Apache-2.0" -> license any_of: ["MIT", "Apache-2.0"]
       printf 'license any_of: ["%s"]\n' "${spdx// OR /\", \"}"
     else
       printf 'license "%s"\n' "$spdx"
