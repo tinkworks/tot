@@ -82,6 +82,9 @@ full explanation is still there for a reader who wants every term. `k` bounds on
 the explanation itself is bounded by the model's size, which the loader limits
 ([model-format.md](model-format.md#what-the-loader-refuses)).
 
+A record that keeps one decision — its input id, model, features, score, threshold and these
+drivers — for a person to read and appeal is a [`DecisionRecord`](decision-log.md).
+
 ## The toy model
 
 `crates/tot-model/tests/golden/toy.json` is a linear model over three features, hand-written and

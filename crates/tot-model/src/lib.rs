@@ -20,8 +20,13 @@
 //!
 //! [`features`] turns a candidate string and its context into a fixed, named, versioned feature
 //! vector for the secret classifier (docs/features.md), with entropies from [`math`]'s own `ln`.
+//!
+//! [`DecisionRecord`] keeps one decision for a person to read and appeal (docs/decision-log.md):
+//! the input's id, the model and its version, the features, the score, the threshold and the
+//! drivers — never the input's content.
 
 mod decision;
+mod decision_log;
 mod error;
 pub mod features;
 mod file;
@@ -31,6 +36,7 @@ pub mod metrics;
 mod model;
 
 pub use decision::{DEFAULT_DRIVERS, Decision, Driver, ExplainConfig, Explanation, Model, Step, TreePath};
+pub use decision_log::{DecisionRecord, NamedValue, RECORD_VERSION, RecordDriver, RecordError};
 pub use error::{EvalError, LoadError};
 pub use file::{FORMAT, Limits, Precision, Side};
 pub use id::{DOMAIN, ID_PREFIX, ModelId};
