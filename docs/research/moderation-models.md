@@ -52,7 +52,7 @@ the repository's last change; a card older than about two years (before 2025) is
 
 ### Toxicity, hate and harassment
 
-| Model | Labels | Weights license | Code license | Params / file | Languages | Published accuracy (benchmark) | Ships as | Card date | Redistribute in tot? |
+| Model | Labels | Weights license | Code license | Params / file | Languages | Published accuracy (benchmark) | Ships as | Card date | License allows redistribution? |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Detoxify `original`** (= `unitary/toxic-bert`) [d1] [h1] | toxic, severe_toxic, obscene, threat, insult, identity_attack | Apache-2.0 (HF card) [h1] | Apache-2.0 [d1] | 109 M; 438 MB fp32, 110 MB int8 ONNX [h3] | English | Mean AUC 98.64 on Jigsaw Toxic Comment 2018 test, vs 98.86 for the winning Kaggle ensemble; self-reported [d1] | PyTorch, safetensors; ONNX by `Xenova/toxic-bert` (fp32, fp16, int8, q4) [h3] | 2024-03 | Yes, with the license and notice; 110 to 438 MB is a release asset, not a git file |
 | **Detoxify `unbiased`** (= `unitary/unbiased-toxic-roberta`) [d1] [h1] | toxicity, severe_toxicity, obscene, threat, insult, identity_attack, sexual_explicit | Apache-2.0 [h1] | Apache-2.0 [d1] | ~125 M (RoBERTa-base; 499 MB fp32) | English | 93.74 on the Jigsaw Unintended Bias 2019 metric (AUC blended with identity-subgroup AUCs), vs 94.73 for the winner; self-reported [d1] | PyTorch only on the official repo; ONNX by `protectai/unbiased-toxic-roberta-onnx` and `onnx-community` [h2] | 2023-08, stale | Yes, as above |
@@ -72,7 +72,7 @@ the repository's last change; a card older than about two years (before 2025) is
 
 ### Spam
 
-| Model | Labels | Weights license | Code license | Params / file | Languages | Published accuracy (benchmark) | Ships as | Card date | Redistribute in tot? |
+| Model | Labels | Weights license | Code license | Params / file | Languages | Published accuracy (benchmark) | Ships as | Card date | License allows redistribution? |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **`mrm8488/bert-tiny-finetuned-sms-spam-detection`** [h15] | spam, ham | **No license** | none | 4.4 M; 17.6 MB | English (SMS) | Validation accuracy 0.98 on `sms_spam`; self-reported, no split stated [h15] | PyTorch, safetensors; ONNX by `onnx-community` [h2] | 2023-03, stale | **No** |
 | **`Titeiiko/OTIS-Official-Spam-Model`** [h16] | spam, not spam | BSD-3-Clause | BSD-3-Clause (repo badge, not opened) | 4.4 M; 17.6 MB | English (chat-style; the example uses look-alike Unicode) | None published; training data not described [h16] | PyTorch, safetensors, **ONNX in the repo** | 2023-11, stale | Yes by license; small enough for a git fixture; provenance unknown |
@@ -82,7 +82,7 @@ the repository's last change; a card older than about two years (before 2025) is
 
 ### Low-quality text
 
-| Model | Labels | Weights license | Code license | Params / file | Languages | Published accuracy (benchmark) | Ships as | Card date | Redistribute in tot? |
+| Model | Labels | Weights license | Code license | Params / file | Languages | Published accuracy (benchmark) | Ships as | Card date | License allows redistribution? |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **`HuggingFaceFW/fineweb-edu-classifier`** [h19] | educational value, 0 to 5 (a regression) | Apache-2.0 | Apache-2.0 (FineWeb code, not opened) | 109 M (Snowflake arctic-embed-m with a head); 438 MB | English | Binary F1 82% at threshold 3; 0.71 accuracy over the six classes on 46 867 held-out **Llama-3-annotated** samples; self-reported [h19] | safetensors; ONNX by `onnx-community` [h2] | 2024-11 | Yes |
 | **`nvidia/quality-classifier-deberta`** [h20] | High, Medium, Low | Apache-2.0 | NeMo Curator, Apache-2.0 (not opened) | 184 M (DeBERTa-v3-base); 735 MB; 1024-token context | English | Accuracy 0.825 on 7 128 samples where all three annotators agreed, a subset of the training data; self-reported [h20] | safetensors via a custom `PyTorchModelHubMixin` class, not `AutoModel`; an export needs that class | 2025-09 | Yes |
@@ -97,7 +97,7 @@ Detectors flag non-native English writers' text as AI-written far more often tha
 benchmark, detectors "are easily fooled" by adversarial attacks, sampling changes and unseen models
 [a3]. Any of these is at best one weak feature, never a gate.
 
-| Model | Labels | Weights license | Code license | Params / file | Languages | Published accuracy (benchmark) | Ships as | Card date | Redistribute in tot? |
+| Model | Labels | Weights license | Code license | Params / file | Languages | Published accuracy (benchmark) | Ships as | Card date | License allows redistribution? |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **`openai-community/roberta-base-openai-detector`** [h22] | GPT-2 output vs WebText | MIT | MIT (gpt-2-output-dataset) [g1] | 125 M; 501 MB (large: 356 M, 1.4 GB) | English | ~95% on GPT-2 1.5B output, per OpenAI [h22]; the card warns against using it on ChatGPT text | PyTorch, TF, safetensors; ONNX by `onnx-community` [h2] | 2024-02; trained 2019, stale for 2026 models | Yes |
 | **`Hello-SimpleAI/chatgpt-detector-roberta`** [h23] | ChatGPT vs human | **No license tag** | Repo on GitHub, not checked | ~125 M; 499 MB | English | See the HC3 paper [p5]; trained on all of HC3 with no held-out split [h23] | PyTorch only | 2023-01, stale | **No**; training data HC3 is CC-BY-SA-4.0 [b3] |
@@ -148,8 +148,9 @@ benchmark, detectors "are easily fooled" by adversarial attacks, sampling change
   close to the AI filler mek wants to catch. The spam models' SMS data is CC-BY-4.0 [b1]; the Enron
   and Telegram parts of `mshenoda/spam-messages` have no license tag on Hugging Face.
 - **Size in the repository.** Only the 4.4 M-parameter spam models (17.6 MB) are small enough to sit
-  in git, and the one with a license (OTIS) has unknown training data. Everything else is a release
-  asset or a file fetched and checked by hash, which is how #40 already treats datasets.
+  in git, and the one with a license (OTIS) has unknown training data. Everything else would have to be a release
+  asset or a file fetched and checked by hash, as #40 proposes for datasets, if tot shipped
+  third-party weights at all (an open question below).
 - **#17 is not touched** by any of this: these are public stand-ins. Hosted mek's own weights and
   thresholds stay outside the repository whichever is chosen.
 
@@ -191,7 +192,8 @@ Grouped by task. Each item is an option with its trade-off; the owner picks one 
 
 ### Spam
 
-1. **TF-IDF plus a logistic model, trained by tot** on the SMS Spam Collection and Enron now, and
+1. **TF-IDF plus a logistic model, trained by tot** on the SMS Spam Collection now (CC-BY-4.0; the Enron copy cited above has no license tag, so it
+   needs a licensed source first), and
    on #16's data later. Fully explainable (each token's weight), tiny, no neural runtime, runs on
    the own linear evaluator, weights are ours. Trade-off: it is a baseline to train, not a
    pretrained model, and SMS and email are not forge spam.
@@ -229,6 +231,8 @@ listed for completeness, not as an option.
 
 ## Open questions for the owner
 
+- Should tot ship third-party weights at all? README says tot ships no models of its own beyond
+  what #33 allows, and the model format is still open in #3; every "release asset" above assumes yes.
 - Are OpenRAIL weights acceptable in tot's releases, given the use restrictions they carry?
 - Does "every decision explained" accept a transformer's score and threshold, or does it require
   feature attributions? If the latter, only the linear and fastText options qualify today.
