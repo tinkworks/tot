@@ -35,11 +35,19 @@ pub const DEFAULT_DRIVERS: usize = 8;
 /// only bounds [`Decision::drivers`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ExplainConfig {
     /// How many drivers to rank, most important first. Default [`DEFAULT_DRIVERS`] (8): enough
     /// to show what dominated a decision, short enough for one log line or one UI row; the full
     /// explanation is still there when a reader wants every term.
     pub drivers: usize,
+}
+
+impl ExplainConfig {
+    /// A config that ranks the top `drivers` features.
+    pub const fn new(drivers: usize) -> ExplainConfig {
+        ExplainConfig { drivers }
+    }
 }
 
 impl Default for ExplainConfig {
@@ -63,6 +71,7 @@ pub struct Decision {
 /// How the margin was reached. Summing it in its order gives the margin bit for bit: `bias` then
 /// each `contributions[i]`, or `base_score` then each path's `value`.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Explanation {
     /// `contributions[i]` is `weights[i] * x[i]` (`x[i]` read at the input precision), rounded,
     /// exactly as it was added.
@@ -99,6 +108,7 @@ pub struct Step {
 
 /// A feature that drove a decision, as [`Decision::drivers`] ranks it.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Driver {
     /// A linear model: the feature's contribution to the margin, exactly as added.
     Contribution { feature: u32, value: f64 },

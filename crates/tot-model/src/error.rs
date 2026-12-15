@@ -33,6 +33,7 @@ pub enum LoadError {
 /// Why an input could not be decided: the error type of [`Model`](crate::Model). Evaluation
 /// returns one of these for any input; it never panics.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum EvalError {
     /// The input does not have one value per feature.
     #[error("input has {got} features, the model takes {expected}")]
