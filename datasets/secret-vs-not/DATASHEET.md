@@ -102,3 +102,12 @@ label, or a provenance field is a new version id. To revise it: edit the generat
 family), bump `VERSION` and `CREATED` in the script, run it, update this datasheet's id and
 tables, and accept new model baselines where they are affected. Keep it small, synthetic and
 diffable; large or non-synthetic datasets do not belong in this repository.
+
+**Scanner safety is part of the rule** (decision on [#71](https://github.com/tinkworks/tot/issues/71)):
+provider-prefixed values must use short lower-case `example`/`ZZZZ` bodies, not realistic key
+lengths; no value may be a 40-character mixed-case base64 string; and the `sk-` shaped family is
+the only long body (32+ base64url bytes are needed for the feature) and carries `ZZZZexample`.
+The e2e test `secret_vs_not_values_stay_below_secret_scanner_shapes` in
+`apps/tot/tests/e2e.rs` enforces these shapes on every example and pins the shapes GitHub push
+protection rejected before #71. Sibling datasets that reuse this pattern should keep the same
+limits, or generate long look-alikes at test time instead of committing them.
