@@ -232,6 +232,10 @@ def lgbm_threshold(t, missing_type, default_left, where):
     if t >= z:
         # Above the band: left is x <= t, everything below with it, so the band must go left too.
         if not band_left:
+            if t == z:
+                # At the band's upper edge the band goes right, so left is x < -Z: x <= Z minus
+                # the band, and NaN goes right too. LightGBM never trains this split, but it loads.
+                return -z, missing
             raise ExportError(f"{where}: missing_type Zero with default right above the zero band is not one split")
         up = math.nextafter(t, math.inf)
         if not math.isfinite(up):
@@ -274,18 +278,40 @@ def lgbm_tree(info, t, features):
     return nodes, leaf_ids
 
 
+# LightGBM's spellings of the `boosting` parameter (its aliases, `config.h`). A model file saves it
+# under the first, whatever the training call used.
+LGBM_BOOSTING = ("boosting", "boosting_type", "boost")
+
+
+def lgbm_saved_parameters(model_string):
+    """The parameters LightGBM saved with a model, from the `parameters:` block of its text format
+    (`[name: value]` lines), as strings. A booster's `params` is only its training call's, and is
+    empty for a model read from a file."""
+    saved, inside = {}, False
+    for line in model_string.splitlines():
+        if line == "parameters:":
+            inside = True
+        elif line == "end of parameters":
+            break
+        elif inside and line.startswith("[") and line.endswith("]") and ": " in line:
+            name, value = line[1:-1].split(": ", 1)
+            saved[name] = value
+    return saved
+
+
 def export_lightgbm(dumped, params, dataset, threshold, library_version):
     """`dumped` is `Booster.dump_model(num_iteration=-1)` (thresholds and leaves as 17-digit
-    decimals, so each double reads back exactly) and `params` the booster's parameters. Returns the
+    decimals, so each double reads back exactly) and `params` the parameters saved with the model
+    (`lgbm_saved_parameters`). Returns the
     tot model and, per tree, LightGBM's leaf index -> tot node (for `pred_leaf`)."""
     check_dataset(dataset)
     if dumped.get("num_class", 1) != 1 or dumped.get("num_tree_per_iteration", 1) != 1:
         raise ExportError("multiclass models are not supported")
     if dumped.get("average_output"):
         raise ExportError("random forest mode (average_output) is not supported")
-    boosting = params.get("boosting", "gbdt")
-    if boosting not in ("gbdt", "gbrt"):
-        raise ExportError(f"boosting {boosting!r} is not supported, only gbdt")
+    for key in LGBM_BOOSTING:
+        if params.get(key, "gbdt") not in ("gbdt", "gbrt"):
+            raise ExportError(f"{key} {params[key]!r} is not supported, only gbdt")
     if params.get("linear_tree") in (True, "true", "1", 1):
         raise ExportError("linear trees are not supported")
     features = int(dumped["max_feature_idx"]) + 1
@@ -323,7 +349,7 @@ def load_lightgbm(path):
     import lightgbm
 
     booster = lightgbm.Booster(model_file=str(path))
-    return booster.dump_model(num_iteration=-1), booster.params, lightgbm.__version__
+    return booster.dump_model(num_iteration=-1), lgbm_saved_parameters(booster.model_to_string()), lightgbm.__version__
 
 
 def main(argv=None):

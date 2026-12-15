@@ -16,7 +16,8 @@ python3 -m venv ~/.venvs/tot-export
 ```
 
 `requirements.txt` pins every package with its hashes for Linux, macOS and Windows. It is generated
-from `requirements.in` by the `uv pip compile` command written at the top of that file. On Linux and
+from `requirements.in` by the `uv pip compile` command written at the top of that file, with uv
+0.13.15 exactly (`pip install uv==0.13.15`; another version can write the file differently). On Linux and
 Windows it installs `xgboost-cpu`, which avoids NVIDIA's NCCL. That package has no macOS build, so
 macOS gets `xgboost`. Both provide the `xgboost` module. LightGBM on macOS also needs OpenMP
 (`brew install libomp`).
@@ -82,7 +83,24 @@ Missing values, per LightGBM's `missing_type`:
 - `None`: NaN is read as 0, so it goes wherever 0 goes. The exporter writes that side as `missing`.
 - `Zero`: NaN and the zero band go to the `default_left` side. When that side is not one interval
   together with the threshold's side (default left with a threshold below the band, or default right
-  with one above it), no single tot split can match, and the exporter refuses the model.
+  with one above it), no single tot split can match, and the exporter refuses the model. One case
+  is an interval after all: a threshold exactly at the band's upper edge (`Z`) that defaults right
+  sends only `x < -Z` left, so it exports as `-Z`.
+
+LightGBM writes `Zero` splits only for `zero_as_missing=true` models, and **most such models are
+refused**: in searches over small `zero_as_missing` models, roughly a quarter to two fifths of the
+splits were of the refused kinds, and since a model is refused if any one split is, well over half
+of the models were refused. The figures vary with the search; it isn't committed. The searches found
+every allowed shape (a threshold below the band that defaults right, one above it that defaults
+left, and one inside it), but no split at `Z` that defaults right: LightGBM does not train one.
+The parity goldens cover both:
+
+- `lightgbm-zero`: a trained `zero_as_missing` model (3 trees, 9 splits) of which every split is
+  exportable: five thresholds above the band that default left, three below it that default
+  right, and one inside it (at `-Z`, defaulting right). Its rows put the band's edges and inside at every split.
+- `lightgbm-zero-edge`: one trained tree whose root is edited, in the saved model text, to a
+  threshold of `Z` that defaults right. LightGBM loads and runs it, so its margins and leaves are
+  the proof that `-Z` is equivalent.
 
 ## What is refused
 
@@ -90,8 +108,12 @@ The exporter refuses anything it can't represent exactly, rather than approximat
 
 - categorical splits (XGBoost `split_type`, LightGBM `num_cat`);
 - multiclass and multi-target models, and XGBoost's vector leaves;
-- XGBoost `dart` and `gblinear`, and LightGBM `dart` and random forest mode (`rf`,
-  `average_output`), whose predictions scale or average the trees;
+- XGBoost `dart` and `gblinear`; LightGBM `dart`, under every spelling (`boosting`,
+  `boosting_type`, `boost`: the exporter reads the parameters saved in the model file, where
+  LightGBM writes them as `boosting`, and also the spellings if given); and LightGBM random forest
+  mode (`rf`, `average_output`). LightGBM rescales its `dart` trees while training, so a plain sum of
+  them would be right, but they are refused all the same, the conservative choice, as with
+  XGBoost's `dart`. `rf` averages the trees;
 - LightGBM linear trees (`linear_tree`);
 - XGBoost objectives other than `binary:logistic`, `reg:logistic`, `binary:logitraw` and
   `reg:squarederror`, whose base score would need another link;
@@ -100,7 +122,8 @@ The exporter refuses anything it can't represent exactly, rather than approximat
 - a `--dataset` that is not `sha256:` and 64 hex digits.
 
 `tools/export/parity.py` trains one small model for each refused case (except the last three) and
-fails if any of them exports.
+fails if any of them exports. LightGBM `dart` is tried under each spelling, in memory and saved to a
+file and read back, which is how the command line sees it.
 
 ## Parity tests
 
@@ -135,13 +158,15 @@ versions:
 | --- | --- | --- | --- | --- | --- |
 | XGBoost 3.2.0 | 223 | 53 of 53 | 2.1e-7 | 0 | 0 |
 | LightGBM 4.7.0 | 302 | 56 of 56 | 0 | 0 | 0 |
+| LightGBM 4.7.0, `zero_as_missing` | 82 | 9 of 9 | 0 | 0 | 0 |
+| LightGBM 4.7.0, band edge | 53 | 3 of 3 | 0 | 0 | 0 |
 
 Run them with `cargo test -p tot-model exported -- --nocapture`, which prints the same report.
 `parity.py` checks the same things in Python before it writes the files. If it is made wrong on
 purpose, it fails:
 
 - LightGBM thresholds exported without `nextafter`: 178 leaves differ, 11 decisions flip;
-- the zero band ignored: 8 leaves differ;
+- the zero band ignored: 8 leaves differ (in the first LightGBM model);
 - the XGBoost export read at `"f64"`: 173 leaves differ, 19 decisions flip.
 
 To regenerate after a version bump, install the new pins and run:
@@ -150,5 +175,6 @@ To regenerate after a version bump, install the new pins and run:
 python3 -I tools/export/parity.py crates/tot-model/tests/golden/exported
 ```
 
-Then update the two pins in `exported.rs` to the ids it prints, and this table. No CI job runs
+Then update the four pins in `exported.rs` to the ids it prints, this table, and `BITS_SHA256`
+(`bit_exact.rs` explains how to print `bits.json`). No CI job runs
 Python. The goldens are the contract, and a library upgrade is checked when someone regenerates them.

@@ -21,13 +21,16 @@ use std::collections::BTreeMap;
 
 use ring::digest;
 
-use crate::exported::{LIGHTGBM, LIGHTGBM_ID, LIGHTGBM_PARITY, Parity, XGBOOST, XGBOOST_ID, XGBOOST_PARITY};
+use crate::exported::{
+    LIGHTGBM, LIGHTGBM_ID, LIGHTGBM_PARITY, LIGHTGBM_ZERO, LIGHTGBM_ZERO_EDGE, LIGHTGBM_ZERO_EDGE_ID, LIGHTGBM_ZERO_EDGE_PARITY,
+    LIGHTGBM_ZERO_ID, LIGHTGBM_ZERO_PARITY, Parity, XGBOOST, XGBOOST_ID, XGBOOST_PARITY,
+};
 use crate::golden::{GBDT, GBDT_ID, LINEAR, LINEAR_ID, golden};
 use crate::{Limits, Model, ModelId, load};
 
 const BITS: &str = include_str!("../tests/golden/bits.json");
 /// The SHA-256 of `tests/golden/bits.json`.
-const BITS_SHA256: &str = "e9d11b2047f4aed334c2d00f31538b5497c48d3d5a780a2f1445d55a7ff1cf08";
+const BITS_SHA256: &str = "a7af07b1f95cbab7cdf6640820358a341c121b704077af222e01346719e1972f";
 
 /// Each model's rows: `None` is a missing value.
 type Rows = Vec<Vec<Option<f64>>>;
@@ -48,6 +51,8 @@ fn cases() -> Vec<(&'static str, Model, Rows)> {
         ("trees_f32", model(GBDT, GBDT_ID), with_extra),
         ("xgboost_f32", model(XGBOOST, XGBOOST_ID), rows(XGBOOST_PARITY)),
         ("lightgbm_f64", model(LIGHTGBM, LIGHTGBM_ID), rows(LIGHTGBM_PARITY)),
+        ("lightgbm_zero_f64", model(LIGHTGBM_ZERO, LIGHTGBM_ZERO_ID), rows(LIGHTGBM_ZERO_PARITY)),
+        ("lightgbm_zero_edge_f64", model(LIGHTGBM_ZERO_EDGE, LIGHTGBM_ZERO_EDGE_ID), rows(LIGHTGBM_ZERO_EDGE_PARITY)),
     ]
 }
 

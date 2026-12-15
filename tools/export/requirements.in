@@ -1,5 +1,6 @@
 # The exporters' and parity script's Python dependencies, offline only (docs/exporters.md).
-# Regenerate requirements.txt after changing this file:
+# Regenerate requirements.txt after changing this file, with uv 0.13.15 exactly (`pip install uv==0.13.15`),
+# from the repository root:
 #   uv pip compile --universal --python-version 3.11 --generate-hashes tools/export/requirements.in -o tools/export/requirements.txt
 lightgbm==4.7.0
 numpy==2.4.6
