@@ -7,6 +7,7 @@
 #   scripts/verify.sh [--require] tla-all           every config, the nightly <Spec>.<name>.cfg too
 #   scripts/verify.sh [--require] loom              each crate's `loom_tests`, under --cfg loom
 #   scripts/verify.sh [--require] kani [crate...]   Kani harnesses (default: every crate with one)
+#   scripts/verify.sh [--require] lean              Lean 4 on docs/verification/*.lean
 #
 # TLC needs java; the pinned tla2tools.jar (ci/tools.txt, SHA-256 in ci/tools.sha256) is
 # downloaded to target/tools/ on first use, or set TLA2TOOLS to a jar. Kani: `cargo install
@@ -103,6 +104,13 @@ case "$cmd" in
     for c in "${crates[@]}"; do
       echo "== kani $c"
       cargo kani -p "$c" --target-dir target/kani --output-format terse || exit 1
+    done
+    ;;
+  lean)
+    command -v lean >/dev/null || missing lean lean
+    for f in docs/verification/*.lean; do
+      echo "== lean $f"
+      lean "$f" || exit 1
     done
     ;;
   *)

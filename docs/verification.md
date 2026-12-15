@@ -11,11 +11,13 @@ either don't finish or need a proof project nobody maintains.
 | --- | --- | --- | --- | --- |
 | Unit, property and model tests (tear) | every parser, codec and state machine | `props`/`model` modules ([development.md](development.md#property-and-model-tests)) | every Rust change, fixed seed | 50,000 cases, random seed |
 | Fuzzing (`cargo fuzz`) | parsers of network input | `fuzz/` ([fuzzing.md](fuzzing.md)) | 30 s per target, when a fuzzed parser changes | 10 min per target <!-- strip:fuzz --> |
-| TLA+ (TLC) | a design with several actors and crash exits, before its code | [`JobLease.tla`](verification/JobLease.tla): tot-jobs' claim, rescue and finish | safety config, when a spec changes | every config, liveness included |
+| TLA+ (TLC) | a design with several actors and crash exits, before its code | [`JobLease.tla`](verification/JobLease.tla): tot-jobs' claim, rescue and finish; [`ModelSwap.tla`](verification/ModelSwap.tla): proposed model load/swap | safety config, when a spec changes | every config, liveness included |
+| Lean 4 | two invariants on the current decision path | [`Decision.lean`](verification/Decision.lean): a decision carries a non-empty explanation; the verdict is `margin >= threshold` | documented command (`scripts/verify.sh lean`); Lean is not installed on CI runners | — |
 | loom | a lock-free protocol's atomic steps, in one dependency-free module | `tot_core::quota`: `tot loadgen`'s request budget | when that module changes | every loom test |
 
 Climb only as far as the bug needs. Tests and fuzzing cover what can be run; TLC covers a design
-that has no code yet; loom covers interleavings no test run will hit; Kani covers every value of a
+that has no code yet; Lean covers the small invariants on the decision path that are stated over an
+idealized model; loom covers interleavings no test run will hit; Kani covers every value of a
 few bytes where a test samples some.
 
 ### Measured elsewhere
@@ -52,6 +54,7 @@ scripts/verify.sh tla                # TLC on each <Spec>.cfg (needs java; fetch
 scripts/verify.sh tla-all            # every config, liveness included
 scripts/verify.sh loom               # each crate's loom_tests, under --cfg loom
 scripts/verify.sh kani [crate...]    # Kani harnesses (default: every crate with one)
+scripts/verify.sh lean               # Lean 4 checks in docs/verification/ (needs `lean` on PATH)
 git diff --name-only --no-renames origin/main... | scripts/ci/changes.sh --stdin   # which of them it touches (a PR runs no Kani)
 ```
 
@@ -91,6 +94,15 @@ jobs.
 | [`JobLease.cfg`](verification/JobLease.cfg) | a runnable row has an attempt left, a running row was claimed, `completed` and `discarded` are final | PRs |
 | [`JobLease.liveness.cfg`](verification/JobLease.liveness.cfg) | every job finishes when handlers complete or fail (one that snoozes forever may) | nightly |
 | [`JobLease.fenced.cfg`](verification/JobLease.fenced.cfg) | the fix for the known gap below | nightly |
+| [`ModelSwap.cfg`](verification/ModelSwap.cfg) | the published model is loaded, never loading or failed; every decision read a loaded active model (or none); a new model can load and publish while the old one keeps serving | PRs |
+
+[`docs/verification/ModelSwap.tla`](verification/ModelSwap.tla) is a design spec, not a model of
+shipped code: tot loads one model per command today and has no live swap. It writes down the
+proposed runtime state machine — each model version has a slot that moves `absent -> loading ->
+loaded` (or back to `absent` on a failed load), only a `loaded` slot can be published as the
+active model, and a decision reads only the complete active model — so the implementation has a
+checked design to follow. `ModelSwap.cfg` has three model versions and checks `TypeOK`,
+`PublishedModelIsLoaded`, `DecisionModelIsLoaded` and `NeverDecidesWithLoading`.
 
 Conventions: `<Spec>.cfg` is the safety config PRs run and stays at seconds; `<Spec>.<name>.cfg`
 runs nightly. Bound an unbounded model with a `CONSTRAINT`, and spell out the final state (`Quiet`
@@ -115,6 +127,18 @@ the worker was handed (`Fence = "attempt"`, `AND attempt = $2`), TLC finds no st
 model (three workers, up to ten claims), though `snooze` makes attempt numbers repeat; no new
 column would be needed. tot-jobs does not have that fence yet; the spec records the gap rather than
 failing a check on it.
+
+## Lean: decision invariants
+
+[`docs/verification/Decision.lean`](verification/Decision.lean) states the two properties of the
+current decision path that must never break, over a small model of `tot_model`'s `Decision`:
+a decision always has an explanation (the type requires a mandatory `Explanation` with a
+non-empty `terms` list), and the verdict compares the raw margin with the threshold as stated
+(`positive` is `margin >= threshold`; theorems give both directions). It is checked with
+`scripts/verify.sh lean` (or `lean docs/verification/Decision.lean`) using Lean 4 (checked with
+4.37.0). Lean is not installed on CI runners, so this is a documented local check rather than a
+CI gate; TLA+ covers the proposed model-swap design and Lean covers these current decision
+invariants. The exact `f64` arithmetic is pinned by `tot-model`'s golden and `bit_exact` tests.
 
 ## loom: lock-free protocols
 
