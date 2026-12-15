@@ -16,6 +16,7 @@ members = ["."]
 [dependencies]
 libfuzzer-sys = "0.4"
 tot-core = { path = "../crates/tot-core" }
+tot-model = { path = "../crates/tot-model" }
 tot-tokens = { path = "../crates/tot-tokens" }
 
 
@@ -29,6 +30,13 @@ bench = false
 [[bin]]
 name = "cursor_decode"
 path = "fuzz_targets/cursor_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "string_features"
+path = "fuzz_targets/string_features.rs"
 test = false
 doc = false
 bench = false

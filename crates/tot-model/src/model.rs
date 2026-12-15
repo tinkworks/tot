@@ -17,6 +17,12 @@ use crate::id::{self, ModelId};
 
 /// A model whose file passed every check and whose id matched the pin. Only [`load`] and
 /// [`load_file`] make one, so holding a value proves both.
+///
+/// Its `&[f64]` methods check only that the input has one value per feature, not that the values
+/// mean what the model was trained on. To score a string, wrap the model with
+/// [`features::fits`](crate::features::fits): the [`StringModel`](crate::features::StringModel) it
+/// returns checks the feature names and version once, and scores only what
+/// [`features::extract`](crate::features::extract) made.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LoadedModel {
     id: ModelId,

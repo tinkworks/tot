@@ -17,9 +17,13 @@
 //!
 //! [`metrics`] scores a model on labeled rows: precision, recall, F1, ROC and PR curves, calibration
 //! and cost, per slice (docs/evals.md), with probabilities from [`math`]'s own `exp`.
+//!
+//! [`features`] turns a candidate string and its context into a fixed, named, versioned feature
+//! vector for the secret classifier (docs/features.md), with entropies from [`math`]'s own `ln`.
 
 mod decision;
 mod error;
+pub mod features;
 mod file;
 mod id;
 pub mod math;

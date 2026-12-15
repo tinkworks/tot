@@ -1,6 +1,6 @@
 # Fuzzing
 
-The parsers that read network input have coverage-guided fuzz targets (`cargo fuzz`, libFuzzer)
+The parsers that read network input, and the string feature extractor, have coverage-guided fuzz targets (`cargo fuzz`, libFuzzer)
 in `fuzz/`. A panic in one is a denial of service, and a fuzzer finds the inputs that hand-written
 and property tests miss.
 
@@ -8,6 +8,7 @@ and property tests miss.
 |-----------------|-------------------------------------------------|--------------------------------------------------|
 | `token_verify`  | `tot_tokens::Hmac256::verify`                    | nothing verifies under a key that signed nothing |
 | `cursor_decode` | `tot_core::paginator::decode`                    | a decoded cursor re-encodes to the same value    |
+| `string_features` | `tot_model::features::extract`, on bytes cut into a value and four context fields, each up to twice its cap (inputs up to 20 KiB) | one finite, non-negative value per name, the same bits twice, and the same from a `Candidate` |
 | `dataset_parse` | `tot_core::dataset::parse_examples`, `Manifest::parse` | parsed examples round-trip through the canonical form with the same version id |
 
 `fuzz/` is its own workspace with its own `Cargo.lock`, on the nightly pinned in

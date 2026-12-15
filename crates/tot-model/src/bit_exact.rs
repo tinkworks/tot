@@ -4,7 +4,8 @@
 //! expectation fails here instead of passing quietly. CI runs this test on x86 and ARM Linux
 //! (the `bit-exact` job of ci.yml), and `hosts.yml` runs the whole suite on macOS arm64.
 //! tot's own `exp` and `logistic`, which the eval metrics use for probabilities, are pinned the
-//! same way (`EXP_LOGISTIC_BITS`).
+//! same way (`EXP_LOGISTIC_BITS`), and so is its `ln` (`LN_BITS`); the string features are pinned in
+//! `features::bit_exact`, which the same CI filter runs.
 //!
 //! The models and rows are the ones the other tests here use: the benchmark's linear model and
 //! trees (`golden`, rows read at `f64` and `f32`, with missing values and values just below an
@@ -160,6 +161,33 @@ fn exp_and_logistic_give_the_same_bits_everywhere() {
     for &(x, exp, logistic) in EXP_LOGISTIC_BITS {
         assert_eq!(format!("{:016x}", crate::math::exp(x).to_bits()), format!("{exp:016x}"), "exp({x})");
         assert_eq!(format!("{:016x}", crate::math::logistic(x).to_bits()), format!("{logistic:016x}"), "logistic({x})");
+    }
+}
+
+/// tot's own `ln` (`math.rs`), which the entropy features use (docs/features.md): `(x, ln(x) bits)`.
+/// Recorded once from this code; each is within 1 ulp of the correctly rounded value (`math::tests`
+/// checks known values against Python's `decimal`). Inputs cover a subnormal, both sides of 1, the
+/// probabilities and counts an entropy takes, and the far end of the range.
+const LN_BITS: &[(f64, u64)] = &[
+    (5e-324, 0xc087_4385_446d_71c3),
+    (1e-300, 0xc085_9634_47f8_7fb5),
+    (0.0625, 0xc006_2e42_fefa_39ef),
+    (0.25, 0xbff6_2e42_fefa_39ef),
+    (1.0 / 3.0, 0xbff1_93ea_7aad_030b),
+    (0.5, 0xbfe6_2e42_fefa_39ef),
+    (0.999_999, 0xbeb0_c6f8_2d74_d230),
+    (1.0, 0x0000_0000_0000_0000),
+    (1.000_001, 0x3eb0_c6f7_13f3_3a1d),
+    (3.0, 0x3ff1_93ea_7aad_030a),
+    (15.0, 0x4005_aa16_394d_481f),
+    (4096.0, 0x4020_a2b2_3f3b_ab73),
+    (1e300, 0x4085_9634_47f8_7fb5),
+];
+
+#[test]
+fn ln_gives_the_same_bits_everywhere() {
+    for &(x, ln) in LN_BITS {
+        assert_eq!(format!("{:016x}", crate::math::ln(x).to_bits()), format!("{ln:016x}"), "ln({x})");
     }
 }
 
