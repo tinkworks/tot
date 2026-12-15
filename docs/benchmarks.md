@@ -41,7 +41,7 @@ Value is the median p50 latency of one decision (one row a call, after a warm-up
 throughputs are medians too, with the range over the runs in parentheses. `Instant` on macOS
 ticks at 41.7 ns, so latencies under about 100 ns are coarse; the throughput columns are not. Peak
 RSS is the process's maximum resident set (`/usr/bin/time -l`), including a 1.3 MB test set and
-the latency buffer that every runtime shares. Binary is the stripped release binary, statically
+the latency buffer, which is sized by each runtime’s rate (about 1.6 MB for `own`, much less for the slower runtimes), so it counts against `own`. Binary is the stripped release binary, statically
 linked, with only that runtime in it. Max diff is the largest difference from `rt-gen`'s own
 probability over the 10,000 test rows, and how many decisions it flipped at the 0.5 threshold.
 Load is the 1-minute load average before each run on a shared 16-core machine; the benchmark uses
@@ -53,15 +53,15 @@ not from an idle machine.
 | R1 | `own`, linear: p50 latency of one decision | 42 ns | 83 ns | 103.6 M/s (101.0 M/s–103.8 M/s) | 114.5 M/s (112.2 M/s–115.1 M/s) | 5.8 MiB | 0.5 MiB | 1.8e-07, 0 flipped | 5 (42 ns–42 ns) | 5.0–6.9 | 2026-12-14 | `m3max-shared` | `bench/runtimes/run.sh 5` (`rt-own linear`) |
 | R2 | `tract`, linear: p50 latency of one decision | 625 ns | 709 ns | 1.6 M/s (1.6 M/s–1.7 M/s) | 83.8 M/s (76.1 M/s–84.7 M/s) | 12.0 MiB | 16.6 MiB | 1.8e-07, 0 flipped | 5 (583 ns–625 ns) | 5.0–6.9 | 2026-12-14 | `m3max-shared` | `bench/runtimes/run.sh 5` (`rt-tract linear`) |
 | R3 | `ort`, linear: p50 latency of one decision | 1.38 µs | 1.71 µs | 725 k/s (694 k/s–733 k/s) | 113.9 M/s (104.3 M/s–115.8 M/s) | 27.1 MiB | 18.4 MiB | 1.3e-07, 0 flipped | 5 (1.38 µs–1.38 µs) | 5.0–6.9 | 2026-12-14 | `m3max-shared` | `bench/runtimes/run.sh 5` (`rt-ort linear`) |
-| R4 | `ort-default`, linear: p50 latency of one decision | 16 µs | 23 µs | 63 k/s (62 k/s–64 k/s) | 39.0 M/s (35.1 M/s–42.7 M/s) | 37.1 MiB | 18.4 MiB | 2.1e-07, 0 flipped | 5 (16 µs–16 µs) | 5.0–6.9 | 2026-12-14 | `m3max-shared` | `bench/runtimes/run.sh 5` (`rt-ort linear`) |
+| R4 | `ort-default`, linear: p50 latency of one decision | 16 µs | 23 µs | 63 k/s (62 k/s–64 k/s) | 39.0 M/s (35.1 M/s–42.7 M/s) | 37.1 MiB | 18.4 MiB | 2.1e-07, 0 flipped | 5 (16 µs–16 µs) | 5.0–6.9 | 2026-12-14 | `m3max-shared` | `bench/runtimes/run.sh 5` (`RT_ORT_DEVICE=default rt-ort linear`) |
 | R5 | `own`, gbdt: p50 latency of one decision | 458 ns | 542 ns | 2.3 M/s (2.3 M/s–2.4 M/s) | 2.3 M/s (2.3 M/s–2.4 M/s) | 6.0 MiB | 0.5 MiB | 2.4e-07, 0 flipped | 5 (458 ns–458 ns) | 5.0–6.7 | 2026-12-14 | `m3max-shared` | `bench/runtimes/run.sh 5` (`rt-own gbdt`) |
 | R6 | `tract`, gbdt: p50 latency of one decision | 283 µs | 311 µs | 3.5 k/s (3.5 k/s–3.6 k/s) | 3.6 k/s (3.5 k/s–3.6 k/s) | 10.8 MiB | 16.6 MiB | 1.8e-07, 0 flipped | 5 (283 µs–283 µs) | 5.0–6.7 | 2026-12-14 | `m3max-shared` | `bench/runtimes/run.sh 5` (`rt-tract gbdt`) |
 | R7 | `ort`, gbdt: p50 latency of one decision | 3.75 µs | 4.71 µs | 268 k/s (258 k/s–272 k/s) | 542 k/s (528 k/s–553 k/s) | 29.2 MiB | 18.4 MiB | 1.8e-07, 0 flipped | 5 (3.67 µs–3.88 µs) | 4.9–6.8 | 2026-12-14 | `m3max-shared` | `bench/runtimes/run.sh 5` (`rt-ort gbdt`) |
-| R8 | `ort-default`, gbdt: p50 latency of one decision | 3.75 µs | 4.62 µs | 264 k/s (258 k/s–267 k/s) | 552 k/s (529 k/s–554 k/s) | 29.5 MiB | 18.4 MiB | 1.8e-07, 0 flipped | 5 (3.75 µs–3.88 µs) | 4.8–6.7 | 2026-12-14 | `m3max-shared` | `bench/runtimes/run.sh 5` (`rt-ort gbdt`) |
+| R8 | `ort-default`, gbdt: p50 latency of one decision | 3.75 µs | 4.62 µs | 264 k/s (258 k/s–267 k/s) | 552 k/s (529 k/s–554 k/s) | 29.5 MiB | 18.4 MiB | 1.8e-07, 0 flipped | 5 (3.75 µs–3.88 µs) | 4.8–6.7 | 2026-12-14 | `m3max-shared` | `bench/runtimes/run.sh 5` (`RT_ORT_DEVICE=default rt-ort gbdt`) |
 | R9 | `own`, mlp: p50 latency of one decision | 125 ns | 167 ns | 9.0 M/s (8.8 M/s–9.1 M/s) | 9.0 M/s (8.4 M/s–9.2 M/s) | 5.8 MiB | 0.5 MiB | 1.2e-06, 0 flipped | 5 (125 ns–125 ns) | 4.8–6.7 | 2026-12-14 | `m3max-shared` | `bench/runtimes/run.sh 5` (`rt-own mlp`) |
 | R10 | `tract`, mlp: p50 latency of one decision | 1.08 µs | 1.29 µs | 944 k/s (914 k/s–963 k/s) | 35.4 M/s (35.2 M/s–35.5 M/s) | 12.6 MiB | 16.6 MiB | 1.0e-06, 0 flipped | 5 (1.04 µs–1.08 µs) | 4.8–6.7 | 2026-12-14 | `m3max-shared` | `bench/runtimes/run.sh 5` (`rt-tract mlp`) |
 | R11 | `ort`, mlp: p50 latency of one decision | 1.75 µs | 2.17 µs | 562 k/s (523 k/s–568 k/s) | 55.0 M/s (54.7 M/s–55.2 M/s) | 27.2 MiB | 18.4 MiB | 1.0e-06, 0 flipped | 5 (1.75 µs–1.79 µs) | 4.8–6.5 | 2026-12-14 | `m3max-shared` | `bench/runtimes/run.sh 5` (`rt-ort mlp`) |
-| R12 | `ort-default`, mlp: p50 latency of one decision | 17 µs | 22 µs | 60 k/s (59 k/s–61 k/s) | 25.8 M/s (25.3 M/s–26.8 M/s) | 37.0 MiB | 18.4 MiB | 9.8e-07, 0 flipped | 5 (16 µs–17 µs) | 4.8–6.5 | 2026-12-14 | `m3max-shared` | `bench/runtimes/run.sh 5` (`rt-ort mlp`) |
+| R12 | `ort-default`, mlp: p50 latency of one decision | 17 µs | 22 µs | 60 k/s (59 k/s–61 k/s) | 25.8 M/s (25.3 M/s–26.8 M/s) | 37.0 MiB | 18.4 MiB | 9.8e-07, 0 flipped | 5 (16 µs–17 µs) | 4.8–6.5 | 2026-12-14 | `m3max-shared` | `bench/runtimes/run.sh 5` (`RT_ORT_DEVICE=default rt-ort mlp`) |
 
 The models' test accuracy (from `rt-gen`, matched by every runtime): `linear` 0.7866, `gbdt`
 0.7996, `mlp` 0.8478.
@@ -74,7 +74,7 @@ Notes:
   leaf of the whole ensemble, so a decision costs in proportion to trees times leaves. A fix
   upstream would likely bring it near the others; the row measures the release as it is.
 - `ort-default` puts the linear and MLP graphs on CoreML, about ten times slower per decision than
-  `ort` on the CPU here; the tree ensemble stays on the CPU. A consumer on macOS has to opt out.
+  `ort` on the CPU here, while the tree ensemble runs at CPU speed. This is read from the timings, not from where `ort` reports placing each node. A consumer on macOS has to opt out.
 - Every runtime agreed with the reference to within 1.2e-6 and flipped no decision, on one machine.
   Cross-platform agreement (x86 against ARM) is not measured here.
 
@@ -89,7 +89,7 @@ Notes:
 ### What the numbers suggest
 
 For the owner's decision in #3, not a decision. On this problem the own evaluator is the fastest
-and smallest by a wide margin: 42 ns for the linear model, 458 ns for 100 trees and 125 ns for the
+and smallest by a wide margin: 42 ns for the linear model (one clock tick; throughput suggests about 10 ns), 458 ns for 100 trees and 125 ns for the
 MLP per decision, in a 0.5 MiB binary with 11 crates, where `tract` and `ort` add 16–18 MiB and
 cost 0.6–4 µs a decision for one row. The runtimes win only on batches of the dense models
 (`linear` and `mlp` at 1000 rows a call), which a per-request decision does not use. `tract` as

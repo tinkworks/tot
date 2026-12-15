@@ -50,7 +50,7 @@ Each binary loads one model and the test set, then:
 5. times calls of 1000 rows, for batched throughput.
 
 `run.sh` wraps each run in `/usr/bin/time -l` for the peak resident set size (it includes the
-1.3 MB test set and the latency buffer, the same for every runtime), records the 1-minute load
+1.3 MB test set and the latency buffer, sized by each runtime’s rate), records the 1-minute load
 average before each run, and repeats every (runtime, model) pair ROUNDS times, interleaved.
 Binary sizes are the release binaries (`codegen-units = 1`, thin LTO, stripped, as root's
 `dist` profile), statically linked.
