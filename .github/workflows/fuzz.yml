@@ -21,6 +21,7 @@ on:
       - crates/tot-core/src/paginator.rs
       - crates/tot-model/src/features.rs
       - crates/tot-model/src/features/**
+      - crates/tot-model/src/math.rs
 
 concurrency:
   group: fuzz-${{ github.ref }}
@@ -72,9 +73,12 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           SECONDS_PER_TARGET: ${{ github.event_name == 'pull_request' && '30' || inputs.seconds || '600' }}
+          # string_features splits its input into a value and four context fields, each up to twice
+          # its cap (8 + 512 + 512 + 2048 + 8192 bytes), and the value past MAX_VALUE (4096) after them.
+          MAX_LEN: ${{ matrix.target == 'string_features' && '20480' || '4096' }}
         # cargo-fuzz defaults to the triple it was built for, and install-action's binary is musl,
         # where the sanitizer can't link: name the runner's own.
-        run: cargo fuzz run --target x86_64-unknown-linux-gnu "$TARGET" -- -max_total_time="$SECONDS_PER_TARGET" -max_len=4096
+        run: cargo fuzz run --target x86_64-unknown-linux-gnu "$TARGET" -- -max_total_time="$SECONDS_PER_TARGET" -max_len="$MAX_LEN"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

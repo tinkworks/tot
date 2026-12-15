@@ -5,9 +5,11 @@
 //! on 32-bit x86 and `hosts.yml` on macOS arm64, beside the model margins (`crate::bit_exact`).
 //!
 //! The inputs are synthetic (AWS's documented example key id, a JWT of `{"alg":"none"}`). They reach
-//! every entropy, with shares below and at 1, the ratios, invalid UTF-8 and a value cut at the cap.
+//! every entropy, with shares below and at 1, the ratios, invalid UTF-8, a value cut at the cap, and
+//! the list rules: run-together names, a credential store, a shaped provider prefix, a public key,
+//! a camel-case test path, an empty PEM label and a JWT whose header is not JSON.
 //!
-//! To change the features on purpose (a new [`VERSION`](super::VERSION)): print the new file with
+//! To change the features on purpose (a new [`VERSION`](super::VERSION), see `the_spec_is_pinned`): print the new file with
 //! `cargo test -p tot-model print_feature_bits -- --ignored --nocapture`, replace
 //! `tests/golden/feature-bits.txt` with the lines between the markers, and update
 //! `FEATURE_BITS_SHA256`.
@@ -18,7 +20,7 @@ use super::{Context, NAMES, extract};
 
 const FEATURE_BITS: &str = include_str!("../../tests/golden/feature-bits.txt");
 /// The SHA-256 of `tests/golden/feature-bits.txt`.
-const FEATURE_BITS_SHA256: &str = "cd79707333a78a4d10eb72f28bb45d190ca5738b3940e6f477b2a34f56f2f9ba";
+const FEATURE_BITS_SHA256: &str = "1f3449db9eae735fbe9d9b3bf606779b670d68f6df473d393de01260857a17f1";
 
 /// Each case's name, value and context, in one fixed order.
 fn cases() -> Vec<(&'static str, Vec<u8>, Context<'static>)> {
@@ -46,6 +48,13 @@ fn cases() -> Vec<(&'static str, Vec<u8>, Context<'static>)> {
         ("mixed_password", b"Tr0ub4dor&3-x!Q".to_vec(), Context::new().name(b"db.password").prefix(b"password: ").path(b"config/app.yaml")),
         ("invalid_utf8", b"\xff\xfe\x00abc\xc3(\x80".to_vec(), Context::new().surrounding(b"\xff secret \xfe")),
         ("cut_at_cap", long, Context::new().name(b"blob")),
+        (
+            "npmrc_run_together",
+            b"sk-0000example0000example0000example00".to_vec(),
+            Context::new().name(b"SECRETKEY2").prefix(b"//registry.npmjs.org/:_authToken=").path(b"/home/u/.npmrc"),
+        ),
+        ("public_key_test", b"-----BEGIN -----".to_vec(), Context::new().name(b"sk-learn").path(b"src/test/java/FooTest.java")),
+        ("short_jwt", b"eyJa.b.c".to_vec(), Context::new().name(b"accesstoken").path(b"/home/u/.ssh/id_rsa.pub")),
     ]
 }
 
@@ -100,6 +109,14 @@ fn the_cases_reach_what_they_pin() {
     assert_eq!(on("jwt_bearer", "prefix_auth_scheme"), 1.0);
     assert_eq!(on("hex_digest", "format_hex"), 1.0);
     assert_eq!(on("uuid", "format_uuid"), 1.0);
+    assert_eq!(on("npmrc_run_together", "provider_prefix"), 1.0);
+    assert_eq!(on("npmrc_run_together", "name_secret_word"), 1.0);
+    assert_eq!(on("npmrc_run_together", "file_env"), 1.0);
+    assert_eq!(on("public_key_test", "file_test_path"), 1.0);
+    assert_eq!(on("public_key_test", "format_pem"), 0.0);
+    assert_eq!(on("short_jwt", "name_secret_word"), 1.0);
+    assert_eq!(on("short_jwt", "format_jwt"), 0.0);
+    assert_eq!(on("short_jwt", "file_key"), 0.0);
     let share = on("mixed_password", "entropy_bytes_share");
     assert!(share > 0.0 && share < 1.0, "{share}");
 }

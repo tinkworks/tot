@@ -2,23 +2,28 @@
 //!
 //! [`extract`] reads a candidate value (any bytes, valid UTF-8 or not) and its [`Context`] (the key
 //! or variable name, the text just before the value, the file path and the surrounding text) and
-//! returns [`Features`]: one `f64` per name in [`NAMES`], in that order, ready for a
-//! [`LoadedModel`] whose `feature_names` are [`NAMES`] ([`fits`]).
+//! returns [`Features`]: one `f64` per name in [`NAMES`], in that order. [`fits`] checks that a
+//! [`LoadedModel`] reads this feature set and wraps it in a [`StringModel`], which scores only
+//! [`extract`]'s output: the safe path. A bare [`LoadedModel`] scores any `&[f64]` of the right
+//! length, whatever it was trained on.
 //!
 //! The rules:
 //!
 //! - **Fixed and versioned.** [`NAMES`] and what each value means are version [`VERSION`]; a model
-//!   records [`TAG`] in its `meta` under [`META_KEY`]. Any change to a name, the order or a
-//!   computation is a new version, and a test pins the names.
+//!   records [`TAG`] in its `meta` under [`META_KEY`]. Any change to a name, the order, a list, a
+//!   cap, an alphabet, a threshold or a computation is a new version. A test pins the hash of a
+//!   description of every name, list, cap, alphabet and threshold below, and the golden feature
+//!   bits pin the computations.
 //! - **Deterministic.** Counts are integers; every other value is a ratio of counts or an entropy
 //!   computed with [`math::ln`](crate::math::ln), tot's own logarithm, summed in one fixed order. The
 //!   same input gives the same bits on every platform (the `bit_exact` test pins a few).
 //! - **Bounded.** Each input is cut to its cap ([`MAX_VALUE`] and the others) before it is read, so
-//!   the work is linear in at most about 10 KiB whatever the caller passes, plus one 8 KiB table.
+//!   the work is linear in at most about 10 KiB whatever the caller passes, plus one 8 KiB table
+//!   and, for a value shaped like a JWT, its header decoded once.
 //! - **Total.** It never panics, and every value is finite.
 
-use crate::LoadedModel;
 use crate::math::ln;
+use crate::{Decision, EvalError, LoadedModel, Model};
 
 /// The version of the feature set: [`NAMES`] and the meaning of each value.
 pub const VERSION: u32 = 1;
@@ -188,12 +193,113 @@ pub fn index(name: &str) -> Option<usize> {
     NAMES.iter().position(|n| *n == name)
 }
 
-/// Whether `model` reads this feature set: its `feature_names` are [`NAMES`], in order, and its
-/// `meta` says [`TAG`] under [`META_KEY`]. A model that fails this would read the vector wrongly.
-pub fn fits(model: &LoadedModel) -> bool {
-    model.features() == NAMES.len()
-        && NAMES.iter().enumerate().all(|(i, n)| model.feature_name(i) == Some(*n))
-        && model.meta().get(META_KEY).map(String::as_str) == Some(TAG)
+/// Why a model does not read this feature set ([`fits`]).
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum Unfit {
+    /// The model takes another number of features.
+    #[error("the model takes {got} features; this feature set has {expected}")]
+    Count { expected: usize, got: usize },
+    /// A feature of the model has another name, or none.
+    #[error("feature {index} of the model is {got:?}, not {expected:?}")]
+    Name { index: usize, expected: &'static str, got: Option<String> },
+    /// The model's `meta` names another feature set under [`META_KEY`], or none.
+    #[error("the model's meta names the feature set {got:?}, not {expected:?}")]
+    Tag { expected: &'static str, got: Option<String> },
+}
+
+/// Checks that `model` reads this feature set, and wraps it: its `feature_names` are [`NAMES`], in
+/// order, and its `meta` says [`TAG`] under [`META_KEY`]. A model that fails this would read the
+/// vector wrongly, so it gets no [`StringModel`].
+pub fn fits(model: LoadedModel) -> Result<StringModel, Unfit> {
+    if model.features() != NAMES.len() {
+        return Err(Unfit::Count { expected: NAMES.len(), got: model.features() });
+    }
+    for (index, expected) in NAMES.iter().copied().enumerate() {
+        let got = model.feature_name(index);
+        if got != Some(expected) {
+            return Err(Unfit::Name { index, expected, got: got.map(str::to_owned) });
+        }
+    }
+    let tag = model.meta().get(META_KEY);
+    if tag.map(String::as_str) != Some(TAG) {
+        return Err(Unfit::Tag { expected: TAG, got: tag.cloned() });
+    }
+    Ok(StringModel { model })
+}
+
+/// A model that reads this feature set: [`fits`] made it, and it scores only [`Features`], which
+/// only [`extract`] makes. This is the safe way to score a string; [`LoadedModel`]'s own
+/// `&[f64]` methods check only the length.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StringModel {
+    model: LoadedModel,
+}
+
+impl StringModel {
+    /// The model inside.
+    pub fn model(&self) -> &LoadedModel {
+        &self.model
+    }
+
+    /// The model inside, unwrapped.
+    pub fn into_model(self) -> LoadedModel {
+        self.model
+    }
+
+    /// The raw margin for `x` ([`LoadedModel::margin`]).
+    pub fn margin(&self, x: &Features) -> Result<f64, EvalError> {
+        self.model.margin(x.values())
+    }
+
+    /// The decision for `x`, with its explanation ([`LoadedModel::evaluate`]).
+    pub fn evaluate(&self, x: &Features) -> Result<Decision, EvalError> {
+        self.model.evaluate(x.values())
+    }
+}
+
+/// A string model takes the value and its context, and extracts the features itself.
+impl Model for StringModel {
+    type Input = Candidate;
+
+    fn decide(&self, input: &Candidate) -> Result<Decision, EvalError> {
+        self.evaluate(&input.features())
+    }
+}
+
+/// A value and its context, owned, as [`StringModel`]'s [`Model::Input`]. Each is copied only up
+/// to its cap (the value one byte past it, so `len_truncated` still sees the cut), so a candidate
+/// holds at most about 10 KiB and gives the same [`Features`] as the input it was made from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Candidate {
+    value: Vec<u8>,
+    name: Vec<u8>,
+    prefix: Vec<u8>,
+    path: Vec<u8>,
+    surrounding: Vec<u8>,
+}
+
+impl Candidate {
+    /// The read part of `value` and of each field of `context`.
+    pub fn new(value: &[u8], context: &Context<'_>) -> Candidate {
+        Candidate {
+            value: head(value, MAX_VALUE.saturating_add(1)).to_vec(),
+            name: head(context.name, MAX_NAME).to_vec(),
+            prefix: tail(context.prefix, MAX_PREFIX).to_vec(),
+            path: tail(context.path, MAX_PATH).to_vec(),
+            surrounding: head(context.surrounding, MAX_SURROUNDING).to_vec(),
+        }
+    }
+
+    /// The context, as kept.
+    pub fn context(&self) -> Context<'_> {
+        Context::new().name(&self.name).prefix(&self.prefix).path(&self.path).surrounding(&self.surrounding)
+    }
+
+    /// The features: [`extract`] of the value and context it was made from.
+    pub fn features(&self) -> Features {
+        extract(&self.value, &self.context())
+    }
 }
 
 /// The features of `value` found in `context`. Never panics; every value is finite.
@@ -227,13 +333,13 @@ pub fn extract(value: &[u8], context: &Context<'_>) -> Features {
     out.push("class_kinds", counts[..4].iter().filter(|c| **c > 0).count() as f64);
     out.push("utf8_valid", flag(utf8_valid(v, truncated)));
 
-    let (h, share) = entropy(v.iter().map(|b| usize::from(*b)), 256);
+    let (h, share) = entropy(v.iter().map(|b| usize::from(*b)), BYTE_SYMBOLS);
     out.push("entropy_bytes", h);
     out.push("entropy_bytes_share", share);
-    let (h, share) = entropy(v.iter().filter(|b| b.is_ascii_hexdigit()).map(|b| usize::from(b.to_ascii_lowercase())), 16);
+    let (h, share) = entropy(v.iter().filter(|b| b.is_ascii_hexdigit()).map(|b| usize::from(b.to_ascii_lowercase())), HEX_SYMBOLS);
     out.push("entropy_hex", h);
     out.push("entropy_hex_share", share);
-    let (h, share) = entropy(v.iter().filter(|b| is_base64_any(**b)).map(|b| usize::from(*b)), 64);
+    let (h, share) = entropy(v.iter().filter(|b| is_base64_any(**b)).map(|b| usize::from(*b)), BASE64_SYMBOLS);
     out.push("entropy_base64", h);
     out.push("entropy_base64_share", share);
 
@@ -243,7 +349,7 @@ pub fn extract(value: &[u8], context: &Context<'_>) -> Features {
     out.push("bigram_sequential_ratio", ratio(bigrams.sequential, bigrams.pairs));
     out.push("bigram_class_change_ratio", ratio(bigrams.class_change, bigrams.pairs));
     let letters = counts[0] + counts[1];
-    out.push("vowel_ratio", ratio(v.iter().filter(|b| b"aeiouAEIOU".contains(b)).count(), letters));
+    out.push("vowel_ratio", ratio(v.iter().filter(|b| VOWELS.contains(b)).count(), letters));
 
     let name_words = Words::of(name);
     out.push("name_present", flag(!name.is_empty()));
@@ -255,7 +361,7 @@ pub fn extract(value: &[u8], context: &Context<'_>) -> Features {
     out.push("prefix_secret_word", flag(prefix_words.secret));
     out.push("prefix_assignment", flag(assignment(prefix)));
     out.push("prefix_auth_scheme", flag(auth_scheme(prefix, &prefix_words)));
-    out.push("prefix_quote", flag(matches!(prefix.last(), Some(b'"' | b'\'' | b'`'))));
+    out.push("prefix_quote", flag(prefix.last().is_some_and(|b| QUOTES.contains(b))));
 
     out.push("surrounding_secret_word", flag(Words::of(surrounding).secret));
 
@@ -273,16 +379,16 @@ pub fn extract(value: &[u8], context: &Context<'_>) -> Features {
     }
     out.push("file_test_path", flag(test_path(path)));
 
-    out.push("provider_prefix", flag(PROVIDER_PREFIXES.iter().any(|p| v.len() > p.len() && v.starts_with(p.as_bytes()))));
+    out.push("provider_prefix", flag(provider_prefix(v)));
 
     out.push("format_hex", flag(!v.is_empty() && v.iter().all(u8::is_ascii_hexdigit)));
-    out.push("format_base64", flag(base64_shape(v, b'+', b'/')));
-    out.push("format_base64url", flag(base64_shape(v, b'-', b'_')));
+    out.push("format_base64", flag(base64_shape(v, BASE64_EXTRA)));
+    out.push("format_base64url", flag(base64_shape(v, BASE64URL_EXTRA)));
     out.push("format_jwt", flag(jwt_shape(v)));
     out.push("format_uuid", flag(uuid_shape(v)));
     let pem = pem_label(v);
     out.push("format_pem", flag(pem.is_some()));
-    out.push("format_pem_private", flag(pem.is_some_and(|label| find(label, b"PRIVATE").is_some())));
+    out.push("format_pem_private", flag(pem.is_some_and(|label| find(label, PEM_PRIVATE).is_some())));
 
     debug_assert_eq!(out.values.len(), NAMES.len(), "every name has a value");
     Features { values: out.values }
@@ -367,9 +473,21 @@ impl Classes {
     }
 }
 
+/// How many symbols each entropy's alphabet has: every byte, the hex digits, base64's.
+const BYTE_SYMBOLS: usize = 256;
+const HEX_SYMBOLS: usize = 16;
+const BASE64_SYMBOLS: usize = 64;
+
+/// The two characters base64 adds to `A-Za-z0-9`, and base64url's.
+const BASE64_EXTRA: &[u8] = b"+/";
+const BASE64URL_EXTRA: &[u8] = b"-_";
+
+/// The letters `vowel_ratio` counts.
+const VOWELS: &[u8] = b"aeiouAEIOU";
+
 /// The base64 and base64url alphabets together: `A-Za-z0-9+/-_`.
 fn is_base64_any(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'-' | b'_')
+    b.is_ascii_alphanumeric() || BASE64_EXTRA.contains(&b) || BASE64URL_EXTRA.contains(&b)
 }
 
 /// Shannon entropy of the symbols (each below 256), in bits per symbol, and its share of the most
@@ -437,11 +555,8 @@ impl Bigrams {
     }
 }
 
-/// Words in a name or text that call the value a secret (one word, or two adjacent words joined:
-/// `api` `key`, `private` `key`). Sorted.
+/// Words in a name or text that call the value a secret. Sorted.
 const SECRET_WORDS: &[&str] = &[
-    "accesskey",
-    "apikey",
     "auth",
     "authorization",
     "bearer",
@@ -453,13 +568,16 @@ const SECRET_WORDS: &[&str] = &[
     "passphrase",
     "passwd",
     "password",
-    "privatekey",
     "pwd",
     "secret",
     "secrets",
     "token",
     "tokens",
 ];
+
+/// Words that make a following secret or key word a secret (`api` `key`, `private` `key`,
+/// `access` `token`), as do the secret words themselves (`secret` `key`). Sorted.
+const SECRET_QUALIFIERS: &[&str] = &["access", "api", "client", "encryption", "master", "priv", "private", "session", "signing"];
 
 /// Words that call the value a key, which may or may not be secret (`primary_key`). Sorted.
 const KEY_WORDS: &[&str] = &["key", "keys"];
@@ -491,8 +609,21 @@ const BENIGN_WORDS: &[&str] = &[
     "version",
 ];
 
+/// The longest word, or two adjacent words joined, that is looked up; a longer one matches nothing
+/// (the longest match, a qualifier and a secret word run together, is 21 bytes).
+const MAX_WORD: usize = 32;
+
 /// Authorization schemes that precede a credential (`Bearer <token>`). Sorted.
 const AUTH_SCHEMES: &[&str] = &["basic", "bearer", "token"];
+
+/// What an assignment in the prefix ends in, before blanks and quotes. Sorted.
+const ASSIGNMENTS: &[&str] = &[":", "=", "=>"];
+
+/// The blanks between a prefix's last word and the value.
+const BLANKS: &[u8] = b" \t";
+
+/// The quotes that open a value.
+const QUOTES: &[u8] = b"\"'`";
 
 /// What the words of a name or text say, and the last word.
 struct Words<'a> {
@@ -503,39 +634,88 @@ struct Words<'a> {
 }
 
 impl<'a> Words<'a> {
-    /// Splits `text` into words at every byte that is not an ASCII letter or digit and at case
-    /// changes (`apiKey` is `api` `Key`; `APIKey` is `API` `Key`), and looks each word, and each
-    /// pair of adjacent words joined, up case-insensitively.
+    /// Looks each word of `text` ([`for_each_word`]), and each pair of adjacent words joined, up
+    /// case-insensitively.
     fn of(text: &'a [u8]) -> Words<'a> {
         let mut w = Words { secret: false, key: false, benign: false, last: &[] };
         let mut prev: &[u8] = &[];
-        let mut start = None;
-        for i in 0..=text.len() {
-            let boundary = match text.get(i) {
-                None => true,
-                Some(b) if !b.is_ascii_alphanumeric() => true,
-                Some(b) => start.is_some() && camel_boundary(text, i, *b),
-            };
-            if boundary && let Some(s) = start.take() {
-                let word = &text[s..i];
-                w.look(prev, word);
-                prev = word;
-            }
-            if text.get(i).is_some_and(u8::is_ascii_alphanumeric) && start.is_none() {
-                start = Some(i);
-            }
-        }
+        for_each_word(text, |word| {
+            w.look(prev, word);
+            prev = word;
+        });
         w.last = prev;
         w
     }
 
+    /// A word is looked up as it is and without trailing digits (`Key2` is `Key`). It is a secret
+    /// word if it is one, or a qualifier or a secret word run together with a secret or key word
+    /// (`SECRETKEY`, `accesstoken`, `privkey`), and so is a pair of adjacent words joined
+    /// (`api` `Key2` is `apikey`).
     fn look(&mut self, prev: &[u8], word: &[u8]) {
-        let one = |list: &[&str]| list.iter().any(|e| word.eq_ignore_ascii_case(e.as_bytes()));
-        let two = |list: &[&str]| !prev.is_empty() && list.iter().any(|e| joined_eq(prev, word, e.as_bytes()));
-        self.secret |= one(SECRET_WORDS) || two(SECRET_WORDS);
-        self.key |= one(KEY_WORDS);
-        self.benign |= one(BENIGN_WORDS);
+        if word.len() > MAX_WORD {
+            return;
+        }
+        let bare = trim_end(word, |b| b.is_ascii_digit());
+        let bare = if bare.is_empty() { word } else { bare };
+        for w in [word, bare] {
+            self.secret |= secret_word(w);
+            self.key |= key_word(w);
+            self.benign |= in_list(BENIGN_WORDS, w);
+        }
+        let mut buf = [0u8; MAX_WORD];
+        if !prev.is_empty()
+            && let Some(joined) = join(&mut buf, prev, bare)
+        {
+            self.secret |= secret_word(joined);
+        }
     }
+}
+
+/// Calls `f` with each word of `text`, cut at every byte that is not an ASCII letter or digit and
+/// at case changes (`apiKey` is `api` `Key`; `APIKey` is `API` `Key`; `FooTest` is `Foo` `Test`).
+fn for_each_word<'a>(text: &'a [u8], mut f: impl FnMut(&'a [u8])) {
+    let mut start = None;
+    for i in 0..=text.len() {
+        let boundary = match text.get(i) {
+            None => true,
+            Some(b) if !b.is_ascii_alphanumeric() => true,
+            Some(b) => start.is_some() && camel_boundary(text, i, *b),
+        };
+        if boundary && let Some(s) = start.take() {
+            f(&text[s..i]);
+        }
+        if text.get(i).is_some_and(u8::is_ascii_alphanumeric) && start.is_none() {
+            start = Some(i);
+        }
+    }
+}
+
+/// `w` is a secret word, or a qualifier or secret word followed by a secret or key word.
+fn secret_word(w: &[u8]) -> bool {
+    in_list(SECRET_WORDS, w)
+        || run_together(
+            w,
+            |a| in_list(SECRET_QUALIFIERS, a) || in_list(SECRET_WORDS, a),
+            |b| in_list(SECRET_WORDS, b) || in_list(KEY_WORDS, b),
+        )
+}
+
+/// `w` is a key word, or a qualifier or secret word followed by one (`privkey`).
+fn key_word(w: &[u8]) -> bool {
+    in_list(KEY_WORDS, w) || run_together(w, |a| in_list(SECRET_QUALIFIERS, a) || in_list(SECRET_WORDS, a), |b| in_list(KEY_WORDS, b))
+}
+
+/// `w` splits into a non-empty start that is `first` and a non-empty rest that is `second`.
+fn run_together(w: &[u8], first: impl Fn(&[u8]) -> bool, second: impl Fn(&[u8]) -> bool) -> bool {
+    (1..w.len()).any(|i| first(&w[..i]) && second(&w[i..]))
+}
+
+/// `a` then `b` in `buf`, if they fit.
+fn join<'b>(buf: &'b mut [u8; MAX_WORD], a: &[u8], b: &[u8]) -> Option<&'b [u8]> {
+    let n = a.len().checked_add(b.len()).filter(|n| *n <= MAX_WORD)?;
+    buf[..a.len()].copy_from_slice(a);
+    buf[a.len()..n].copy_from_slice(b);
+    Some(&buf[..n])
 }
 
 /// A new word starts at `i` (an upper-case letter) after a lower-case letter or a digit, or after an
@@ -549,26 +729,22 @@ fn camel_boundary(text: &[u8], i: usize, b: u8) -> bool {
     before.is_ascii_lowercase() || before.is_ascii_digit() || (before.is_ascii_uppercase() && after.is_ascii_lowercase())
 }
 
-/// `a` followed by `b` equals `want`, ignoring ASCII case.
-fn joined_eq(a: &[u8], b: &[u8], want: &[u8]) -> bool {
-    a.len() + b.len() == want.len() && want[..a.len()].eq_ignore_ascii_case(a) && want[a.len()..].eq_ignore_ascii_case(b)
-}
-
-/// The prefix ends in an assignment: `=`, `:` or `=>`, then optional blanks and an opening quote.
+/// The prefix ends in an assignment ([`ASSIGNMENTS`]), then optional blanks and quotes.
 fn assignment(prefix: &[u8]) -> bool {
-    let t = trim_end(prefix, b" \t\"'`");
-    matches!(t.last(), Some(b'=' | b':')) || t.ends_with(b"=>")
+    let t = trim_end(prefix, |b| BLANKS.contains(&b) || QUOTES.contains(&b));
+    ASSIGNMENTS.iter().any(|a| t.ends_with(a.as_bytes()))
 }
 
 /// The prefix ends in an authorization scheme and a blank: `Authorization: Bearer `.
 fn auth_scheme(prefix: &[u8], words: &Words<'_>) -> bool {
-    let ends_blank = matches!(prefix.last(), Some(b' ' | b'\t'));
-    let last_is_word = trim_end(prefix, b" \t").ends_with(words.last) && !words.last.is_empty();
+    let ends_blank = prefix.last().is_some_and(|b| BLANKS.contains(b));
+    let last_is_word = trim_end(prefix, |b| BLANKS.contains(&b)).ends_with(words.last) && !words.last.is_empty();
     ends_blank && last_is_word && AUTH_SCHEMES.iter().any(|s| words.last.eq_ignore_ascii_case(s.as_bytes()))
 }
 
-fn trim_end<'a>(b: &'a [u8], drop: &[u8]) -> &'a [u8] {
-    let end = b.iter().rposition(|c| !drop.contains(c)).map_or(0, |i| i + 1);
+/// `b` without the bytes at its end that `drop` says to drop.
+fn trim_end(b: &[u8], drop: impl Fn(u8) -> bool) -> &[u8] {
+    let end = b.iter().rposition(|c| !drop(*c)).map_or(0, |i| i + 1);
     &b[..end]
 }
 
@@ -582,6 +758,19 @@ enum FileKind {
     Code,
     Doc,
 }
+
+/// Files that hold secrets by design, env files and credential stores, by whole name (lower case).
+/// Sorted.
+const ENV_NAMES: &[&str] = &[".env", ".envrc", ".git-credentials", ".netrc", ".npmrc", ".pypirc", "_netrc"];
+
+/// The same, by the start of their name. Sorted.
+const ENV_NAME_STARTS: &[&str] = &[".env."];
+
+/// The same, by extension (Terraform state holds its resources' secrets in plain text). Sorted.
+const ENV_EXTENSIONS: &[&str] = &["env", "tfstate"];
+
+/// The same, by the end of their path. Sorted.
+const ENV_PATHS: &[&str] = &[".aws/credentials"];
 
 /// Lock and checksum files, by whole name (lower case). Sorted.
 const LOCK_NAMES: &[&str] = &[
@@ -597,11 +786,18 @@ const LOCK_NAMES: &[&str] = &[
     "yarn.lock",
 ];
 
+/// The same, by extension. Sorted.
+const LOCK_EXTENSIONS: &[&str] = &["lock"];
+
 /// Key and certificate files, by extension. Sorted.
 const KEY_EXTENSIONS: &[&str] = &["asc", "cer", "crt", "der", "gpg", "jks", "key", "keystore", "p12", "pem", "pfx"];
 
 /// SSH private key files, by the start of their name. Sorted.
 const KEY_NAME_STARTS: &[&str] = &["id_dsa", "id_ecdsa", "id_ed25519", "id_rsa"];
+
+/// Public key files, by extension: never a key file, whatever their name starts with
+/// (`id_rsa.pub`). Sorted.
+const PUBLIC_KEY_EXTENSIONS: &[&str] = &["pub"];
 
 /// Configuration files, by extension. Sorted.
 const CONFIG_EXTENSIONS: &[&str] =
@@ -616,7 +812,8 @@ const CODE_EXTENSIONS: &[&str] = &[
 /// Documents and logs, by extension. Sorted.
 const DOC_EXTENSIONS: &[&str] = &["adoc", "htm", "html", "log", "md", "mdx", "rst", "txt"];
 
-/// Path words that mark test or example data (split like names, so `__tests__` is `tests`). Sorted.
+/// Path words that mark test or example data (split like names, so `__tests__` is `tests` and
+/// `FooTest.java` is `Foo` `Test` `java`). Sorted.
 const TEST_WORDS: &[&str] =
     &["example", "examples", "fixture", "fixtures", "mock", "mocks", "sample", "samples", "spec", "specs", "test", "testdata", "tests"];
 
@@ -629,6 +826,16 @@ fn file_name(path: &[u8]) -> &[u8] {
     path.iter().rposition(|b| matches!(b, b'/' | b'\\')).map_or(path, |i| &path[i + 1..])
 }
 
+/// The path is `want` or ends in a separator and `want`, ignoring ASCII case, `\` the same as `/`.
+fn ends_with_path(path: &[u8], want: &[u8]) -> bool {
+    let Some(start) = path.len().checked_sub(want.len()) else {
+        return false;
+    };
+    let norm = |b: u8| if b == b'\\' { b'/' } else { b.to_ascii_lowercase() };
+    let at_separator = start.checked_sub(1).is_none_or(|i| matches!(path[i], b'/' | b'\\'));
+    at_separator && path[start..].iter().zip(want).all(|(a, b)| norm(*a) == norm(*b))
+}
+
 fn file_kind(path: &[u8]) -> Option<FileKind> {
     let name = file_name(path);
     if name.is_empty() {
@@ -636,12 +843,16 @@ fn file_kind(path: &[u8]) -> Option<FileKind> {
     }
     // The extension: after the last `.`, unless that is the first byte (`.env` has none).
     let ext = name.iter().rposition(|b| *b == b'.').filter(|i| *i > 0).map_or(&[][..], |i| &name[i + 1..]);
-    let starts = |p: &[u8]| name.len() >= p.len() && name[..p.len()].eq_ignore_ascii_case(p);
-    if name.eq_ignore_ascii_case(b".env") || name.eq_ignore_ascii_case(b".envrc") || starts(b".env.") || ext.eq_ignore_ascii_case(b"env") {
+    let starts = |list: &[&str]| list.iter().any(|p| name.len() >= p.len() && name[..p.len()].eq_ignore_ascii_case(p.as_bytes()));
+    if in_list(ENV_NAMES, name)
+        || starts(ENV_NAME_STARTS)
+        || in_list(ENV_EXTENSIONS, ext)
+        || ENV_PATHS.iter().any(|p| ends_with_path(path, p.as_bytes()))
+    {
         Some(FileKind::Env)
-    } else if in_list(LOCK_NAMES, name) || ext.eq_ignore_ascii_case(b"lock") {
+    } else if in_list(LOCK_NAMES, name) || in_list(LOCK_EXTENSIONS, ext) {
         Some(FileKind::Lock)
-    } else if in_list(KEY_EXTENSIONS, ext) || KEY_NAME_STARTS.iter().any(|p| starts(p.as_bytes())) {
+    } else if in_list(KEY_EXTENSIONS, ext) || (starts(KEY_NAME_STARTS) && !in_list(PUBLIC_KEY_EXTENSIONS, ext)) {
         Some(FileKind::Key)
     } else if in_list(CONFIG_EXTENSIONS, ext) {
         Some(FileKind::Config)
@@ -654,10 +865,11 @@ fn file_kind(path: &[u8]) -> Option<FileKind> {
     }
 }
 
-/// Any word of the path (split at every non-alphanumeric byte, `.` `_` `-` `/` included) marks
-/// test or example data.
+/// Any word of the path, split like a name ([`for_each_word`]), marks test or example data.
 fn test_path(path: &[u8]) -> bool {
-    path.split(|b| !b.is_ascii_alphanumeric()).any(|w| in_list(TEST_WORDS, w))
+    let mut hit = false;
+    for_each_word(path, |w| hit |= in_list(TEST_WORDS, w));
+    hit
 }
 
 /// Known providers' key prefixes, matched case-sensitively at the start of a value longer than the
@@ -691,27 +903,87 @@ const PROVIDER_PREFIXES: &[&str] = &[
     "xoxp-",
 ];
 
+/// Prefixes that also start ordinary words (`sk-learn`), with the fewest bytes that must follow:
+/// all of base64url's alphabet, at least one a digit. Sorted.
+const SHAPED_PREFIXES: &[(&str, usize)] = &[("sk-", 32)];
+
+/// The value starts with a provider's prefix and goes on past it: by a byte, or for a
+/// [`SHAPED_PREFIXES`] entry, by a key-shaped body.
+fn provider_prefix(v: &[u8]) -> bool {
+    PROVIDER_PREFIXES.iter().any(|p| {
+        let Some(body) = v.strip_prefix(p.as_bytes()) else {
+            return false;
+        };
+        match SHAPED_PREFIXES.iter().find(|(s, _)| s == p) {
+            None => !body.is_empty(),
+            Some((_, least)) => {
+                body.len() >= *least
+                    && body.iter().all(|b| b.is_ascii_alphanumeric() || BASE64URL_EXTRA.contains(b))
+                    && body.iter().any(u8::is_ascii_digit)
+            }
+        }
+    })
+}
+
 /// Base64 with the given two extra characters: a non-empty body over `A-Za-z0-9` and those two,
-/// then up to two `=`. Padded, the length is a multiple of 4; unpadded, the body's length is not
-/// 1 more than one (no base64 string has that length).
-fn base64_shape(v: &[u8], c62: u8, c63: u8) -> bool {
-    let body = trim_end(v, b"=");
+/// then up to [`BASE64_MAX_PAD`] `=`. Padded, the length is a multiple of 4; unpadded, the body's
+/// length is not 1 more than one (no base64 string has that length).
+fn base64_shape(v: &[u8], extra: &[u8]) -> bool {
+    let body = trim_end(v, |b| b == b'=');
     let pad = v.len() - body.len();
-    if body.is_empty() || pad > 2 || !body.iter().all(|b| b.is_ascii_alphanumeric() || *b == c62 || *b == c63) {
+    if body.is_empty() || pad > BASE64_MAX_PAD || !body.iter().all(|b| b.is_ascii_alphanumeric() || extra.contains(b)) {
         return false;
     }
     if pad > 0 { v.len().is_multiple_of(4) } else { body.len() % 4 != 1 }
 }
 
-/// A JWT's shape: three base64url parts joined by `.`, the first two non-empty, the header starting
-/// with `eyJ` (base64 of `{"`). The signature may be empty (`alg` `none`).
+/// The most `=` base64 ends in.
+const BASE64_MAX_PAD: usize = 2;
+
+/// What a JWT's header starts with: base64url of `{"`.
+const JWT_HEADER_START: &[u8] = b"eyJ";
+
+/// The fewest bytes of a JWT's payload: `e30`, base64url of `{}`.
+const JWT_MIN_PAYLOAD: usize = 3;
+
+/// A JWT's shape: three unpadded base64url parts joined by `.`, each of a length base64 can have;
+/// the header starts with `eyJ` and decodes to a JSON object; the payload has at least
+/// [`JWT_MIN_PAYLOAD`] bytes. The signature may be empty (`alg` `none`).
 fn jwt_shape(v: &[u8]) -> bool {
     let mut parts = v.split(|b| *b == b'.');
     let (Some(header), Some(payload), Some(signature), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
         return false;
     };
-    let b64url = |p: &[u8]| p.iter().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
-    header.starts_with(b"eyJ") && !payload.is_empty() && b64url(header) && b64url(payload) && b64url(signature)
+    let b64url = |p: &[u8]| p.len() % 4 != 1 && p.iter().all(|b| b.is_ascii_alphanumeric() || BASE64URL_EXTRA.contains(b));
+    header.starts_with(JWT_HEADER_START)
+        && payload.len() >= JWT_MIN_PAYLOAD
+        && b64url(header)
+        && b64url(payload)
+        && b64url(signature)
+        && json_object(header)
+}
+
+/// `part`, unpadded base64url, decodes to a JSON object. Its length is at most [`MAX_VALUE`].
+fn json_object(part: &[u8]) -> bool {
+    let mut bytes = Vec::with_capacity(part.len());
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for b in part {
+        let digit = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => return false,
+        };
+        acc = (acc << 6 | u32::from(digit)) & 0xfff;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            bytes.extend((acc >> bits).to_le_bytes().first());
+        }
+    }
+    serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&bytes).is_ok()
 }
 
 /// A UUID: 8-4-4-4-12 hex digits.
@@ -719,13 +991,22 @@ fn uuid_shape(v: &[u8]) -> bool {
     v.len() == 36 && v.iter().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { *b == b'-' } else { b.is_ascii_hexdigit() })
 }
 
-/// The label of the first PEM header in the value (`-----BEGIN <label>-----`), if it has one.
+/// What starts and ends a PEM header (`-----BEGIN <label>-----`), and what marks a private key's label.
+const PEM_BEGIN: &[u8] = b"-----BEGIN ";
+const PEM_END: &[u8] = b"-----";
+const PEM_PRIVATE: &[u8] = b"PRIVATE";
+
+/// The label of the first PEM header in the value whose label is not empty or blank.
 fn pem_label(v: &[u8]) -> Option<&[u8]> {
-    const BEGIN: &[u8] = b"-----BEGIN ";
-    let start = find(v, BEGIN)? + BEGIN.len();
-    let rest = &v[start..];
-    let end = find(rest, b"-----")?;
-    Some(&rest[..end])
+    let mut rest = v;
+    loop {
+        let start = find(rest, PEM_BEGIN)? + PEM_BEGIN.len();
+        rest = &rest[start..];
+        let label = &rest[..find(rest, PEM_END)?];
+        if label.iter().any(|b| !b.is_ascii_whitespace()) {
+            return Some(label);
+        }
+    }
 }
 
 /// The first position of `needle` in `hay`. Linear in `hay` times the needle's length (at most 11).

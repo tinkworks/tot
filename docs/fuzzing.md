@@ -8,7 +8,7 @@ and property tests miss.
 |-----------------|-------------------------------------------------|--------------------------------------------------|
 | `token_verify`  | `tot_tokens::Hmac256::verify`                    | nothing verifies under a key that signed nothing |
 | `cursor_decode` | `tot_core::paginator::decode`                    | a decoded cursor re-encodes to the same value    |
-| `string_features` | `tot_model::features::extract`, on bytes cut into a value and its context | one finite, non-negative value per name, the same bits twice |
+| `string_features` | `tot_model::features::extract`, on bytes cut into a value and four context fields, each up to twice its cap (inputs up to 20 KiB) | one finite, non-negative value per name, the same bits twice, and the same from a `Candidate` |
 | `dataset_parse` | `tot_core::dataset::parse_examples`, `Manifest::parse` | parsed examples round-trip through the canonical form with the same version id |
 
 `fuzz/` is its own workspace with its own `Cargo.lock`, on the nightly pinned in

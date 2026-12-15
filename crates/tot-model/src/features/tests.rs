@@ -17,20 +17,93 @@ fn on(x: &Features, start: &str) -> Vec<&'static str> {
     x.iter().filter(|(n, v)| n.starts_with(start) && v.to_bits() == 1f64.to_bits()).map(|(n, _)| n).collect()
 }
 
-/// The SHA-256 of `tot-string-features-v<VERSION>\n` and each name followed by `\n`.
-const NAMES_SHA256: &str = "3bed4bca04a827b5e395671321c6ab0ec99a8efd5b91ed224facc063a6f2abde";
+/// The SHA-256 of [`spec`].
+const SPEC_SHA256: &str = "dfa61f1a024b24caa98bc91e3c1b547522f985eb4a0319a280eb4150a3b99387";
 
-#[test]
-fn the_names_are_pinned() {
-    let mut text = format!("tot-string-features-v{VERSION}\n");
+/// The word, file and prefix lists, by name.
+fn lists() -> [(&'static str, &'static [&'static str]); 18] {
+    [
+        ("secret_words", SECRET_WORDS),
+        ("secret_qualifiers", SECRET_QUALIFIERS),
+        ("key_words", KEY_WORDS),
+        ("benign_words", BENIGN_WORDS),
+        ("auth_schemes", AUTH_SCHEMES),
+        ("assignments", ASSIGNMENTS),
+        ("env_names", ENV_NAMES),
+        ("env_name_starts", ENV_NAME_STARTS),
+        ("env_extensions", ENV_EXTENSIONS),
+        ("env_paths", ENV_PATHS),
+        ("lock_names", LOCK_NAMES),
+        ("lock_extensions", LOCK_EXTENSIONS),
+        ("key_extensions", KEY_EXTENSIONS),
+        ("key_name_starts", KEY_NAME_STARTS),
+        ("public_key_extensions", PUBLIC_KEY_EXTENSIONS),
+        ("config_extensions", CONFIG_EXTENSIONS),
+        ("code_extensions", CODE_EXTENSIONS),
+        ("doc_extensions", DOC_EXTENSIONS),
+    ]
+}
+
+/// One canonical description of everything that sets a feature's value apart from the code: the
+/// tag, the names in order, the caps, every list, the alphabets and the thresholds, one per line.
+/// A new list, cap, alphabet or threshold in features.rs goes in here too. The computations are
+/// pinned by the golden feature bits (`features::bit_exact`).
+fn spec() -> String {
+    let mut out = format!("tag {TAG}\nversion {VERSION}\nmeta_key {META_KEY}\n");
     for n in NAMES {
-        text.push_str(n);
-        text.push('\n');
+        out.push_str(&format!("name {n}\n"));
     }
-    let got: String = digest::digest(&digest::SHA256, text.as_bytes()).as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    for (k, v) in [
+        ("max_value", MAX_VALUE),
+        ("max_name", MAX_NAME),
+        ("max_prefix", MAX_PREFIX),
+        ("max_path", MAX_PATH),
+        ("max_surrounding", MAX_SURROUNDING),
+        ("max_word", MAX_WORD),
+        ("byte_symbols", BYTE_SYMBOLS),
+        ("hex_symbols", HEX_SYMBOLS),
+        ("base64_symbols", BASE64_SYMBOLS),
+        ("base64_max_pad", BASE64_MAX_PAD),
+        ("jwt_min_payload", JWT_MIN_PAYLOAD),
+    ] {
+        out.push_str(&format!("{k} {v}\n"));
+    }
+    for (k, list) in lists().into_iter().chain([("test_words", TEST_WORDS), ("provider_prefixes", PROVIDER_PREFIXES)]) {
+        for e in list {
+            out.push_str(&format!("{k} {e:?}\n"));
+        }
+    }
+    for (p, least) in SHAPED_PREFIXES {
+        out.push_str(&format!("shaped_prefix {p:?} {least}\n"));
+    }
+    for (k, bytes) in [
+        ("base64_extra", BASE64_EXTRA),
+        ("base64url_extra", BASE64URL_EXTRA),
+        ("vowels", VOWELS),
+        ("blanks", BLANKS),
+        ("quotes", QUOTES),
+        ("jwt_header_start", JWT_HEADER_START),
+        ("pem_begin", PEM_BEGIN),
+        ("pem_end", PEM_END),
+        ("pem_private", PEM_PRIVATE),
+    ] {
+        out.push_str(&format!("{k} \"{}\"\n", bytes.escape_ascii()));
+    }
+    out
+}
+
+/// A model trained on `tot-string-features-v1` reads each value with the meaning the lists, caps,
+/// alphabets and thresholds gave it, so changing any of them, not only a name, is a new version.
+#[test]
+fn the_spec_is_pinned() {
+    let got: String = digest::digest(&digest::SHA256, spec().as_bytes()).as_ref().iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(
-        got, NAMES_SHA256,
-        "the feature names changed: that is a new feature set. Bump VERSION and TAG, say so in docs/features.md, then update NAMES_SHA256"
+        got,
+        SPEC_SHA256,
+        "the feature spec changed (a name, list, cap, alphabet or threshold), so {TAG} models would read these values wrongly. \
+         Bump VERSION and TAG, say what changed in docs/features.md, regenerate the golden feature bits, then update SPEC_SHA256. \
+         The spec:\n{}",
+        spec()
     );
     assert_eq!(TAG, format!("tot-string-features-v{VERSION}"));
 }
@@ -54,21 +127,12 @@ fn names_are_unique_non_empty_and_the_vector_matches() {
 /// The word and file lists are sorted and unique, so a new entry has one place to go.
 #[test]
 fn the_lists_are_sorted() {
-    for list in [
-        SECRET_WORDS,
-        KEY_WORDS,
-        BENIGN_WORDS,
-        AUTH_SCHEMES,
-        LOCK_NAMES,
-        KEY_EXTENSIONS,
-        KEY_NAME_STARTS,
-        CONFIG_EXTENSIONS,
-        CODE_EXTENSIONS,
-        DOC_EXTENSIONS,
-        TEST_WORDS,
-        PROVIDER_PREFIXES,
-    ] {
+    for (_, list) in lists().into_iter().chain([("test_words", TEST_WORDS), ("provider_prefixes", PROVIDER_PREFIXES)]) {
         assert!(list.windows(2).all(|w| w[0] < w[1]), "{list:?}");
+    }
+    assert!(SHAPED_PREFIXES.windows(2).all(|w| w[0].0 < w[1].0));
+    for (p, _) in SHAPED_PREFIXES {
+        assert!(PROVIDER_PREFIXES.contains(p), "{p} is not a provider prefix");
     }
 }
 
@@ -212,6 +276,28 @@ fn names_split_into_words() {
         ("tokenizer", [1.0, 0.0, 0.0, 0.0]),
         ("bypass", [1.0, 0.0, 0.0, 0.0]),
         ("keyboard", [1.0, 0.0, 0.0, 0.0]),
+        // Words run together, and digits after a word.
+        ("SECRETKEY", [1.0, 1.0, 1.0, 0.0]),
+        ("secretkey", [1.0, 1.0, 1.0, 0.0]),
+        ("ACCESSTOKEN", [1.0, 1.0, 0.0, 0.0]),
+        ("accesstoken", [1.0, 1.0, 0.0, 0.0]),
+        ("privkey", [1.0, 1.0, 1.0, 0.0]),
+        ("apikey", [1.0, 1.0, 1.0, 0.0]),
+        ("API_KEY2", [1.0, 1.0, 1.0, 0.0]),
+        ("apiKey2", [1.0, 1.0, 1.0, 0.0]),
+        ("password1", [1.0, 1.0, 0.0, 0.0]),
+        ("clientSecret", [1.0, 1.0, 0.0, 0.0]),
+        // A qualifier alone, or before a word that is not secret, is not a secret.
+        ("private", [1.0, 0.0, 0.0, 0.0]),
+        ("public_key", [1.0, 0.0, 1.0, 0.0]),
+        // Run-together words split only after a qualifier or a secret word, so `monkey` is no key.
+        ("publickey", [1.0, 0.0, 0.0, 0.0]),
+        ("monkey", [1.0, 0.0, 0.0, 0.0]),
+        ("apiVersion", [1.0, 0.0, 0.0, 1.0]),
+        ("clientId", [1.0, 0.0, 0.0, 1.0]),
+        ("author", [1.0, 0.0, 0.0, 0.0]),
+        ("compass", [1.0, 0.0, 0.0, 0.0]),
+        ("md5", [1.0, 0.0, 0.0, 1.0]),
         ("", [0.0, 0.0, 0.0, 0.0]),
     ];
     for (n, want) in cases {
@@ -263,6 +349,21 @@ fn file_kinds() {
         ("go.sum", &["file_lock"]),
         ("certs/server.PEM", &["file_key"]),
         ("/home/u/.ssh/id_ed25519", &["file_key"]),
+        // A public key is not a key file.
+        ("/home/u/.ssh/id_rsa.pub", &[]),
+        ("/home/u/.ssh/id_ed25519-cert.pub", &[]),
+        // Credential stores and Terraform state hold secrets by design.
+        ("/home/u/.npmrc", &["file_env"]),
+        ("/home/u/.netrc", &["file_env"]),
+        ("C:\\Users\\u\\_netrc", &["file_env"]),
+        ("/home/u/.pypirc", &["file_env"]),
+        ("/home/u/.git-credentials", &["file_env"]),
+        ("/home/u/.aws/credentials", &["file_env"]),
+        (".aws/credentials", &["file_env"]),
+        ("C:\\Users\\u\\.AWS\\credentials", &["file_env"]),
+        ("docs/credentials", &[]),
+        ("my.aws/credentials", &[]),
+        ("infra/terraform.tfstate", &["file_env"]),
         ("config/app.yaml", &["file_config"]),
         ("C:\\repo\\settings.json", &["file_config"]),
         ("src/main.rs", &["file_code"]),
@@ -272,6 +373,11 @@ fn file_kinds() {
         ("examples/config.toml", &["file_config", "file_test_path"]),
         ("Makefile", &[]),
         ("src/latest/contest.rs", &["file_code"]),
+        // Path words split at case changes too.
+        ("src/test/java/FooTest.java", &["file_code", "file_test_path"]),
+        ("app/FooTest.java", &["file_code", "file_test_path"]),
+        ("Sources/UserTests.swift", &["file_code", "file_test_path"]),
+        ("src/Contest.java", &["file_code"]),
         ("dir/", &[]),
     ];
     for (path, want) in cases {
@@ -293,6 +399,15 @@ fn provider_prefixes() {
     assert_eq!(p("AKIA"), 0.0);
     assert_eq!(p("akiaiosfodnn7example"), 0.0);
     assert_eq!(p("example"), 0.0);
+    // `sk-` starts ordinary words: it needs a key-shaped body of 32 bytes or more, with a digit.
+    assert_eq!(p("sk-learn"), 0.0);
+    assert_eq!(p("sk-learn-contributors-and-maintainers"), 0.0, "no digit");
+    assert_eq!(p("sk-learn==1.5.2"), 0.0);
+    assert_eq!(p("sk-0000example0000example0000example00"), 1.0);
+    assert_eq!(p("sk-proj-0000example0000example0000example"), 1.0);
+    assert_eq!(p("sk-0000example0000 example0000example"), 0.0, "a blank");
+    // Other prefixes need only one byte after them.
+    assert_eq!(p("sk_live_x"), 1.0);
 }
 
 #[test]
@@ -315,6 +430,16 @@ fn formats() {
     assert_eq!(fmt(b"eyJhbGciOiJub25lIn0..c2ln"), Vec::<&str>::new());
     assert_eq!(fmt(b"abc.def.ghi"), Vec::<&str>::new());
     assert_eq!(fmt(b"eyJa.b.c.d"), Vec::<&str>::new());
+    // The header must decode to a JSON object, and the payload be a plausible length.
+    assert_eq!(fmt(b"eyJa.b.c"), Vec::<&str>::new());
+    assert_eq!(fmt(b"eyJhbGciOiJub25lIn0.b.c"), Vec::<&str>::new(), "a one-byte payload");
+    assert_eq!(fmt(b"eyJhbGciOiJub25lIn0.e30."), ["format_jwt"], "the payload `{{}}`");
+    // `{"alg":"none"` with no closing brace.
+    assert_eq!(fmt(b"eyJhbGciOiJub25lIg.eyJzdWIiOiJ4In0."), Vec::<&str>::new());
+    // `["alg"]`: JSON, but not an object.
+    assert_eq!(fmt(b"WyJhbGciXQ.eyJzdWIiOiJ4In0."), Vec::<&str>::new());
+    // A part of a length no base64 string has.
+    assert_eq!(fmt(b"eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.c2lnX"), Vec::<&str>::new());
     // A UUID is base64url-shaped too.
     assert_eq!(fmt(b"123e4567-e89b-12d3-a456-426614174000"), ["format_base64url", "format_uuid"]);
     assert_eq!(fmt(b"123e4567-e89b-12d3-a456-42661417400g"), ["format_base64url"]);
@@ -322,6 +447,9 @@ fn formats() {
     assert_eq!(fmt(b"-----BEGIN RSA PRIVATE KEY-----\nMIIB"), ["format_pem", "format_pem_private"]);
     assert_eq!(fmt(b"-----BEGIN CERTIFICATE-----"), ["format_pem"]);
     assert_eq!(fmt(b"-----BEGIN PRIVATE KEY"), Vec::<&str>::new(), "no closing dashes");
+    assert_eq!(fmt(b"-----BEGIN -----"), Vec::<&str>::new(), "an empty label");
+    assert_eq!(fmt(b"-----BEGIN    -----"), Vec::<&str>::new(), "a blank label");
+    assert_eq!(fmt(b"-----BEGIN -----BEGIN EC PRIVATE KEY-----"), ["format_pem", "format_pem_private"], "the next header");
 }
 
 #[test]
@@ -337,11 +465,11 @@ fn the_toy_input_matches_the_toy_models_reading() {
 #[test]
 fn fits_needs_the_names_in_order_and_the_tag() {
     let body = |names: &[&str], meta: &str| {
-        let weights = vec!["0.0"; names.len()].join(",");
+        let count = names.len();
+        let weights = vec!["0.0"; count].join(",");
         let names = names.iter().map(|n| format!("{n:?}")).collect::<Vec<_>>().join(",");
         format!(
-            r#"{{"format":1,"features":{},"input_precision":"f64","feature_names":[{names}],"margin_threshold":0.0,{meta}"model":{{"linear":{{"bias":0.0,"weights":[{weights}]}}}}}}"#,
-            NAMES.len()
+            r#"{{"format":1,"features":{count},"input_precision":"f64","feature_names":[{names}],"margin_threshold":0.0,{meta}"model":{{"linear":{{"bias":0.0,"weights":[{weights}]}}}}}}"#
         )
     };
     let load = |text: String| {
@@ -349,14 +477,49 @@ fn fits_needs_the_names_in_order_and_the_tag() {
         crate::load(text.as_bytes(), &id, &crate::Limits::default()).expect("loads")
     };
     let tagged = format!(r#""meta":{{"{META_KEY}":"{TAG}"}},"#);
-    let m = load(body(NAMES, &tagged));
-    assert!(fits(&m));
-    // The vector decides through the model.
-    let d = crate::Model::decide(&m, extract(b"value", &Context::new()).values()).expect("decides");
+    let m = fits(load(body(NAMES, &tagged))).expect("fits");
+    // The features decide through the model, and so does a candidate, the same.
+    let ctx = Context::new().name(b"api_key");
+    let d = m.evaluate(&extract(b"value", &ctx)).expect("decides");
     assert_eq!(d.margin(), 0.0);
-    assert!(!fits(&load(body(NAMES, ""))), "no tag");
-    assert!(!fits(&load(body(NAMES, r#""meta":{"features":"tot-string-features-v0"},"#))), "another version");
+    assert_eq!(m.margin(&extract(b"value", &ctx)), Ok(0.0));
+    assert_eq!(crate::Model::decide(&m, &Candidate::new(b"value", &ctx)), Ok(d));
+    assert_eq!(m.model().features(), NAMES.len());
+
+    assert_eq!(fits(load(body(NAMES, ""))), Err(Unfit::Tag { expected: TAG, got: None }), "no tag");
+    assert_eq!(
+        fits(load(body(NAMES, r#""meta":{"features":"tot-string-features-v0"},"#))),
+        Err(Unfit::Tag { expected: TAG, got: Some("tot-string-features-v0".into()) }),
+        "another version"
+    );
     let mut swapped = NAMES.to_vec();
     swapped.swap(0, 1);
-    assert!(!fits(&load(body(&swapped, &tagged))), "names out of order");
+    assert_eq!(
+        fits(load(body(&swapped, &tagged))),
+        Err(Unfit::Name { index: 0, expected: NAMES[0], got: Some(NAMES[1].into()) }),
+        "names out of order"
+    );
+    assert_eq!(fits(load(body(&NAMES[1..], &tagged))), Err(Unfit::Count { expected: NAMES.len(), got: NAMES.len() - 1 }), "one short");
+}
+
+/// A candidate keeps only what is read, and gives the same features as the input it came from.
+#[test]
+fn a_candidate_gives_the_features_of_its_input() {
+    let long = |b: u8, n: usize| vec![b; n];
+    let mut name = b"api_key".to_vec();
+    name.extend(long(b'x', MAX_NAME));
+    let mut path = long(b'a', MAX_PATH);
+    path.extend(b"/.env");
+    let mut surrounding = long(b' ', MAX_SURROUNDING);
+    surrounding.extend(b"secret");
+    let prefix = [b"password = \"".as_slice(), &long(b' ', MAX_PREFIX)].concat();
+    let ctx = Context::new().name(&name).prefix(&prefix).path(&path).surrounding(&surrounding);
+    for value in [Vec::new(), b"AKIAIOSFODNN7EXAMPLE".to_vec(), long(b'z', MAX_VALUE), long(b'z', MAX_VALUE + 1), long(b'z', 3 * MAX_VALUE)]
+    {
+        let c = Candidate::new(&value, &ctx);
+        assert_eq!(c.features(), extract(&value, &ctx), "{}", value.len());
+        assert!(c.value.len() <= MAX_VALUE + 1);
+    }
+    let c = Candidate::new(b"v", &ctx);
+    assert_eq!((c.name.len(), c.prefix.len(), c.path.len(), c.surrounding.len()), (MAX_NAME, MAX_PREFIX, MAX_PATH, MAX_SURROUNDING));
 }

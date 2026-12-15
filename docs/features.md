@@ -11,11 +11,16 @@ time.
 ```rust
 use tot_model::features::{Context, extract, fits};
 
+let model = fits(loaded)?;             // Err(Unfit) unless the model reads this feature set
 let ctx = Context::new().name(b"AWS_ACCESS_KEY_ID").prefix(b"aws_access_key_id = \"").path(b".env");
-let x = extract(b"AKIAIOSFODNN7EXAMPLE", &ctx);
-assert!(fits(&model));                 // the model reads this feature set
-let decision = model.decide(x.values())?;
+let decision = model.evaluate(&extract(b"AKIAIOSFODNN7EXAMPLE", &ctx))?;
 ```
+
+`fits` is the only way to get a `StringModel`, and a `StringModel` scores only `Features`, which
+only `extract` makes, so a model trained on other features, or on another version of these, cannot
+score them. It also implements `Model` with a `Candidate` (the value and its context, copied up to
+the caps) as its input. A bare `LoadedModel` still takes any `&[f64]` of the right length; that is
+for models that are not string models.
 
 ## Input and caps
 
@@ -54,21 +59,21 @@ whose denominator is 0 is 0.
 | `bigram_class_change_ratio` | pairs whose two bytes are of different classes over all pairs |
 | `vowel_ratio` | `aeiou` (either case) over letters |
 | `name_present` | the name is not empty |
-| `name_secret_word`, `prefix_secret_word`, `surrounding_secret_word` | a word of the name, the prefix or the surrounding text calls the value a secret |
-| `name_key_word` | a word of the name is `key` or `keys` (a key, secret or not: `primary_key`) |
+| `name_secret_word`, `prefix_secret_word`, `surrounding_secret_word` | a word of the name, the prefix or the surrounding text calls the value a secret ([Words](#words)) |
+| `name_key_word` | a word of the name is `key` or `keys` (a key, secret or not: `primary_key`), or a qualifier or secret word run together with one (`privkey`) |
 | `name_benign_word` | a word of the name calls it something not secret: a digest, an id, an example |
 | `prefix_assignment` | the prefix ends in `=`, `:` or `=>`, then optional blanks and quotes |
 | `prefix_auth_scheme` | the prefix ends in `Bearer`, `Basic` or `Token` and a blank |
 | `prefix_quote` | the prefix ends in `"`, `'` or `` ` `` |
 | `path_present` | the path is not empty |
-| `file_env`, `file_lock`, `file_key`, `file_config`, `file_code`, `file_doc` | what the file is, by its name: the first that applies, in this order, or none |
-| `file_test_path` | a word of the path marks test or example data (`tests`, `fixtures`, `examples`, `testdata`, …) |
-| `provider_prefix` | the value starts with a known provider's key prefix (`AKIA`, `ghp_`, `xoxb-`, `sk_live_`, …) and is longer than it |
+| `file_env`, `file_lock`, `file_key`, `file_config`, `file_code`, `file_doc` | what the file is, by its name: the first that applies, in this order, or none. `env` is a file that holds secrets by design: `.env`, `.env.*`, `*.env`, `.envrc`, the credential stores `.npmrc`, `.netrc` (`_netrc`), `.pypirc`, `.git-credentials` and `.aws/credentials`, and Terraform state (`*.tfstate`). A `.pub` file is never a key file (`id_rsa.pub`) |
+| `file_test_path` | a word of the path, split like a name (`FooTest.java` is `Foo` `Test` `java`), marks test or example data (`tests`, `fixtures`, `examples`, `testdata`, …) |
+| `provider_prefix` | the value starts with a known provider's key prefix (`AKIA`, `ghp_`, `xoxb-`, `sk_live_`, …) and is longer than it. `sk-`, which also starts words (`sk-learn`), needs at least 32 bytes after it, all base64url, one a digit |
 | `format_hex` | every byte is a hex digit |
 | `format_base64`, `format_base64url` | a body over `A-Za-z0-9` and `+/` (or `-_`), then up to two `=`; padded, the length is a multiple of 4, unpadded, the body's length is not one more than one |
-| `format_jwt` | three base64url parts joined by `.`, the first two non-empty, the first starting with `eyJ` |
+| `format_jwt` | three unpadded base64url parts joined by `.`, each of a length base64 can have; the header starts with `eyJ` and decodes to a JSON object, the payload has at least 3 bytes (`e30` is `{}`), the signature may be empty |
 | `format_uuid` | 8-4-4-4-12 hex digits |
-| `format_pem`, `format_pem_private` | the value holds `-----BEGIN <label>-----`; the label contains `PRIVATE` |
+| `format_pem`, `format_pem_private` | the value holds `-----BEGIN <label>-----` with a label that is not empty or blank; that label contains `PRIVATE` |
 
 The order is `NAMES` in the code. The word, file and prefix lists are sorted constants beside it,
 one entry a line.
@@ -99,20 +104,27 @@ rarity table can come in a later version, trained from #9.
 
 A name or text is cut into words at every byte that is not an ASCII letter or digit and at case
 changes (`apiKey` is `api` `Key`; `APIKey` is `API` `Key`; `sha256Hash` is `sha256` `Hash`). A
-word matches a list entry ignoring ASCII case, and so does a pair of adjacent words joined
-(`api` `key` is `apikey`, `private_key` is `privatekey`). Whole words only: `tokenizer`, `bypass`
-and `keyboard` match nothing.
+word is looked up ignoring ASCII case, as it is and without trailing digits (`Key2` is `Key`).
+
+A word is a secret word if it is one (`password`, `token`, `secret`, …), or if it is a qualifier
+(`access`, `api`, `private`, `priv`, `client`, …) or a secret word run together with a secret or
+key word (`SECRETKEY`, `accesstoken`, `privkey`). A pair of adjacent words joined is looked up the
+same way (`api` `Key2` is `apikey`, `private_key` is `privatekey`). Otherwise whole words only:
+`tokenizer`, `bypass`, `keyboard`, `monkey` and `author` match nothing, and `primary_key` and
+`public_key` are keys, not secrets. Words longer than 32 bytes match nothing.
 
 ## Versions
 
 `VERSION` is 1. A model trained on these features names them as its `feature_names`, in order, and
-records `"features": "tot-string-features-v1"` (`META_KEY`, `TAG`) in its `meta`; `fits(&model)`
+records `"features": "tot-string-features-v1"` (`META_KEY`, `TAG`) in its `meta`; `fits(model)`
 checks both, since a feature can change meaning without changing its name. Any change to a name,
-the order, a list, a cap or a computation is a new version, and a model trained on the old one no
-longer fits.
+the order, a list, a cap, an alphabet, a threshold or a computation is a new version, and a model
+trained on the old one no longer fits.
 
-Two tests hold this: `the_names_are_pinned` hashes the version and the names, and
-`features::bit_exact` compares every value of nine fixed inputs, bit for bit, with
+Two tests hold this. `the_spec_is_pinned` hashes one canonical description of every input that sets
+a value: the tag, the names in order, the caps, every word, file and prefix list, the alphabets
+and the thresholds; its failure says to bump the version. `features::bit_exact` pins the
+computations: it compares every value of twelve fixed inputs, bit for bit, with
 `crates/tot-model/tests/golden/feature-bits.txt`, whose hash is pinned too. CI runs the second on
 x86 and ARM Linux, 32-bit x86 and macOS arm64, with the model margins
 ([ci.md](ci.md)). The module docs say how to regenerate both pins for a deliberate change.

@@ -5,7 +5,7 @@
 use tear_pbt::prelude::*;
 use tear_pbt::property;
 
-use super::{Context, MAX_VALUE, NAMES, extract};
+use super::{Candidate, Context, MAX_NAME, MAX_PATH, MAX_PREFIX, MAX_SURROUNDING, MAX_VALUE, NAMES, extract};
 
 /// The value and the four context fields.
 type Five<T> = (T, T, T, T, T);
@@ -17,9 +17,9 @@ fn bits(v: &[f64]) -> Vec<u64> {
 /// Arbitrary bytes, often past the caps, in the value and every context field.
 #[test]
 fn any_bytes_give_finite_named_values_the_same_twice() {
-    let field = || gens::bytes_len(0..=600);
+    let field = |cap: usize| gens::bytes_len(0..=cap + 64);
     property(
-        (gens::bytes_len(0..=MAX_VALUE + 64), field(), field(), field(), field()),
+        (field(MAX_VALUE), field(MAX_NAME), field(MAX_PREFIX), field(MAX_PATH), field(MAX_SURROUNDING)),
         |cx, (value, name, prefix, path, surrounding): Five<Vec<u8>>| {
             let ctx = Context::new().name(&name).prefix(&prefix).path(&path).surrounding(&surrounding);
             let x = extract(&value, &ctx);
@@ -34,6 +34,7 @@ fn any_bytes_give_finite_named_values_the_same_twice() {
                 prop_assert!(v <= 1.0, "{n} = {v}");
             }
             prop_assert_eq!(bits(extract(&value, &ctx).values()), bits(x.values()));
+            prop_assert_eq!(bits(Candidate::new(&value, &ctx).features().values()), bits(x.values()), "a candidate reads the same");
             if value.len() > MAX_VALUE {
                 cx.collect("cut at the cap");
             }
@@ -72,6 +73,17 @@ const PIECES: &[&[u8]] = &[
     b"tests",
     b".lock",
     b"id_rsa",
+    b".pub",
+    b".npmrc",
+    b".aws",
+    b"credentials",
+    b"Test",
+    b"SECRET",
+    b"token",
+    b"priv",
+    b"2",
+    b"sk-",
+    b"e30",
     b"0123",
     b"abcdef",
     b"XYZ",
@@ -98,7 +110,7 @@ fn assembled_pieces_give_finite_values_the_same_twice() {
             prop_assert!(v.is_finite() && v >= 0.0, "{n} = {v}");
         }
         prop_assert_eq!(bits(extract(&value, &ctx).values()), bits(x.values()));
-        for flag in ["name_secret_word", "prefix_assignment", "format_pem", "format_jwt", "file_env", "provider_prefix"] {
+        for flag in ["name_secret_word", "prefix_assignment", "format_pem", "format_jwt", "file_env", "file_test_path", "provider_prefix"] {
             if x.get(flag) == Some(1.0) {
                 cx.collect(flag);
             }
