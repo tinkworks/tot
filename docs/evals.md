@@ -7,8 +7,8 @@ They are reported for one model on one dataset version, for all rows and per sli
 `tot_model::metrics` (`crates/tot-model/src/metrics.rs`); this page is the specification.
 
 Report files and baselines ([#7](https://github.com/tinkworks/tot/issues/7)) are
-[below](#report-files-and-baselines); the CI regression gate that compares a report with its
-baseline is [#8](https://github.com/tinkworks/tot/issues/8).
+[below](#report-files-and-baselines); the CI regression gate that compares a fresh report with its
+baseline ([#8](https://github.com/tinkworks/tot/issues/8)) is `tot gate`, [at the end](#the-regression-gate).
 
 ## `tot eval`
 
@@ -192,7 +192,7 @@ The same rows give the same report, to the bit, on every run and platform, whate
 ## Report files and baselines
 
 `tot eval --save` keeps the report in a file next to the model, `--accept` records it as the
-baseline: the last report accepted, which the regression gate (#8) compares new reports with. The
+baseline: the last report accepted, which [the regression gate](#the-regression-gate) compares new reports with. The
 code is `tot_model::metrics::file`.
 
 | File | What |
@@ -283,8 +283,8 @@ A baseline holds for one model on one dataset version, and for the configuration
 with. `ReportFile::check_matches` compares a baseline with a report and returns every field that
 differs, naming both values: the model id, the dataset version, the positive label, the threshold,
 the costs and the slices (the columns and their values). The date, the commit and `dirty` are not
-configuration and are not compared. The gate (#8) uses it, so a threshold changed without a new
-baseline is a mismatch. `tot eval`:
+configuration and are not compared. [The gate](#the-regression-gate) uses it, so a threshold changed
+without a new baseline is a mismatch. `tot eval`:
 
 - `--save`, with a baseline that differs (a retrained model, a new dataset, another threshold),
   writes the report, leaves the baseline and warns, naming each field that differs, that the two
@@ -296,8 +296,97 @@ baseline is a mismatch. `tot eval`:
 `--accept` replaces any baseline without asking: another model's, another dataset's, an unreadable
 one. A person runs it, where the baseline is committed, and review of the `baseline.json` diff is
 what makes the change a decision. CI must never run `--accept`: a gate that accepts its own report
-passes whatever it measures. CI runs `--save` (or the gate of #8) and fails on a mismatch or a
-regression.
+passes whatever it measures. CI runs [`tot gate`](#the-regression-gate), which writes nothing and
+fails on a mismatch or a regression.
 
 The e2e tests pin the file of the fixture model, `apps/tot/tests/eval/report-file.json`, byte for
 byte, and check that it reads back equal to the report `--format json` prints.
+
+## The regression gate
+
+```
+tot gate [DIR]
+```
+
+`tot gate` checks every model that has a baseline against it, and fails when one got worse. CI's
+`eval` job runs it from the repository root on every pull request that needs the Rust jobs, and on
+main ([ci.md](ci.md)). It writes nothing. The comparison is `tot_model::metrics::gate`; the command
+is `apps/tot/src/cmd/gate.rs`.
+
+**What it gates.** It searches `DIR` (default `.`) for eval directories, `<model>.eval/`, and for
+datasets, `manifest.json` files. It skips hidden directories, `target` and `node_modules`, and does
+not follow symbolic links. Each eval directory with a `baseline.json` is one gated model: the model
+file is the eval directory's name without `.eval`. An eval directory without a baseline is listed
+as `skip` and does not fail the gate: a model is gated from the first baseline a person accepts.
+A baseline whose model file is gone fails.
+
+**How it evaluates.** As `tot eval` would, with the configuration taken from the baseline: its
+positive label, its costs and its slice columns. The threshold is the model's own
+`margin_threshold`, so a baseline must be accepted at it. The dataset is the one whose version id
+the baseline names, found among the datasets under `DIR` (the first in path order if two have
+the same id). Nothing else needs to be recorded.
+
+**What fails:**
+
+- **A changed configuration.** `ReportFile::check_matches` finds the fields that differ: the
+  threshold, the positive label, the costs or the slices. Each one is reported with both values,
+  and no metric is compared, since the two reports measure different things. A dataset that
+  changed has a new version id, so the baseline's is no longer under `DIR`: that is reported
+  too. Either way, a person accepts a new baseline (`tot eval … --accept`; the gate prints the
+  command).
+- **A regression.** Each metric below is compared for all examples and for every slice. A value worse than
+  the baseline's by more than its tolerance fails, and so does a value the baseline had that is now
+  undefined (`null`). The message names the metric, the slice, the baseline's value, the new
+  value, the difference and the tolerance.
+
+A model id that differs from the baseline's is not a mismatch: a retrained model is what the gate
+is for, and it is judged by its metrics. A better value passes and is listed as `better`, with the
+`--accept` command that would make it the new baseline. Until someone runs it, later changes are
+compared with the old baseline.
+
+| Metric | Name | Better | Default tolerance |
+| --- | --- | --- | --- |
+| precision | `precision` | higher | 0.01 |
+| recall | `recall` | higher | 0.01 |
+| F1 | `f1` | higher | 0.01 |
+| ROC AUC | `roc_auc` | higher | 0.01 |
+| PR AUC | `pr_auc` | higher | 0.01 |
+| Brier score | `brier` | lower | 0.01 |
+| cost per example | `cost_per_example` | lower | 0 |
+
+The tolerances are absolute differences. The rates, areas and the Brier score lie between 0 and 1,
+so 0.01 is one point. The cost is in whatever unit the baseline's costs use, so no default fits
+every model, and 0 fails any increase. The report is deterministic, so an unchanged model and
+dataset give the baseline's values exactly; the tolerance is there for a retrained model. A model
+states its own tolerances in `<model>.eval/tolerances.json`, committed with the baseline. It
+overrides the defaults for the metrics it names:
+
+```json
+{"f1": 0.02, "cost_per_example": 0.5}
+```
+
+An unknown name, or a tolerance that is negative or not a number, fails the gate. The cost total
+is not compared: on one dataset version it is the cost per example times a fixed count.
+
+The output has one line per model, `ok`, `FAIL` or `skip`, with its findings indented below it,
+and then a count. The exit code is 1 when any model failed, and 0 otherwise, also when no model
+has a baseline. CI adds one annotation per failed model. For example, after a retrained model
+lost a feature:
+
+```
+FAIL models/secret.json
+  model changed since the baseline: sha256:e1af… -> sha256:bb2f…; judged by its metrics
+  worse: recall (all): 0.8 -> 0.6, worse by 0.2 (tolerance 0.01)
+  worse: f1 (all): 0.7272727272727273 -> 0.6, worse by 0.127273 (tolerance 0.01)
+  worse: recall (slice source="code"): 0.6666666666666666 -> 0.3333333333333333, worse by 0.333333 (tolerance 0.01)
+gate: 1 model with a baseline, 1 failed, 0 without a baseline
+```
+
+Values are printed exactly, as the shortest decimal that reads back to the same number. The
+difference is rounded to six decimals.
+
+The fixture model `apps/tot/tests/eval/model.json` has a committed baseline (with costs 1 and 5
+and the `source` slice), so the gate always has a model to run on. The e2e tests (`gate_*`)
+build a small repository in a scratch directory. They check that an unchanged model and a better
+one pass, and that a worse one fails, naming each metric and both values. They check tolerances
+and their overrides, a changed threshold or dataset, and a model without a baseline.

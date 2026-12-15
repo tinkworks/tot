@@ -26,7 +26,7 @@ How CI is laid out, what a red main means and how to forward-fix it.
   `ci/runtime-reads.txt`. On main, the `Reads` workflow runs the tests under strace and fails on
   each path a test read that the scan and the declarations miss (`tot-classify trace`).
 - **Left to main**: a pull request gets `static`, `lint`, `cross`, `test`
-  (Linux, default features) and `bit-exact` (below). These run after the merge instead, and what they catch is fixed forward:
+  (Linux, default features), `bit-exact` and `eval` (below). These run after the merge instead, and what they catch is fixed forward:
   - `features`: every feature combination
   - `integration`: every supported Postgres major, and Valkey
   - `coverage`
@@ -49,11 +49,16 @@ How CI is laid out, what a red main means and how to forward-fix it.
   shell scripts and their tests, spelling, links, `cargo deny` and `cargo shear`. They run at the same
   time on one runner (`scripts/ci/together.sh`), each with its own output and its own error, and all
   of them finish even when one fails. They share a job because every job waits for a runner: a pull
-  request uses five (`static`, `lint`, `cross`, `test`, `ci`), and `bit-exact` two more.
+  request uses five (`static`, `lint`, `cross`, `test`, `ci`), `bit-exact` two more and `eval` one.
 - **`bit-exact`** runs tot-model's `bit_exact` test on x86 and ARM Linux (`ubuntu-24.04`,
   `ubuntu-24.04-arm`): every golden model and row must give the committed raw margin bits, pinned by
   hash (`crates/tot-model/tests/golden/bits.json`). macOS arm64 (`hosts.yml`) and i686 (`i686.yml`)
   run it with the whole suite.
+- **`eval`** is the eval regression gate, `tot gate` ([evals.md](evals.md#the-regression-gate)):
+  every model with a committed baseline is evaluated again and compared with it. A metric worse by
+  more than its tolerance fails, and so does a threshold or dataset changed without a new
+  baseline. It runs when the Rust jobs do. A model, baseline or dataset file matches no rule in
+  `ci/paths.txt`, so it counts as Rust. The evals take a fraction of a second; building `tot` is the rest.
 - **`cross`** lints the macOS and Windows code and runs the loom tests. `lint` and `test` decide when a
   pull request is done, so what needs neither's build runs beside them.
 - **`semver`** gets a runner only once a crate has a release. `static` looks that up, so from then on
@@ -153,7 +158,7 @@ REPO=owner/name EXPLAIN_RED_DIR=../explain-red scripts/ci/explain-red.sh <run-id
 `scripts/ci/explain-red.test.sh` and `scripts/ci/explain-red-issue.test.sh`, use a throwaway
 repository, saved API answers, stand-in checks and a fake `gh` that keeps issues in a folder.
 
-Job ids: `ci`: `static`, `lint`, `cross`, `features`, `test`, `bit-exact`, `integration`, `coverage`,
+Job ids: `ci`: `static`, `lint`, `cross`, `features`, `test`, `bit-exact`, `eval`, `integration`, `coverage`,
 `build`. `hosts`: `macos`, `windows`. `reads`: `reads`.
 Several at once: `static,lint`; everything: `all`.
 

@@ -118,7 +118,7 @@ mod tests {
             t.contains("steps.changes.outputs.rust == 'true'") && !t.contains("    if: github.event_name != 'pull_request' && ")
         });
         let ids: Vec<&str> = texts.iter().map(|(id, _)| id.as_str()).collect();
-        assert_eq!(ids, ["lint", "cross", "test", "bit-exact"], "the pull request jobs whose steps changes.sh can skip");
+        assert_eq!(ids, ["lint", "cross", "test", "bit-exact", "eval"], "the pull request jobs whose steps changes.sh can skip");
 
         let scripts: Vec<String> = git::tracked(&root)
             .unwrap_or_else(|e| panic!("{e}"))

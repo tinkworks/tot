@@ -181,7 +181,7 @@ fn is_dirty(model: &Path) -> Option<bool> {
 }
 
 /// Reads and checks the report file at `path`.
-fn read_report_file(path: &Path) -> anyhow::Result<ReportFile> {
+pub(crate) fn read_report_file(path: &Path) -> anyhow::Result<ReportFile> {
     let file = std::fs::File::open(path).with_context(|| format!("reading {}", path.display()))?;
     let mut bytes = Vec::new();
     file.take(report_file::MAX_FILE_BYTES.saturating_add(1))
@@ -278,7 +278,7 @@ fn record(model: &Path, report: &Report, commit: Option<String>, accept: bool) -
 
 /// Reads `path` (at most one byte past the format's size limit), pins it to its own id and checks
 /// that it reads tot's string features.
-fn load_model(path: &Path) -> anyhow::Result<StringModel> {
+pub(crate) fn load_model(path: &Path) -> anyhow::Result<StringModel> {
     let limits = tot_model::Limits::default();
     let file = std::fs::File::open(path).with_context(|| format!("model {}", path.display()))?;
     let cap = u64::try_from(limits.max_bytes).unwrap_or(u64::MAX).saturating_add(1);
@@ -290,7 +290,7 @@ fn load_model(path: &Path) -> anyhow::Result<StringModel> {
 }
 
 /// Loads the dataset in `path`, a directory or the `manifest.json` in one.
-fn load_dataset(path: &Path) -> anyhow::Result<dataset::Dataset> {
+pub(crate) fn load_dataset(path: &Path) -> anyhow::Result<dataset::Dataset> {
     let dir = if path.is_dir() {
         path
     } else if path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(dataset::MANIFEST_FILE)) {
@@ -309,7 +309,7 @@ fn context(meta: &BTreeMap<String, String>) -> Context<'_> {
 
 /// Scores every example and reports the metrics. Refuses a positive label the dataset does not
 /// have.
-fn evaluate(model: &StringModel, ds: &dataset::Dataset, config: &Config) -> anyhow::Result<Report> {
+pub(crate) fn evaluate(model: &StringModel, ds: &dataset::Dataset, config: &Config) -> anyhow::Result<Report> {
     let labels = &ds.manifest().labels;
     if !labels.contains(&config.positive) {
         bail!("--positive {:?} is not one of the dataset's labels: {}", config.positive, labels.join(", "));
