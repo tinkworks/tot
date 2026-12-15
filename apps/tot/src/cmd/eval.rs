@@ -5,15 +5,21 @@
 //! `path` and `surrounding` are its context (docs/datasets.md), a missing key an empty one. The
 //! model must read tot's string features (`tot_model::features::fits`); the report is
 //! `tot_model::metrics`, deterministic to the bit.
+//!
+//! `--save` also writes the report file in the model's eval directory
+//! (`tot_model::metrics::file`) and reads it back; `--accept` makes it the baseline too. Runs on one
+//! model take turns: the directory is locked while they write.
 
 use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, bail};
+use tot_core::clock::Clock as _;
 use tot_core::dataset;
 use tot_model::Model as _;
 use tot_model::features::{self, Candidate, Context, StringModel};
+use tot_model::metrics::file::{self as report_file, BASELINE_FILE, FileError, REPORT_FILE, ReportFile};
 use tot_model::metrics::{self, Config, Costs, Report, Row};
 
 /// The `meta` keys read as the candidate's context, in `Context` field order.
@@ -37,13 +43,13 @@ pub(crate) struct Args {
     #[arg(long)]
     positive: String,
     /// The decision threshold on the margin scale [default: the model's `margin_threshold`].
-    #[arg(long, allow_hyphen_values = true)]
+    #[arg(long, allow_hyphen_values = true, value_parser = finite)]
     threshold: Option<f64>,
     /// What one false positive costs (with `--fn-cost`, in any one unit).
-    #[arg(long, requires = "fn_cost")]
+    #[arg(long, requires = "fn_cost", value_parser = finite)]
     fp_cost: Option<f64>,
     /// What one false negative costs (with `--fp-cost`, in the same unit).
-    #[arg(long, requires = "fp_cost")]
+    #[arg(long, requires = "fp_cost", value_parser = finite)]
     fn_cost: Option<f64>,
     /// Also report per value of this `meta` column (repeatable; context keys work too).
     #[arg(long = "slice", value_name = "COLUMN")]
@@ -54,6 +60,23 @@ pub(crate) struct Args {
     /// Write the report here instead of to stdout.
     #[arg(long)]
     out: Option<PathBuf>,
+    /// Also write the report file, `<model file name>.eval/report.json`, and read it back.
+    #[arg(long, group = "record")]
+    save: bool,
+    /// Save, and accept the report as the baseline, `<model file name>.eval/baseline.json`. A
+    /// person's decision, made where the baseline is reviewed: CI never runs it.
+    #[arg(long, group = "record")]
+    accept: bool,
+    /// The commit the report names [default: `git rev-parse HEAD` in the model's directory].
+    #[arg(long, requires = "record")]
+    commit: Option<String>,
+}
+
+/// A number for clap that is not `inf`, `-inf` or `NaN`: JSON has no such number, so a report made
+/// with one could not be written.
+fn finite(s: &str) -> Result<f64, String> {
+    let v: f64 = s.parse().map_err(|_| format!("{s:?} is not a number"))?;
+    if v.is_finite() { Ok(v) } else { Err(format!("{s:?} is not a finite number (inf, -inf and NaN are refused)")) }
 }
 
 pub(crate) fn run(a: Args) -> anyhow::Result<()> {
@@ -65,6 +88,9 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
         config = config.with_costs(Costs::new(fp, fn_));
     }
     let report = evaluate(&model, &ds, &config)?;
+    if a.save || a.accept {
+        record(&a.model, &report, a.commit, a.accept)?;
+    }
     let body = match a.format {
         Format::Text => report.to_text(),
         Format::Json => report.to_json(),
@@ -75,6 +101,177 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
             println!("wrote {}", path.display());
         }
         None => print!("{body}"),
+    }
+    Ok(())
+}
+
+/// The date, commit and dirty flag a saved report names.
+fn provenance(model: &Path, commit: Option<String>) -> anyhow::Result<(u64, Option<String>, Option<bool>)> {
+    // `SOURCE_DATE_EPOCH` (reproducible-builds.org) pins the date, so a saved report can be
+    // reproduced byte for byte.
+    let date = match std::env::var("SOURCE_DATE_EPOCH") {
+        Ok(v) => v.trim().parse::<u64>().with_context(|| format!("SOURCE_DATE_EPOCH {v:?} is not whole seconds since 1970"))?,
+        Err(_) => tot_core::clock::System.unix().as_secs(),
+    };
+    let (commit, dirty) = match commit {
+        // A commit that is named is not `HEAD`: git's view of the working tree says nothing of it.
+        Some(c) if report_file::is_commit(&c) => (Some(c), None),
+        Some(c) => bail!("--commit {c:?} is not a full commit id (40 or 64 lowercase hex digits)"),
+        // A symlinked model is judged where it really is: its own repository, its own changes.
+        None => match std::fs::canonicalize(model).ok().and_then(|real| Some((head_commit(&real)?, real))) {
+            Some((c, real)) => (Some(c), is_dirty(&real)),
+            None => (None, None),
+        },
+    };
+    Ok((date, commit, dirty))
+}
+
+/// The variables with which a caller points git at a repository (git sets them itself for a hook
+/// or `rebase --exec`), or changes which one is found or how its objects and config are read. None
+/// of them may decide where the model's commit comes from.
+const GIT_REPO_VARS: &[&str] = &[
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_DIR",
+    "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_QUARANTINE_PATH",
+    "GIT_WORK_TREE",
+];
+
+/// `git -C dir`, with the repository found from `dir` alone, no error output, and no index
+/// refresh written back.
+#[expect(clippy::disallowed_methods, reason = "git is where the commit comes from; a few calls per saved report")]
+fn git_in(dir: &Path) -> std::process::Command {
+    let mut git = std::process::Command::new("git");
+    git.arg("-C").arg(dir).stderr(std::process::Stdio::null());
+    for var in GIT_REPO_VARS {
+        git.env_remove(var);
+    }
+    // A file name is a file name, not a pathspec (`:(top)x`); and `status` takes no lock to refresh.
+    git.env("GIT_OPTIONAL_LOCKS", "0").env("GIT_LITERAL_PATHSPECS", "1");
+    git
+}
+
+/// The directory a model file is in, as git is told to start from it.
+fn model_dir(model: &Path) -> &Path {
+    model.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))
+}
+
+/// The commit checked out where the model file is, if it is in a git repository.
+fn head_commit(model: &Path) -> Option<String> {
+    let out = git_in(model_dir(model)).args(["rev-parse", "--verify", "--quiet", "HEAD"]).output().ok()?;
+    let id = String::from_utf8(out.stdout).ok()?.trim().to_owned();
+    (out.status.success() && report_file::is_commit(&id)).then_some(id)
+}
+
+/// Whether the model file differs from `HEAD` (changed, staged, not tracked, or ignored and so never
+/// committed): `git status --porcelain --ignored` limited to that file. `None` when git can't say.
+fn is_dirty(model: &Path) -> Option<bool> {
+    let name = model.file_name()?;
+    let out =
+        git_in(model_dir(model)).args(["status", "--porcelain", "--untracked-files=all", "--ignored", "--"]).arg(name).output().ok()?;
+    out.status.success().then_some(!out.stdout.is_empty())
+}
+
+/// Reads and checks the report file at `path`.
+fn read_report_file(path: &Path) -> anyhow::Result<ReportFile> {
+    let file = std::fs::File::open(path).with_context(|| format!("reading {}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.take(report_file::MAX_FILE_BYTES.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("reading {}", path.display()))?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > report_file::MAX_FILE_BYTES {
+        bail!("{}: larger than {} bytes", path.display(), report_file::MAX_FILE_BYTES);
+    }
+    ReportFile::parse(&bytes).with_context(|| format!("{}", path.display()))
+}
+
+/// The lock on an eval directory, held while a run writes there; released when dropped, and by the
+/// system if the process dies, so none is left stale.
+struct DirLock {
+    /// Held, never read: closing it releases the lock.
+    _file: std::fs::File,
+}
+
+/// The file in the eval directory that is locked. It stays, empty.
+const LOCK_FILE: &str = ".lock";
+
+impl DirLock {
+    /// Creates `dir` if need be and waits for the lock on it: advisory, so it holds against other
+    /// `tot` runs, not against other programs.
+    fn acquire(dir: &Path) -> std::io::Result<Self> {
+        std::fs::create_dir_all(dir)?;
+        let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join(LOCK_FILE))?;
+        // Not append-only: Windows refuses `File::lock` on a file opened for appending.
+        file.lock()?;
+        Ok(Self { _file: file })
+    }
+}
+
+/// What a baseline's mismatches say, one field each: `dataset sha256:… (this report: sha256:…)`.
+fn describe(errors: &[FileError]) -> String {
+    let parts: Vec<String> = errors
+        .iter()
+        .map(|e| match e {
+            FileError::Mismatch { which, found, expected } => format!("{which} {found} (this report: {expected})"),
+            other => other.to_string(),
+        })
+        .collect();
+    parts.join("; ")
+}
+
+/// Writes the report file in the model's eval directory and reads it back; with `accept`, writes
+/// it as the baseline too. Without `accept`, a baseline made with another model, dataset version or
+/// configuration is flagged: the two can't be compared until a new baseline is accepted. Nothing is
+/// written for a report that [`ReportFile::new`] refuses; the directory is locked from the first
+/// read to the last write, so runs on one model take turns.
+fn record(model: &Path, report: &Report, commit: Option<String>, accept: bool) -> anyhow::Result<()> {
+    let dir = report_file::dir_for(model);
+    let (date, commit, dirty) = provenance(model, commit)?;
+    let file = ReportFile::new(report.clone(), date, commit, dirty)?;
+    let json = file.to_json();
+    let report_path = dir.join(REPORT_FILE);
+    let baseline_path = dir.join(BASELINE_FILE);
+    let _lock = DirLock::acquire(&dir).with_context(|| format!("locking {}", dir.display()))?;
+    let old = if baseline_path.exists() { Some(read_report_file(&baseline_path)) } else { None };
+    if !accept && let Some(Err(e)) = &old {
+        bail!("{e:#}; fix it, or replace it with --accept");
+    }
+
+    super::write_atomic(&report_path, json.as_bytes()).with_context(|| format!("writing {}", report_path.display()))?;
+    let back = read_report_file(&report_path)?;
+    if back != file {
+        bail!("{}: read back a different report than was written", report_path.display());
+    }
+    eprintln!("wrote {}", report_path.display());
+
+    let mismatch = |b: &ReportFile| b.check_matches(report).err().map(|e| describe(&e));
+    if accept {
+        super::write_atomic(&baseline_path, json.as_bytes()).with_context(|| format!("writing {}", baseline_path.display()))?;
+        eprintln!("accepted {}", baseline_path.display());
+        match &old {
+            Some(Ok(b)) => {
+                if let Some(was) = mismatch(b) {
+                    eprintln!("note: it replaces a baseline that differs in {was}");
+                }
+            }
+            Some(Err(e)) => eprintln!("note: it replaces an unreadable baseline ({e:#})"),
+            None => {}
+        }
+    } else if let Some(Ok(b)) = &old
+        && let Some(was) = mismatch(b)
+    {
+        eprintln!(
+            "warning: the baseline {} differs from this report in {was}; they can't be compared until one is accepted (--accept)",
+            baseline_path.display()
+        );
     }
     Ok(())
 }
@@ -130,6 +327,29 @@ fn evaluate(model: &StringModel, ds: &dataset::Dataset, config: &Config) -> anyh
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_that_are_not_finite_are_refused() {
+        assert_eq!(finite("1.5"), Ok(1.5));
+        assert_eq!(finite("-2"), Ok(-2.0));
+        assert_eq!(finite("1e308"), Ok(1e308));
+        for bad in ["inf", "-inf", "NaN", "nan", "infinity", "1e999"] {
+            assert!(finite(bad).is_err_and(|e| e.contains("finite")), "{bad}");
+        }
+        assert!(finite("x").is_err_and(|e| e.contains("not a number")));
+    }
+
+    /// The lock on an eval directory is exclusive while held, and free again once dropped.
+    #[test]
+    fn the_eval_directory_lock_excludes_until_dropped() {
+        let tmp = tot_testkit::Scratch::new("eval-dir-lock");
+        let dir = tmp.join("m.eval");
+        let held = DirLock::acquire(&dir).expect("lock");
+        let other = std::fs::OpenOptions::new().read(true).write(true).open(dir.join(LOCK_FILE)).expect("open");
+        assert!(matches!(other.try_lock(), Err(std::fs::TryLockError::WouldBlock)), "held");
+        drop(held);
+        assert!(other.try_lock().is_ok(), "released on drop");
+    }
 
     #[test]
     fn context_reads_the_reserved_keys_and_leaves_the_rest_empty() {

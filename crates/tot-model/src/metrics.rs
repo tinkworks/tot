@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::math::logistic;
 
+pub mod file;
+
 /// The version of the report's shape ([`Report::version`]). Any change a reader of version 1 would
 /// misread (a field renamed, removed or with a new meaning) is a new version.
 pub const REPORT_VERSION: u32 = 1;
