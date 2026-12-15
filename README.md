@@ -4,9 +4,11 @@ This or that: small, fast decision models in Rust that classify, score and detec
 
 ## Status
 
-Nothing works yet. The repository is the [rust-build](https://github.com/tinkworks/rust-build)
-template, renamed and cut down. Its first models, datasets and eval harness are not built yet. The
-plan is in the milestones and issues of this repository.
+The eval harness (`tot eval`, `tot gate`), the dataset format, the string features and the first
+model and dataset (`models/secret.json`, `datasets/secret-vs-not`) work. The repository is the
+[rust-build](https://github.com/tinkworks/rust-build) template, renamed and cut down; its template
+parts are still to be cut ([#27](https://github.com/tinkworks/tot/issues/27)). The plan is in the
+milestones and issues of this repository.
 
 ## What it is
 

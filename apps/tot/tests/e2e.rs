@@ -2578,6 +2578,30 @@ fn secret_vs_not_dataset_loads_and_has_a_datasheet() {
     assert!(datasheet.contains("tools/datasets/gen_secret_vs_not.py"), "and its generator");
 }
 
+/// The committed secret classifier (#11) reproduces its baseline report: `tot eval` on the model
+/// and the committed dataset gives the report the baseline holds, and the gate passes on it.
+#[test]
+fn secret_model_eval_reproduces_the_baseline() {
+    let baseline: Value = serde_json::from_str(&repo_file("models/secret.json.eval/baseline.json")).expect("baseline json");
+    let model = repo_root().join("models/secret.json");
+    let dataset = repo_root().join("datasets/secret-vs-not");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
+        .args(["eval", model.to_str().expect("utf-8 model path"), dataset.to_str().expect("utf-8 dataset path")])
+        .args(["--positive", "secret", "--slice", "source", "--format", "json"])
+        .output()
+        .expect("tot eval");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let printed: Value = serde_json::from_slice(&out.stdout).expect("json report");
+    assert_eq!(printed, baseline["report"], "tot eval reproduces the committed baseline report");
+
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
+        .args(["gate", repo_root().to_str().expect("utf-8 root")])
+        .output()
+        .expect("tot gate");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("models/secret.json"), "the gate includes the classifier");
+}
+
 /// README "Commands" names every `tot` subcommand and no other: a hand-kept table that mirrors the
 /// code drifts unless something checks it (AGENTS.md, "Layout").
 #[test]

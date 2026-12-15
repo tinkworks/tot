@@ -14,6 +14,7 @@ filegroup(
         [
             ".dockerignore",
             ".github/**",
+            ".template.toml",
             "AGENTS.md",
             "BUILD.bazel",
             "CHANGELOG.md",
@@ -32,6 +33,7 @@ filegroup(
             "deny.toml",
             "docker-compose.yml",
             "docs/**",
+            "models/**",
             "rust-toolchain.toml",
             "rustfmt.toml",
             "scripts/**",
