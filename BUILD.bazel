@@ -47,6 +47,7 @@ filegroup(
         "//crates/tot-core:repo_files",
         "//crates/tot-db:repo_files",
         "//crates/tot-jobs:repo_files",
+        "//crates/tot-model:repo_files",
         "//crates/tot-server:repo_files",
         "//crates/tot-telemetry:repo_files",
         "//crates/tot-testkit:repo_files",

@@ -39,6 +39,7 @@ jobs:
           set -euo pipefail
           crates=(
             tot-core
+            tot-model
             tot-tokens
           )
           args=()
