@@ -133,7 +133,7 @@ def train_zero(x, y):
 def edge_booster(x, y):
     """One trained `Zero` tree (num_leaves 4) whose root is edited into a split at the band's upper
     edge that defaults right: `threshold = Z`, `decision_type` 4 (missing_type Zero, not default
-    left). LightGBM never trains that split (over 300,000 trained `Zero` splits had none), but it
+    left). LightGBM never trains that split (hundreds of thousands of trained `Zero` splits had none), but it
     loads and runs it. `tree_sizes` is the tree's byte length, which the edit changes."""
     import lightgbm as lgb
 

@@ -87,9 +87,10 @@ Missing values, per LightGBM's `missing_type`:
   is an interval after all: a threshold exactly at the band's upper edge (`Z`) that defaults right
   sends only `x < -Z` left, so it exports as `-Z`.
 
-LightGBM writes `Zero` splits only for `zero_as_missing=true` models, and **most of them are
-refused**: in a search over 6,400 small `zero_as_missing` models (about 650,000 splits), two in five
-splits were of the refused kinds, and a model is refused if any one split is. The search found
+LightGBM writes `Zero` splits only for `zero_as_missing=true` models, and **most such models are
+refused**: in searches over small `zero_as_missing` models, roughly a quarter to two fifths of the
+splits were of the refused kinds, and since a model is refused if any one split is, well over half
+of the models were refused. The figures vary with the search; it isn't committed. The searches found
 every allowed shape (a threshold below the band that defaults right, one above it that defaults
 left, and one inside it), but no split at `Z` that defaults right: LightGBM does not train one.
 The parity goldens cover both:
