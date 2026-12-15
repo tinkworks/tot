@@ -23,7 +23,9 @@ workspace = true
 [dependencies]
 ring.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# `float_roundtrip`: a number reads back to the f64 it was written from, so the canonical form is a
+# fixed point. Declared here too, so the crate does not rely on the workspace line alone.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror.workspace = true
 
 # docs.rs: document every feature, with feature badges on gated items.

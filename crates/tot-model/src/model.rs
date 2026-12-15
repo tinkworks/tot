@@ -1,6 +1,7 @@
 //! A verified model and its evaluation: the raw margin, compared with the threshold, and the
 //! explanation of how the margin was reached.
 //!
+//! Each input value is first read at the file's `input_precision` (rounded to `f32`, or as given).
 //! Arithmetic is plain `f64` in one fixed order, with every product rounded before it is added
 //! (Rust never fuses a multiply and an add unless asked, and nothing here asks), so the same
 //! model and input give the same bits on every platform.
@@ -10,7 +11,7 @@ use std::io::Read as _;
 use std::path::Path;
 
 use crate::error::{EvalError, LoadError};
-use crate::file::{self, Body, File, Limits, Node, Side};
+use crate::file::{self, Body, File, Limits, Node, Precision, Side};
 use crate::id::{self, ModelId};
 
 /// A model whose file passed every check and whose id matched the pin. Only [`load`] and
@@ -44,7 +45,8 @@ pub struct Evaluation {
 /// each `contributions[i]`, or `base_score` then each path's `value`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Explanation {
-    /// `contributions[i]` is `weights[i] * x[i]`, rounded, exactly as it was added.
+    /// `contributions[i]` is `weights[i] * x[i]` (`x[i]` read at the input precision), rounded,
+    /// exactly as it was added.
     Linear { bias: f64, contributions: Vec<f64> },
     /// One path per tree, in file order.
     Trees { base_score: f64, paths: Vec<TreePath> },
@@ -68,7 +70,8 @@ pub struct Step {
     pub node: u32,
     pub feature: u32,
     pub threshold: f64,
-    /// The input's value for `feature` (NaN when missing).
+    /// The input's value for `feature` as compared: rounded to `f32` when the model's input
+    /// precision is `f32` (NaN when missing).
     pub value: f64,
     /// Where the walk went: left when `value < threshold`, right when not, the split's `missing`
     /// side when `value` is NaN.
@@ -126,6 +129,11 @@ impl Model {
         self.file.feature_names.as_ref()?.get(i).map(String::as_str)
     }
 
+    /// How input values are read: rounded to `f32`, or used as given.
+    pub fn input_precision(&self) -> Precision {
+        self.file.input_precision
+    }
+
     pub fn margin_threshold(&self) -> f64 {
         self.file.margin_threshold
     }
@@ -144,11 +152,12 @@ impl Model {
     /// returns.
     pub fn margin(&self, x: &[f64]) -> Result<f64, EvalError> {
         self.check_input(x)?;
+        let p = self.file.input_precision;
         let margin = match &self.file.model {
             Body::Linear(linear) => {
                 let mut m = linear.bias;
                 for (w, v) in linear.weights.iter().zip(x) {
-                    let product = w * v;
+                    let product = w * p.read(*v);
                     m += product;
                 }
                 m
@@ -156,7 +165,7 @@ impl Model {
             Body::Trees(trees) => {
                 let mut m = trees.base_score;
                 for (t, tree) in trees.trees.iter().enumerate() {
-                    m += walk(t, &tree.nodes, x, |_| {})?.1;
+                    m += walk(t, &tree.nodes, x, p, |_| {})?.1;
                 }
                 m
             }
@@ -167,9 +176,10 @@ impl Model {
     /// The margin for `x`, the decision against the threshold, and the explanation.
     pub fn evaluate(&self, x: &[f64]) -> Result<Evaluation, EvalError> {
         self.check_input(x)?;
+        let p = self.file.input_precision;
         let (margin, explanation) = match &self.file.model {
             Body::Linear(linear) => {
-                let contributions: Vec<f64> = linear.weights.iter().zip(x).map(|(w, v)| w * v).collect();
+                let contributions: Vec<f64> = linear.weights.iter().zip(x).map(|(w, v)| w * p.read(*v)).collect();
                 let mut m = linear.bias;
                 for c in &contributions {
                     m += c;
@@ -181,7 +191,7 @@ impl Model {
                 let mut paths = Vec::with_capacity(trees.trees.len());
                 for (t, tree) in trees.trees.iter().enumerate() {
                     let mut steps = Vec::new();
-                    let (leaf, value) = walk(t, &tree.nodes, x, |s| steps.push(s))?;
+                    let (leaf, value) = walk(t, &tree.nodes, x, p, |s| steps.push(s))?;
                     m += value;
                     paths.push(TreePath { steps, leaf, value });
                 }
@@ -212,10 +222,10 @@ impl Model {
     }
 }
 
-/// Walks tree `t` from its root to a leaf, calling `step` for each split, and returns the leaf's
-/// index and value. A loop, not recursion: the loader bounded the depth and made every child
+/// Walks tree `t` from its root to a leaf, reading each value at precision `p` and calling `step`
+/// for each split, and returns the leaf's index and value. A loop, not recursion: the loader bounded the depth and made every child
 /// come after its parent, so it ends within `nodes.len()` steps.
-fn walk(t: usize, nodes: &[Node], x: &[f64], mut step: impl FnMut(Step)) -> Result<(u32, f64), EvalError> {
+fn walk(t: usize, nodes: &[Node], x: &[f64], p: Precision, mut step: impl FnMut(Step)) -> Result<(u32, f64), EvalError> {
     let mut i: u32 = 0;
     for _ in 0..=nodes.len() {
         let at = usize::try_from(i).unwrap_or(usize::MAX);
@@ -224,7 +234,7 @@ fn walk(t: usize, nodes: &[Node], x: &[f64], mut step: impl FnMut(Step)) -> Resu
             Node::Leaf(value) => return Ok((i, *value)),
             Node::Split(s) => {
                 let feature = usize::try_from(s.feature).unwrap_or(usize::MAX);
-                let value = *x.get(feature).ok_or_else(corrupt)?;
+                let value = p.read(*x.get(feature).ok_or_else(corrupt)?);
                 let went = if value.is_nan() {
                     s.missing
                 } else if value < s.threshold {
@@ -255,13 +265,13 @@ mod tests {
     fn linear(bias: &str, weights: &str, threshold: &str) -> Model {
         let n = weights.split(',').count();
         pinned(&format!(
-            r#"{{"format":1,"features":{n},"margin_threshold":{threshold},"model":{{"linear":{{"bias":{bias},"weights":[{weights}]}}}}}}"#
+            r#"{{"format":1,"features":{n},"input_precision":"f64","margin_threshold":{threshold},"model":{{"linear":{{"bias":{bias},"weights":[{weights}]}}}}}}"#
         ))
     }
 
     /// Two trees over two features: the first splits on feature 0 at 0.5 (missing goes right),
     /// the second on feature 1 at -1 (missing goes left), then on feature 0 at 2.
-    const TREES: &str = r#"{"format":1,"features":2,"feature_names":["a","b"],"margin_threshold":0.25,
+    const TREES: &str = r#"{"format":1,"features":2,"input_precision":"f64","feature_names":["a","b"],"margin_threshold":0.25,
         "model":{"trees":{"base_score":0.1,"trees":[
             {"nodes":[{"split":{"feature":0,"threshold":0.5,"left":1,"right":2,"missing":"right"}},{"leaf":0.2},{"leaf":-0.4}]},
             {"nodes":[{"split":{"feature":1,"threshold":-1.0,"left":1,"right":2,"missing":"left"}},{"leaf":0.3},
@@ -297,7 +307,7 @@ mod tests {
     fn trees_sum_in_a_fixed_order() {
         let leaf = |v: &str| format!(r#"{{"nodes":[{{"leaf":{v}}}]}}"#);
         let m = pinned(&format!(
-            r#"{{"format":1,"features":1,"margin_threshold":0.0,"model":{{"trees":{{"base_score":0.1,"trees":[{},{}]}}}}}}"#,
+            r#"{{"format":1,"features":1,"input_precision":"f64","margin_threshold":0.0,"model":{{"trees":{{"base_score":0.1,"trees":[{},{}]}}}}}}"#,
             leaf("0.2"),
             leaf("0.3")
         ));
@@ -320,6 +330,56 @@ mod tests {
             let got = m.margin(&x).expect("margin");
             assert_eq!(got.to_bits(), want.to_bits(), "{x:?}: {got} != {want}");
         }
+    }
+
+    /// One split at 0.5 (an `f32` value): left adds 0.2, right adds -0.4, after a base score of 0.1.
+    fn stump(precision: &str) -> Model {
+        pinned(&format!(
+            r#"{{"format":1,"features":1,"input_precision":"{precision}","margin_threshold":0.0,"model":{{"trees":{{"base_score":0.1,"trees":[
+                {{"nodes":[{{"split":{{"feature":0,"threshold":0.5,"left":1,"right":2,"missing":"left"}}}},{{"leaf":0.2}},{{"leaf":-0.4}}]}}]}}}}}}"#
+        ))
+    }
+
+    /// 0.5 - 2^-54, the `f64` just below the threshold 0.5, rounds to 0.5 as an `f32`: an `f32`
+    /// model sends it right, as `XGBoost` does, and an `f64` model sends it left.
+    #[test]
+    fn f32_precision_rounds_inputs_before_they_are_compared() {
+        let x = [0.5 - 2f64.powi(-54)];
+        assert!(x[0] < 0.5 && Precision::F32.read(x[0]).to_bits() == 0.5f64.to_bits());
+        let (f32_model, f64_model) = (stump("f32"), stump("f64"));
+        assert_eq!(f32_model.input_precision(), Precision::F32);
+        assert_ne!(f32_model.id(), f64_model.id(), "the precision is part of the id");
+        // 0.1 + -0.4 and 0.1 + 0.2, each rounded once.
+        assert_eq!(f32_model.margin(&x).map(f64::to_bits), Ok(0xBFD3_3333_3333_3334));
+        assert_eq!(f64_model.margin(&x).map(f64::to_bits), Ok(0x3FD3_3333_3333_3334));
+        // The explanation shows the value as compared.
+        let e = f32_model.evaluate(&x).expect("evaluate");
+        let Explanation::Trees { paths, .. } = e.explanation else { panic!("trees") };
+        assert_eq!(paths[0].steps[0].value, 0.5);
+        assert_eq!(paths[0].steps[0].went, Side::Right);
+        // Past the f32 range a value rounds to an infinity and routes as one; NaN stays missing.
+        assert_eq!(f32_model.margin(&[1e300]).map(f64::to_bits), Ok(0xBFD3_3333_3333_3334));
+        assert_eq!(f32_model.margin(&[-1e300]).map(f64::to_bits), Ok(0x3FD3_3333_3333_3334));
+        assert_eq!(f32_model.margin(&[f64::NAN]).map(f64::to_bits), Ok(0x3FD3_3333_3333_3334));
+    }
+
+    /// A linear `f32` model rounds each input to `f32`, then multiplies and adds in `f64`: with
+    /// weight 0.5 and bias 0.25, the input 0.1 is read as 0.100000001490116119384765625.
+    #[test]
+    fn f32_precision_rounds_linear_inputs_then_computes_in_f64() {
+        let text = |p: &str| {
+            format!(
+                r#"{{"format":1,"features":1,"input_precision":"{p}","margin_threshold":0.0,"model":{{"linear":{{"bias":0.25,"weights":[0.5]}}}}}}"#
+            )
+        };
+        let (f32_model, f64_model) = (pinned(&text("f32")), pinned(&text("f64")));
+        assert_eq!(f32_model.margin(&[0.1]).map(f64::to_bits), Ok(0x3FD3_3333_3400_0000));
+        assert_eq!(f64_model.margin(&[0.1]).map(f64::to_bits), Ok((0.5f64 * 0.1 + 0.25).to_bits()));
+        let e = f32_model.evaluate(&[0.1]).expect("evaluate");
+        assert_eq!(e.explanation, Explanation::Linear { bias: 0.25, contributions: vec![0.5 * f64::from(0.1f32)] });
+        // A value past the f32 range reads as an infinity, so the margin overflows.
+        assert_eq!(f32_model.margin(&[1e300]), Err(EvalError::MarginNotFinite));
+        assert!(f64_model.margin(&[1e300]).is_ok());
     }
 
     #[test]
@@ -394,16 +454,15 @@ mod tests {
               {"nodes": [{"split": {"feature": 1, "threshold": -1, "left": 1, "right": 2, "missing": "left"}}, {"leaf": 0.3},
                 {"split": {"feature": 0, "threshold": 2, "left": 3, "right": 4, "missing": "left"}}, {"leaf": 0}, {"leaf": 1.5}]}],
             "base_score": 0.1}},
-            "margin_threshold": 0.25, "feature_names": ["a", "b"], "features": 2, "format": 1 }"#;
+            "margin_threshold": 0.25, "feature_names": ["a", "b"], "input_precision": "f64", "features": 2, "format": 1 }"#;
         let again = load(reordered.as_bytes(), m.id(), &Limits::default()).expect("same id");
         assert_eq!(again.canonical(), m.canonical());
         let canonical = m.canonical();
         assert_eq!(load(&canonical, m.id(), &Limits::default()).expect("canonical loads"), m);
         assert!(canonical.ends_with(b"}\n") && !canonical[..canonical.len() - 1].contains(&b'\n'));
-        assert!(
-            String::from_utf8_lossy(&canonical)
-                .starts_with(r#"{"format":1,"features":2,"feature_names":["a","b"],"margin_threshold":2.5e-1,"model":"#)
-        );
+        assert!(String::from_utf8_lossy(&canonical).starts_with(
+            r#"{"format":1,"features":2,"input_precision":"f64","feature_names":["a","b"],"margin_threshold":2.5e-1,"model":"#
+        ));
     }
 
     /// The canonical form and id of a small model are pinned, so a change to either is a visible
@@ -414,9 +473,9 @@ mod tests {
         // printf 'tot-model-v1\n%s' "$canonical" | shasum -a 256
         assert_eq!(
             String::from_utf8_lossy(&m.canonical()),
-            "{\"format\":1,\"features\":2,\"margin_threshold\":0e0,\"model\":{\"linear\":{\"bias\":5e-1,\"weights\":[1e0,-2e0]}}}\n"
+            "{\"format\":1,\"features\":2,\"input_precision\":\"f64\",\"margin_threshold\":0e0,\"model\":{\"linear\":{\"bias\":5e-1,\"weights\":[1e0,-2e0]}}}\n"
         );
-        assert_eq!(m.id().as_str(), "sha256:3353eaaa239e70753d3ae6eb52f81c7134d48dda85b4e3e92a8f9f7edd58e07c");
+        assert_eq!(m.id().as_str(), "sha256:d9305b446a2f8e20b03dce3d6b06421dab61b3625007de7637f467ad0ee2b300");
     }
 
     #[test]

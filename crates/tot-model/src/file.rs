@@ -20,7 +20,9 @@ pub const FORMAT: u32 = 1;
 /// `max_depth` steps a tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Limits {
-    /// Largest file, in bytes. Parsing holds at most a small multiple of this in memory.
+    /// Largest file, in bytes. Parsing builds every list and map before the count limits are
+    /// checked, so it can peak at about 12 times the file size in memory (a 32 MiB file of short
+    /// feature names or `meta` keys peaked near 390 MB).
     pub max_bytes: usize,
     /// Most input features.
     pub max_features: u32,
@@ -56,12 +58,42 @@ impl Default for Limits {
 pub(crate) struct File {
     pub(crate) format: u32,
     pub(crate) features: u32,
+    pub(crate) input_precision: Precision,
     #[serde(default)]
     pub(crate) feature_names: Option<Vec<String>>,
     pub(crate) margin_threshold: f64,
     #[serde(default, deserialize_with = "unique_keys")]
     pub(crate) meta: BTreeMap<String, String>,
     pub(crate) model: Body,
+}
+
+/// How an input value is read before the model uses it: `f32` rounds it to the nearest `f32`
+/// (`x as f32`, as `XGBoost` does), `f64` uses it as given. Arithmetic is `f64` either way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Precision {
+    F32,
+    F64,
+}
+
+impl Precision {
+    /// `x` as the model reads it: rounded to the nearest `f32` and widened back, or unchanged. A
+    /// value past the `f32` range rounds to an infinity; NaN stays NaN.
+    #[inline]
+    pub(crate) fn read(self, x: f64) -> f64 {
+        match self {
+            #[expect(clippy::cast_possible_truncation, reason = "rounding to f32 is what this precision means")]
+            Precision::F32 => f64::from(x as f32),
+            Precision::F64 => x,
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Precision::F32 => "f32",
+            Precision::F64 => "f64",
+        }
+    }
 }
 
 /// The model itself: one key, `linear` or `trees`.
@@ -171,7 +203,7 @@ fn check(file: &File, limits: &Limits) -> Result<(), LoadError> {
     check_meta(&file.meta, limits)?;
     match &file.model {
         Body::Linear(linear) => check_linear(linear, file.features),
-        Body::Trees(trees) => check_trees(trees, file.features, limits),
+        Body::Trees(trees) => check_trees(trees, file.features, file.input_precision, limits),
     }
 }
 
@@ -223,7 +255,7 @@ fn check_linear(linear: &Linear, features: u32) -> Result<(), LoadError> {
     Ok(())
 }
 
-fn check_trees(trees: &Trees, features: u32, limits: &Limits) -> Result<(), LoadError> {
+fn check_trees(trees: &Trees, features: u32, precision: Precision, limits: &Limits) -> Result<(), LoadError> {
     finite(|| "model.trees.base_score".to_owned(), trees.base_score)?;
     if trees.trees.is_empty() {
         return Err(invalid("model.trees.trees", "must hold at least one tree"));
@@ -237,15 +269,16 @@ fn check_trees(trees: &Trees, features: u32, limits: &Limits) -> Result<(), Load
         if nodes > limits.max_nodes {
             return Err(LoadError::TooLarge { what: "node count", limit: as_u64(limits.max_nodes) });
         }
-        check_tree(t, &tree.nodes, features, limits)?;
+        check_tree(t, &tree.nodes, features, precision, limits)?;
     }
     Ok(())
 }
 
 /// A tree is node 0 and the nodes it reaches. Every child comes after its parent and has exactly
 /// one parent, so there is no cycle, no shared subtree and no unreachable node, and a walk from
-/// the root ends at a leaf in at most `max_depth` steps.
-fn check_tree(t: usize, nodes: &[Node], features: u32, limits: &Limits) -> Result<(), LoadError> {
+/// the root ends at a leaf in at most `max_depth` steps. Under `f32` input precision every
+/// threshold must be an `f32` value, so an exporter that widened them wrongly fails here.
+fn check_tree(t: usize, nodes: &[Node], features: u32, precision: Precision, limits: &Limits) -> Result<(), LoadError> {
     let at = |i: usize| format!("model.trees.trees[{t}].nodes[{i}]");
     if nodes.is_empty() {
         return Err(invalid(format!("model.trees.trees[{t}].nodes"), "must hold at least one node"));
@@ -264,6 +297,9 @@ fn check_tree(t: usize, nodes: &[Node], features: u32, limits: &Limits) -> Resul
             return Err(invalid(at(i), format!("feature {} is out of range: the model has {features}", split.feature)));
         }
         finite(|| format!("{}.threshold", at(i)), split.threshold)?;
+        if precision == Precision::F32 && Precision::F32.read(split.threshold).to_bits() != split.threshold.to_bits() {
+            return Err(invalid(format!("{}.threshold", at(i)), "is not an f32 value, and input_precision is f32"));
+        }
         let here = depth.get(i).copied().unwrap_or(0);
         let below = here.checked_add(1).filter(|d| *d <= limits.max_depth);
         let Some(below) = below else {
@@ -319,11 +355,12 @@ fn unique_keys<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, Strin
 mod tests {
     use super::*;
 
-    const LINEAR: &str = r#"{"format":1,"features":2,"margin_threshold":0.0,"model":{"linear":{"bias":0.5,"weights":[1.0,-2.0]}}}"#;
+    const LINEAR: &str =
+        r#"{"format":1,"features":2,"input_precision":"f64","margin_threshold":0.0,"model":{"linear":{"bias":0.5,"weights":[1.0,-2.0]}}}"#;
 
     fn trees(nodes: &str) -> String {
         format!(
-            r#"{{"format":1,"features":2,"margin_threshold":0.0,"model":{{"trees":{{"base_score":0.0,"trees":[{{"nodes":{nodes}}}]}}}}}}"#
+            r#"{{"format":1,"features":2,"input_precision":"f64","margin_threshold":0.0,"model":{{"trees":{{"base_score":0.0,"trees":[{{"nodes":{nodes}}}]}}}}}}"#
         )
     }
 
@@ -370,6 +407,35 @@ mod tests {
         let routed = trees(&format!(r#"[{},{{"leaf":1.0}},{{"leaf":-1.0}}]"#, split(1, 1, 2)));
         assert!(matches!(err(&routed.replace(r#""missing":"left""#, r#""missing":"up""#)), LoadError::Json(_)));
         assert!(matches!(err(&format!("{LINEAR} {{}}")), LoadError::Json(_)));
+    }
+
+    #[test]
+    fn input_precision_is_required_and_spelled_f32_or_f64() {
+        assert!(matches!(err(&LINEAR.replace(r#""input_precision":"f64","#, "")), LoadError::Json(_)));
+        for bad in [r#""F32""#, r#""f16""#, "32", "null"] {
+            assert!(matches!(err(&LINEAR.replace(r#""f64""#, bad)), LoadError::Json(_)), "{bad}");
+        }
+        let f32 = LINEAR.replace(r#""f64""#, r#""f32""#);
+        assert_eq!(parse(f32.as_bytes(), &Limits::default()).map(|f| f.input_precision), Ok(Precision::F32));
+    }
+
+    /// Under `f32` input precision a threshold must be an `f32` value: 0.5 and 2^-149 are, 0.1 and
+    /// 1e39 (past the `f32` range) are not. Under `f64` any finite threshold is accepted.
+    #[test]
+    fn f32_models_take_only_f32_thresholds() {
+        let with = |precision: &str, threshold: &str| {
+            trees(&format!(r#"[{},{{"leaf":1.0}},{{"leaf":-1.0}}]"#, split(1, 1, 2)))
+                .replace(r#""f64""#, precision)
+                .replace(r#""threshold":0.5"#, &format!(r#""threshold":{threshold}"#))
+        };
+        for ok in ["0.5", "-0.0", "1.401298464324817e-45", "3.4028234663852886e38"] {
+            parse(with(r#""f32""#, ok).as_bytes(), &Limits::default()).expect(ok);
+        }
+        for bad in ["0.1", "1e39", "0.5000000000000001"] {
+            let got = invalid_reason(&with(r#""f32""#, bad));
+            assert!(got.starts_with("model.trees.trees[0].nodes[0].threshold: is not an f32 value"), "{bad}: {got}");
+            parse(with(r#""f64""#, bad).as_bytes(), &Limits::default()).expect(bad);
+        }
     }
 
     #[test]

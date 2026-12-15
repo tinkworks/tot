@@ -35,7 +35,6 @@ tot-client = { path = "crates/tot-client", version = "=0.1.0" }
 tot-telemetry = { path = "crates/tot-telemetry", version = "=0.1.0" }
 tot-db = { path = "crates/tot-db", version = "=0.1.0" }
 tot-jobs = { path = "crates/tot-jobs", version = "=0.1.0" }
-tot-model = { path = "crates/tot-model", version = "=0.1.0" }
 
 anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio", "ws", "matched-path"] }

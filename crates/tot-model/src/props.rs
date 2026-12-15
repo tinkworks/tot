@@ -37,10 +37,13 @@ impl Rng {
 }
 
 /// A random valid model file: a linear model or 1 to 4 trees, each grown to depth at most 5 with
-/// children numbered after their parents.
+/// children numbered after their parents, read at `f32` or `f64` input precision (an `f32` model's
+/// thresholds are `f32` values).
 fn model_text(seed: u64) -> String {
     let mut r = Rng(seed);
     let features = r.below(6) + 1;
+    let f32 = r.below(2) == 0;
+    let precision = if f32 { "f32" } else { "f64" };
     let names = if r.below(2) == 0 {
         String::new()
     } else {
@@ -51,13 +54,16 @@ fn model_text(seed: u64) -> String {
         let weights: Vec<String> = (0..features).map(|_| format!("{:?}", r.value())).collect();
         format!(r#"{{"linear":{{"bias":{:?},"weights":[{}]}}}}"#, r.value(), weights.join(","))
     } else {
-        let trees: Vec<String> = (0..=r.below(4)).map(|_| tree(&mut r, features)).collect();
+        let trees: Vec<String> = (0..=r.below(4)).map(|_| tree(&mut r, features, f32)).collect();
         format!(r#"{{"trees":{{"base_score":{:?},"trees":[{}]}}}}"#, r.value(), trees.join(","))
     };
-    format!(r#"{{"format":1,"features":{features},{names}"margin_threshold":{:?},"model":{body}}}"#, r.value())
+    format!(
+        r#"{{"format":1,"features":{features},"input_precision":"{precision}",{names}"margin_threshold":{:?},"model":{body}}}"#,
+        r.value()
+    )
 }
 
-fn tree(r: &mut Rng, features: u64) -> String {
+fn tree(r: &mut Rng, features: u64, f32: bool) -> String {
     // Breadth first: a node's children are pushed at the end, so they come after it.
     let mut nodes: Vec<String> = Vec::new();
     let mut queue = vec![0u32];
@@ -66,10 +72,11 @@ fn tree(r: &mut Rng, features: u64) -> String {
         let i = queue.len();
         if depth < 5 && r.below(3) != 0 {
             let missing = if r.below(2) == 0 { "left" } else { "right" };
+            let threshold = if f32 { round_f32(r.value()) } else { r.value() };
             nodes.push(format!(
                 r#"{{"split":{{"feature":{},"threshold":{:?},"left":{i},"right":{},"missing":"{missing}"}}}}"#,
                 r.below(features),
-                r.value(),
+                threshold,
                 i + 1
             ));
             queue.push(depth + 1);
@@ -80,6 +87,13 @@ fn tree(r: &mut Rng, features: u64) -> String {
         at += 1;
     }
     format!(r#"{{"nodes":[{}]}}"#, nodes.join(","))
+}
+
+/// `v` rounded to the nearest `f32` and widened back: the test's own rounding, not the
+/// evaluator's.
+#[expect(clippy::cast_possible_truncation, reason = "rounding to f32 is the point")]
+fn round_f32(v: f64) -> f64 {
+    f64::from(v as f32)
 }
 
 /// Loads `bytes` under its own id, if it is a valid file.
@@ -127,6 +141,37 @@ fn generated_models_load_round_trip_and_explain_their_margin() {
             };
             prop_assert_eq!(sum.to_bits(), eval.margin.to_bits());
             prop_assert_eq!(eval.positive, eval.margin >= m.margin_threshold());
+        }
+    })
+    .check();
+}
+
+/// An `f32` model reads `x` as `x` rounded to `f32`: its margin for `x` is, bit for bit, the margin
+/// the same model at `f64` precision gives for the rounded input, and rounding the input first
+/// changes nothing.
+#[test]
+fn f32_models_read_inputs_rounded_to_f32() {
+    property((gens::u64_range(0..=u64::MAX), gens::u64_range(0..=u64::MAX)), |cx, (seed, x_seed): (u64, u64)| {
+        let text = model_text(seed);
+        if !text.contains(r#""input_precision":"f32""#) {
+            cx.collect("f64 model");
+            return;
+        }
+        let as_f64 = text.replace(r#""input_precision":"f32""#, r#""input_precision":"f64""#);
+        let (Some(m32), Some(m64)) = (try_load(text.as_bytes()), try_load(as_f64.as_bytes())) else {
+            prop_assert!(false, "{text}");
+            return;
+        };
+        prop_assert!(m32.id() != m64.id());
+        let mut r = Rng(x_seed);
+        for _ in 0..4 {
+            // Inputs off the f32 grid, so rounding matters.
+            let x: Vec<f64> = input(&mut r, m32.features()).into_iter().map(|v| v * (1.0 + f64::EPSILON)).collect();
+            let rounded: Vec<f64> = x.iter().map(|v| round_f32(*v)).collect();
+            let got = m32.margin(&x).map(f64::to_bits);
+            prop_assert_eq!(got.clone(), m64.margin(&rounded).map(f64::to_bits));
+            prop_assert_eq!(got.clone(), m32.margin(&rounded).map(f64::to_bits));
+            cx.collect(if got.is_ok() { "evaluated" } else { "refused input" });
         }
     })
     .check();

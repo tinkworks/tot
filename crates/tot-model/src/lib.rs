@@ -1,7 +1,8 @@
 //! tot's model format and its evaluator (docs/model-format.md, decision 0001).
 //!
 //! A model file is canonical JSON holding a linear model (weights and a bias) or a tree ensemble
-//! (splits, leaves and a base score), with a decision threshold on the raw margin. Its id is the
+//! (splits, leaves and a base score), the precision its inputs are read at (`f32` or `f64`), and a
+//! decision threshold on the raw margin. Its id is the
 //! SHA-256 of its canonical form ([`id_of`]), and the only way to get a [`Model`] is to [`load`]
 //! a file against a recorded id, so holding one proves the file was checked and pinned.
 //!
@@ -16,7 +17,7 @@ mod id;
 mod model;
 
 pub use error::{EvalError, LoadError};
-pub use file::{FORMAT, Limits, Side};
+pub use file::{FORMAT, Limits, Precision, Side};
 pub use id::{DOMAIN, ID_PREFIX, ModelId};
 pub use model::{Evaluation, Explanation, Kind, Model, Step, TreePath, id_of, load, load_file};
 

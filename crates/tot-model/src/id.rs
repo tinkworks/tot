@@ -52,6 +52,8 @@ pub(crate) fn canonical(file: &File) -> Vec<u8> {
     w.push_str(&file.format.to_string());
     w.push_str(",\"features\":");
     w.push_str(&file.features.to_string());
+    w.push_str(",\"input_precision\":");
+    string(&mut w, file.input_precision.as_str());
     if let Some(names) = &file.feature_names {
         w.push_str(",\"feature_names\":[");
         for (i, name) in names.iter().enumerate() {

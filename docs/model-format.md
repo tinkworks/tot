@@ -13,6 +13,7 @@ loaded model is [#4](https://github.com/tinkworks/tot/issues/4).
 {
   "format": 1,
   "features": 2,
+  "input_precision": "f32",
   "feature_names": ["entropy", "length"],
   "margin_threshold": 0.25,
   "meta": {"dataset": "sha256:61ae…", "recipe": "gbdt depth 4"},
@@ -34,6 +35,7 @@ A linear model has `"model": {"linear": {"bias": 0.5, "weights": [1.0, -2.0]}}` 
 | --- | --- | --- |
 | `format` | integer | The format version. This page is version `1`. |
 | `features` | integer, 1 or more | How many values an input holds. |
+| `input_precision` | `"f32"` or `"f64"`, required | How each input value is read: rounded to the nearest `f32`, or as given ([Input precision](#input-precision)). |
 | `feature_names` | array of strings, optional | One unique, non-empty name per feature, for explanations. |
 | `margin_threshold` | number | The decision threshold, on the raw margin: positive when `margin >= margin_threshold`. |
 | `meta` | object of strings, optional | Free-form notes: the training dataset's id, the recipe, the exporter. No key twice. |
@@ -44,7 +46,7 @@ A linear model has `"model": {"linear": {"bias": 0.5, "weights": [1.0, -2.0]}}` 
 | `model.trees.trees` | array, 1 or more | The trees, in the order they are added. |
 | `…trees[t].nodes` | array, 1 or more | The tree's nodes; node 0 is the root. |
 | `{"split": …}.feature` | integer | Which input value the split reads, below `features`. |
-| `{"split": …}.threshold` | number | Go left when `x[feature] < threshold`, right when not. |
+| `{"split": …}.threshold` | number | Go left when `x[feature] < threshold`, right when not. An `f32` value when `input_precision` is `"f32"`. |
 | `{"split": …}.left`, `.right` | integer | Indexes of the children in the same `nodes`. |
 | `{"split": …}.missing` | `"left"` or `"right"` | Where a missing value (NaN) goes. |
 | `{"leaf": v}` | number | What the tree adds to the margin. |
@@ -56,14 +58,17 @@ Every number is finite. Integers are written without a fraction or exponent.
 The input is one `f64` per feature: a finite number, or NaN for a missing value. Infinities are
 refused, and so is a missing value for a linear model, which has no rule for one.
 
+Each value is first read at the model's `input_precision` (below); `x[i]` here is the value as
+read.
+
 - **Linear:** `margin = bias`, then `margin += weights[i] * x[i]` for `i = 0, 1, …`.
 - **Trees:** `margin = base_score`, then for each tree in order, walk from node 0 (left when
   `x[feature] < threshold`, right when not, the `missing` side when `x[feature]` is NaN) to a leaf
   and add its value.
 
-All arithmetic is `f64`, every product is rounded before it is added (no fused multiply-add), and
-the order above is the only order, so the same model and input give the same bits on every
-platform ([#45](https://github.com/tinkworks/tot/issues/45) checks x86 against ARM). A margin that
+All arithmetic is `f64` at either precision, every product is rounded before it is added (no fused
+multiply-add), and the order above is the only order, so the same model and input give the same
+bits on every platform ([#45](https://github.com/tinkworks/tot/issues/45) checks x86 against ARM). A margin that
 overflows is an error, not an infinity. The decision compares the raw margin with
 `margin_threshold`; no probability is computed, because `exp` is not the same in every math
 library. An exporter that trained with a probability threshold `p` writes `ln(p / (1 - p))`.
@@ -72,14 +77,36 @@ Evaluation returns the margin, the threshold, the decision and an explanation:
 
 - **Linear:** the bias and each feature's contribution `weights[i] * x[i]`, exactly as added.
 - **Trees:** the base score and, per tree, the path: each split taken (node, feature, threshold,
-  the input's value, the side it went) and the leaf with its value.
+  the input's value as read, the side it went) and the leaf with its value.
 
 Summing an explanation in its order gives the margin bit for bit. A per-feature attribution for
 trees (Saabas or SHAP) needs a value on every internal node, which this version doesn't store.
 
-Converters: XGBoost goes left on `x < threshold` and its `default_left` is `missing`. LightGBM goes
-left on `x <= threshold`, so its exporter writes the next `f64` above each threshold, keeping `<`.
-Thresholds from an `f32` model are widened to `f64` exactly, so an `f32` input routes the same.
+### Input precision
+
+`input_precision` is required; there is no default, so an exporter has to say which it means.
+
+- **`"f64"`:** each value is used as given.
+- **`"f32"`:** each value is first rounded to the nearest `f32` (round to nearest, ties to even:
+  Rust's `x as f32`) and widened back to `f64`. That is what XGBoost does before it compares a
+  value with a split, so an `f64` input just below an `f32` threshold `t`, which rounds up to `t`,
+  goes right in both, where an `f64` reading would send it left. A value past the `f32` range rounds
+  to an infinity, as in XGBoost: a split sends it right (`+∞`) or left (`-∞`), and in a linear model
+  the margin is not finite, which is an error. NaN stays NaN, a missing value.
+
+The rule is the same for both kinds of model: round each input, then compute in `f64` exactly as
+above. For a linear model that means `f64` products of the rounded inputs, not `f32` arithmetic.
+Only the inputs are rounded; weights, biases, leaves and the base score are used as written.
+
+When `input_precision` is `"f32"`, every split's `threshold` must be an `f32` value (one that
+widens from an `f32` exactly), as XGBoost stores them; the loader refuses any other, so an exporter
+that mangled a threshold fails loudly instead of routing differently. With `"f64"`, any finite
+threshold is accepted.
+
+Converters: XGBoost goes left on `x < threshold` and its `default_left` is `missing`; its exporter
+writes `"input_precision": "f32"` and widens each threshold to `f64` exactly. LightGBM goes left on
+`x <= threshold`, so its exporter writes the next `f64` above each threshold, keeping `<`, and
+`"f64"`. A model tot trains may use either.
 
 ## What the loader refuses
 
@@ -91,7 +118,8 @@ The loader never panics and stops at the first problem, saying where it is
   `format` is refused too.
 - **An unknown field**, anywhere, and a field or `meta` key given twice.
 - **A wrong type or an out-of-range number:** a negative or fractional index, a number too large for
-  an `f64`, `NaN` or `Infinity` spelled out, text after the JSON value.
+  an `f64`, `NaN` or `Infinity` spelled out, an `input_precision` other than `"f32"` or `"f64"`, text
+  after the JSON value.
 - **Counts that don't agree:** `weights` or `feature_names` not one per feature, an empty name, a
   name used twice.
 - **An out-of-range feature:** a split whose `feature` is not below `features`.
@@ -101,11 +129,12 @@ The loader never panics and stops at the first problem, saying where it is
   an empty ensemble is refused too.
 - **A non-finite number:** every weight, bias, threshold, leaf, base score and the
   `margin_threshold` must be finite.
+- **A threshold that is not an `f32` value** when `input_precision` is `"f32"`.
 - **Anything over a limit:**
 
 | Limit | Default | Why |
 | --- | --- | --- |
-| File size | 32 MiB | Parsing holds a small multiple of the file in memory. |
+| File size | 32 MiB | Parsing can peak at about 12 times the file size (a 32 MiB file of short names or `meta` keys peaked near 390 MB): the counts below are checked after the lists are built. |
 | Features | 65,536 | An input this wide is a mistake. |
 | Trees | 10,000 | Evaluation is one walk per tree. |
 | Nodes, all trees together | 1,000,000 | Bounds memory and load time. |
@@ -127,7 +156,9 @@ versions; it never guesses at newer ones.
 ## Identity: the canonical form and the id
 
 A model's id is `sha256:` and 64 lowercase hex digits: the SHA-256 of three things, in order, the
-same construction as a dataset's id:
+same structure as a dataset's id ([#40](https://github.com/tinkworks/tot/issues/40)): a tag line, a
+one-line canonical form, `sha256:` and hex. The byte rules of the canonical forms differ (this one
+escapes strings with its own printer, not serde_json), so only the structure is shared:
 
 1. the domain tag `tot-model-v1` and `\n`, so a model's id can't equal a hash of the same bytes made
    for another purpose (a dataset's tag is `tot-dataset-v1`);
@@ -138,8 +169,8 @@ The canonical form is written from the parsed model, so whitespace, key order an
 spelled (`0.5`, `5e-1`, `0.50`) don't change the id, and any change to a value does:
 
 - no whitespace;
-- fields in the order of the table above (`format`, `features`, `feature_names`,
-  `margin_threshold`, `meta`, `model`; `bias`, `weights`; `base_score`, `trees`; `nodes`;
+- fields in the order of the table above (`format`, `features`, `input_precision`,
+  `feature_names`, `margin_threshold`, `meta`, `model`; `bias`, `weights`; `base_score`, `trees`; `nodes`;
   `feature`, `threshold`, `left`, `right`, `missing`); `feature_names` left out when absent, `meta`
   when empty; `meta` keys sorted by their UTF-8 bytes;
 - integers in decimal;
@@ -168,7 +199,11 @@ model loads under the same pin.
 ## Golden models
 
 `crates/tot-model/tests/golden/` holds the runtime benchmark's toy models
-([bench/runtimes](../bench/runtimes/README.md)): a linear model over 32 features and 100 trees of
-depth 4, converted by `convert.py`, with 16 test rows. `convert.py` says how to regenerate them, and
-computes each row's margin in Python in the order above; the evaluator must match every one bit for
-bit, and agree with the benchmark's own probability to within 1e-5.
+([bench/runtimes](../bench/runtimes/README.md)): a linear model over 32 features read at `"f64"`
+and 100 trees of depth 4 read at `"f32"`, converted by `convert.py`, with 16 test rows. Odd trees
+send a missing value right, even ones left (the benchmark records no direction). `convert.py` says
+how to regenerate them, and computes each row's margin in Python in the order above, with its own
+`f32` rounding; the evaluator must match every one bit for bit, and agree with the benchmark's own
+probability to within 1e-5. Eight extra rows have no benchmark probability: four with missing
+values, which the trees route both ways and the linear model refuses, and four off the `f32` grid
+with a value just below an `f32` threshold, which the trees' `f32` reading sends right.
