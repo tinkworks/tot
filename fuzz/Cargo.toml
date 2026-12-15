@@ -47,3 +47,17 @@ path = "fuzz_targets/dataset_parse.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "model_parse"
+path = "fuzz_targets/model_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "report_parse"
+path = "fuzz_targets/report_parse.rs"
+test = false
+doc = false
+bench = false

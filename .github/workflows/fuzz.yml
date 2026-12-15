@@ -19,9 +19,14 @@ on:
       - .github/workflows/fuzz.yml
       - crates/tot-tokens/src/**
       - crates/tot-core/src/paginator.rs
+      - crates/tot-core/src/dataset.rs
       - crates/tot-model/src/features.rs
       - crates/tot-model/src/features/**
       - crates/tot-model/src/math.rs
+      - crates/tot-model/src/model.rs
+      - crates/tot-model/src/file.rs
+      - crates/tot-model/src/id.rs
+      - crates/tot-model/src/metrics/file.rs
 
 concurrency:
   group: fuzz-${{ github.ref }}
@@ -49,6 +54,8 @@ jobs:
           - cursor_decode
           - string_features
           - dataset_parse
+          - model_parse
+          - report_parse
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,10 +82,12 @@ jobs:
           SECONDS_PER_TARGET: ${{ github.event_name == 'pull_request' && '30' || inputs.seconds || '600' }}
           # string_features splits its input into a value and four context fields, each up to twice
           # its cap (8 + 512 + 512 + 2048 + 8192 bytes), and the value past MAX_VALUE (4096) after them.
-          MAX_LEN: ${{ matrix.target == 'string_features' && '20480' || '4096' }}
+          # model_parse reads whole model files and report_parse whole report files, both larger
+          # than the 4096 bytes the small parsers need.
+          MAX_LEN: ${{ matrix.target == 'string_features' && '20480' || matrix.target == 'model_parse' && '131072' || matrix.target == 'report_parse' && '32768' || '4096' }}
           # Without this, libFuzzer's length control keeps a 30 s run near the corpus seeds'
           # lengths (~1000 bytes), so inputs at the caps — where truncation lives — go unreached.
-          LEN_CONTROL: ${{ matrix.target == 'string_features' && '0' || '1' }}
+          LEN_CONTROL: ${{ (matrix.target == 'string_features' || matrix.target == 'model_parse' || matrix.target == 'report_parse') && '0' || '1' }}
         # cargo-fuzz defaults to the triple it was built for, and install-action's binary is musl,
         # where the sanitizer can't link: name the runner's own.
         run: cargo fuzz run --target x86_64-unknown-linux-gnu "$TARGET" -- -max_total_time="$SECONDS_PER_TARGET" -max_len="$MAX_LEN" -len_control="$LEN_CONTROL"
