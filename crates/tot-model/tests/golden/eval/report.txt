@@ -1,0 +1,90 @@
+tot eval report, version 1
+model:      sha256:ffd8826f2cba14c9b20f651911497b223d7f9b1b43aac320493449dabb182edc
+dataset:    tests/golden/eval/rows.json (a fixture, not a dataset)
+positive:   secret
+threshold:  0 (margin)
+costs:      false positive 1, false negative 10
+
+all: 10 examples, 4 positive, 6 negative
+  confusion:  TP 3  FP 1  TN 5  FN 1
+  precision:  0.750000
+  recall:     0.750000
+  F1:         0.750000
+  ROC AUC:    0.895833
+  PR AUC:     0.854167
+  Brier:      0.146036
+  cost:       total 11.000000, per example 1.100000
+  reliability (p = logistic(margin)):
+    [0.0, 0.1)  n    2  mean p   0.046633  observed   0.000000
+    [0.1, 0.2)  n    1  mean p   0.161109  observed   0.000000
+    [0.2, 0.3)  n    1  mean p   0.268941  observed   0.000000
+    [0.3, 0.4)  n    2  mean p   0.377541  observed   0.500000
+    [0.4, 0.5)  n    0  mean p  undefined  observed  undefined
+    [0.5, 0.6)  n    0  mean p  undefined  observed  undefined
+    [0.6, 0.7)  n    0  mean p  undefined  observed  undefined
+    [0.7, 0.8)  n    0  mean p  undefined  observed  undefined
+    [0.8, 0.9)  n    2  mean p   0.861461  observed   0.500000
+    [0.9, 1.0]  n    2  mean p   0.963922  observed   1.000000
+
+slice source missing: 2 examples, 1 positive, 1 negative
+  confusion:  TP 1  FP 0  TN 1  FN 0
+  precision:  1.000000
+  recall:     1.000000
+  F1:         1.000000
+  ROC AUC:    1.000000
+  PR AUC:     1.000000
+  Brier:      0.038555
+  cost:       total 0.000000, per example 0.000000
+  reliability (p = logistic(margin)):
+    [0.0, 0.1)  n    0  mean p  undefined  observed  undefined
+    [0.1, 0.2)  n    0  mean p  undefined  observed  undefined
+    [0.2, 0.3)  n    1  mean p   0.268941  observed   0.000000
+    [0.3, 0.4)  n    0  mean p  undefined  observed  undefined
+    [0.4, 0.5)  n    0  mean p  undefined  observed  undefined
+    [0.5, 0.6)  n    0  mean p  undefined  observed  undefined
+    [0.6, 0.7)  n    0  mean p  undefined  observed  undefined
+    [0.7, 0.8)  n    0  mean p  undefined  observed  undefined
+    [0.8, 0.9)  n    0  mean p  undefined  observed  undefined
+    [0.9, 1.0]  n    1  mean p   0.930862  observed   1.000000
+
+slice source="code": 4 examples, 1 positive, 3 negative
+  confusion:  TP 0  FP 1  TN 2  FN 1
+  precision:  0.000000
+  recall:     0.000000
+  F1:         0.000000
+  ROC AUC:    0.666667
+  PR AUC:     0.250000
+  Brier:      0.301926
+  cost:       total 11.000000, per example 2.750000
+  reliability (p = logistic(margin)):
+    [0.0, 0.1)  n    1  mean p   0.024127  observed   0.000000
+    [0.1, 0.2)  n    1  mean p   0.161109  observed   0.000000
+    [0.2, 0.3)  n    0  mean p  undefined  observed  undefined
+    [0.3, 0.4)  n    1  mean p   0.377541  observed   1.000000
+    [0.4, 0.5)  n    0  mean p  undefined  observed  undefined
+    [0.5, 0.6)  n    0  mean p  undefined  observed  undefined
+    [0.6, 0.7)  n    0  mean p  undefined  observed  undefined
+    [0.7, 0.8)  n    0  mean p  undefined  observed  undefined
+    [0.8, 0.9)  n    1  mean p   0.890903  observed   0.000000
+    [0.9, 1.0]  n    0  mean p  undefined  observed  undefined
+
+slice source="config": 4 examples, 2 positive, 2 negative
+  confusion:  TP 2  FP 0  TN 2  FN 0
+  precision:  1.000000
+  recall:     1.000000
+  F1:         1.000000
+  ROC AUC:    1.000000
+  PR AUC:     1.000000
+  Brier:      0.043886
+  cost:       total 0.000000, per example 0.000000
+  reliability (p = logistic(margin)):
+    [0.0, 0.1)  n    1  mean p   0.069138  observed   0.000000
+    [0.1, 0.2)  n    0  mean p  undefined  observed  undefined
+    [0.2, 0.3)  n    0  mean p  undefined  observed  undefined
+    [0.3, 0.4)  n    1  mean p   0.377541  observed   0.000000
+    [0.4, 0.5)  n    0  mean p  undefined  observed  undefined
+    [0.5, 0.6)  n    0  mean p  undefined  observed  undefined
+    [0.6, 0.7)  n    0  mean p  undefined  observed  undefined
+    [0.7, 0.8)  n    0  mean p  undefined  observed  undefined
+    [0.8, 0.9)  n    1  mean p   0.832018  observed   1.000000
+    [0.9, 1.0]  n    1  mean p   0.996982  observed   1.000000
