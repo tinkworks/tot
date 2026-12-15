@@ -3,7 +3,7 @@
 # it is chosen (scripts/template/init.py --license switches it). Release metadata reads it here so
 # the image labels and the Homebrew formula can't drift from the crates.
 #
-#   license.sh          the SPDX expression, e.g. "MIT OR Apache-2.0"
+#   license.sh          the SPDX expression, e.g. "FSL-1.1-ALv2"
 #   license.sh --brew   the Homebrew formula's license line
 set -euo pipefail
 manifest="$(dirname "$0")/../../Cargo.toml"
@@ -13,7 +13,7 @@ case "${1:-}" in
   "") printf '%s\n' "$spdx" ;;
   --brew)
     if [[ "$spdx" == *" OR "* ]]; then
-      # "MIT OR Apache-2.0" -> license any_of: ["MIT", "Apache-2.0"]
+      # "FSL-1.1-ALv2" -> license any_of: ["MIT", "Apache-2.0"]
       printf 'license any_of: ["%s"]\n' "${spdx// OR /\", \"}"
     else
       printf 'license "%s"\n' "$spdx"

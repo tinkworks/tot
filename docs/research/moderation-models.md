@@ -78,7 +78,7 @@ the repository's last change; a card older than about two years (before 2025) is
 | **`Titeiiko/OTIS-Official-Spam-Model`** [h16] | spam, not spam | BSD-3-Clause | BSD-3-Clause (repo badge, not opened) | 4.4 M; 17.6 MB | English (chat-style; the example uses look-alike Unicode) | None published; training data not described [h16] | PyTorch, safetensors, **ONNX in the repo** | 2023-11, stale | Yes by license; small enough for a git fixture; provenance unknown |
 | **`mshenoda/roberta-spam`** [h17] | spam, ham | MIT | Code on GitHub, license not checked | 125 M; 499 MB | English | Accuracy 99.06%, precision 99.71%, recall 99.34% on a 10% split of SMS + Telegram + Enron; self-reported [h17] | PyTorch, safetensors | 2025-08 | Yes; a release asset |
 | **`mariagrandury/roberta-base-finetuned-sms-spam-detection`** [h18] | spam, ham | MIT | none | 125 M; 499 MB | English (SMS) | Accuracy 0.998 on `sms_spam` eval split; self-reported [h18] | PyTorch, safetensors | 2023-10, stale | Yes |
-| **TF-IDF plus a linear model**, trained by tot | spam, ham | Ours (MIT OR Apache-2.0) | Ours | Thousands to a few hundred thousand weights; KB to a few MB | Whatever the data is | On the SMS Spam Collection (CC-BY-4.0, 5 574 messages) [b1], a linear SVM on token features reached ~97.6% accuracy in the dataset's paper (figure read from a secondary table, not the paper) [p3] | Own linear evaluator; or `linfa-logistic` [c2]; or ONNX-ML `LinearClassifier`, which `tract` supports | n/a | Yes; weights are ours |
+| **TF-IDF plus a linear model**, trained by tot | spam, ham | Ours (FSL-1.1-ALv2) | Ours | Thousands to a few hundred thousand weights; KB to a few MB | Whatever the data is | On the SMS Spam Collection (CC-BY-4.0, 5 574 messages) [b1], a linear SVM on token features reached ~97.6% accuracy in the dataset's paper (figure read from a secondary table, not the paper) [p3] | Own linear evaluator; or `linfa-logistic` [c2]; or ONNX-ML `LinearClassifier`, which `tract` supports | n/a | Yes; weights are ours |
 
 ### Low-quality text
 
@@ -132,7 +132,7 @@ benchmark, detectors "are easily fooled" by adversarial attacks, sampling change
   XLM-R and DeBERTa-v3 MIT).
 - **OpenRAIL** (`s-nlp`, `textdetox`, KoalaAI): redistribution is allowed but carries use
   restrictions every downstream user must accept and pass on. That is not an open-source license
-  and does not match tot's MIT OR Apache-2.0; it would need its own license file beside the weights
+  and does not match tot's FSL-1.1-ALv2; it would need its own license file beside the weights
   and the owner's agreement.
 - **No license** (`martin-ha`, `cardiffnlp/twitter-roberta-base-offensive`, `facebook/...-r4-target`,
   `citizenlab`, `mrm8488`, `Hello-SimpleAI`): not redistributable, and not safely usable without
