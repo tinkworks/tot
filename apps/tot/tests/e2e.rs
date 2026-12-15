@@ -2149,6 +2149,18 @@ fn eval_refuses_numbers_that_are_not_finite() {
     assert_eq!(std::fs::read(&report).expect("report"), good, "a good report is not overwritten");
 }
 
+/// A repository with one commit, which the git variables of a hook point at: its work tree and its
+/// git directory. Not tot's own checkout, which a sandboxed run (Bazel) does not have.
+#[cfg(unix)]
+fn decoy_repo(tmp: &std::path::Path) -> (std::path::PathBuf, String) {
+    let decoy = tmp.join("decoy");
+    std::fs::create_dir_all(&decoy).expect("mkdir decoy");
+    git(&decoy, &["init", "-q"]);
+    git(&decoy, &["commit", "-q", "--allow-empty", "-m", "decoy"]);
+    let dir = git(&decoy, &["rev-parse", "--absolute-git-dir"]);
+    (decoy, dir)
+}
+
 /// The commit is the one where the model file is, whatever git variables the caller exports (git
 /// does for hooks and `rebase --exec`): a model outside a repository has none.
 #[test]
@@ -2156,7 +2168,7 @@ fn eval_refuses_numbers_that_are_not_finite() {
 fn eval_commit_ignores_inherited_git_variables() {
     let tmp = tot_testkit::Scratch::new("e2e-eval-git-env");
     let model = eval_model_in(&tmp.join("m"));
-    let other = git(&repo_root(), &["rev-parse", "--absolute-git-dir"]);
+    let (_decoy, other) = decoy_repo(&tmp);
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
         .current_dir(repo_root())
         .env("SOURCE_DATE_EPOCH", "1765800000")
@@ -2206,14 +2218,14 @@ fn eval_records_the_commit_and_whether_the_model_is_dirty() {
     let repo = tmp.join("repo");
     let model = eval_model_in(&repo.join("models"));
     git(&repo, &["init", "-q"]);
-    let other = git(&repo_root(), &["rev-parse", "--absolute-git-dir"]);
+    let (decoy, other) = decoy_repo(&tmp);
     let save = |extra: &[&str]| {
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
             .current_dir(repo_root())
             .env("SOURCE_DATE_EPOCH", "1765800000")
             // What git exports to a hook: all of it points at another repository.
             .env("GIT_DIR", &other)
-            .env("GIT_WORK_TREE", repo_root())
+            .env("GIT_WORK_TREE", &decoy)
             .env("GIT_INDEX_FILE", tmp.join("not-an-index"))
             .env("GIT_CEILING_DIRECTORIES", tmp.to_str().expect("utf-8"))
             .arg("eval")
