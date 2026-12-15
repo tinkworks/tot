@@ -21,3 +21,5 @@ __pycache__/
 /docs/verification/states/
 /docs/verification/*_TTrace_*
 /docs/verification/*.out
+# tot eval locks this while it writes (docs/evals.md); never committed.
+*.eval/.lock

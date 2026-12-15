@@ -37,6 +37,8 @@ features are `tot_model::features` ([features.md](features.md)), scored through 
 - `--save` also writes the report file next to the model and reads it back; `--accept` does that
   and records it as the baseline ([below](#report-files-and-baselines)). `--commit` names the
   commit in the file and goes only with one of them.
+- `--threshold`, `--fp-cost` and `--fn-cost` must be finite numbers: `inf`, `-inf` and `NaN` are
+  usage errors (JSON has no such number).
 
 A malformed dataset line is refused naming its line; an empty dataset is reported (every rate
 `null`, see the degenerate cases below). Errors exit 1, usage errors 2. The output depends only on
@@ -195,13 +197,26 @@ code is `tot_model::metrics::file`.
 
 | File | What |
 | --- | --- |
-| `<model>.eval/` | The model's eval directory: the model file's path with its extension replaced by `.eval` (`models/secret.json` → `models/secret.eval/`). |
+| `<model>.eval/` | The model's eval directory: `.eval` appended to the model file's whole name, so a dot in the name is part of it (`models/secret.json` → `models/secret.json.eval/`; `models/v1.2` and `models/v1.3` → `models/v1.2.eval/` and `models/v1.3.eval/`, never one directory for both). |
 | `<model>.eval/report.json` | The last report saved (`--save` or `--accept`). |
 | `<model>.eval/baseline.json` | The last report accepted (`--accept`): byte for byte the `report.json` written with it. Commit it with the model, so a review sees what an accept changed. |
+| `<model>.eval/.lock` | An empty file `tot eval` locks while it writes. Don't commit it (`.gitignore` skips it). |
 
 Both are written atomically. After writing `report.json`, `tot eval` reads it back, checks it and
 refuses to go on unless it reads back equal to what was written. Stdout is the same as without
 `--save`; `wrote` and `accepted` lines go to stderr.
+
+A report with a number that is not finite (a cost total that overflowed, say: `--fp-cost 1e308
+--fn-cost 1e308`) is refused before anything is written, so a good `report.json` is never replaced
+by one holding `null`s.
+
+Runs on one model take turns. `tot eval` locks `.lock` in the eval directory (an advisory file
+lock, released when the process ends, even if it dies) from before it reads the baseline until it
+has written the report and, with `--accept`, the baseline. Two runs at once on one model, or one
+`--accept` racing a `--save`, therefore neither fail the read-back nor leave a baseline different
+from the one the "replaces" note described. The lock holds against other `tot eval` runs, not
+against other programs, and a file system without file locks (some network ones) gives no
+protection.
 
 ### The file
 
@@ -209,6 +224,7 @@ refuses to go on unless it reads back equal to what was written. Stdout is the s
 {
   "commit": "0123456789abcdef0123456789abcdef01234567",
   "date": "2025-12-15T12:00:00Z",
+  "dirty": false,
   "format": 1,
   "report": {
     "all": {
@@ -230,34 +246,58 @@ refuses to go on unless it reads back equal to what was written. Stdout is the s
 | --- | --- |
 | `format` | The file's format, now `1`. A file of another format is refused before anything else is read; a change a format-1 reader would misread is a new format. |
 | `date` | When the report was made, UTC, `YYYY-MM-DDTHH:MM:SSZ`: `SOURCE_DATE_EPOCH` (seconds since 1970) when set, else the clock. |
-| `commit` | The commit the model was evaluated at: `--commit`, else `git rev-parse HEAD` in the model file's directory; `null` when neither gives one. A full id, 40 or 64 lowercase hex digits. It names `HEAD`, not uncommitted changes. |
+| `commit` | The commit the model was evaluated at: `--commit`, else `git rev-parse HEAD` run with `-C` the model file's directory; `null` when neither gives one. A full id, 40 or 64 lowercase hex digits. It names `HEAD`, not uncommitted changes: `dirty` says whether there were any. |
+| `dirty` | Whether the model file had changes that `commit` does not contain: `true` when `git status --porcelain`, limited to the model file, prints anything (edited, staged, or not yet tracked), `false` when it prints nothing, `null` when it was not asked: with `--commit` (a named commit says nothing of the working tree), with no commit, or when git can't say. Other files in the repository do not count. A report made with `dirty: true` names a commit that does not contain the model it measured. |
 | `report` | [The report](#the-report), the same values `--format json` prints: the model id, the dataset version, the positive label, the threshold, the costs and every metric. |
 
 The report is deterministic ([above](#determinism)); `date` and `commit` are the only fields that
 change from run to run, and they sit outside it, so the metrics can be compared, and goldens
 pinned, without them. `SOURCE_DATE_EPOCH` and `--commit` make the whole file reproducible.
 
+Git is run with `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CEILING_DIRECTORIES` and the
+other variables that change which repository it finds or how it reads it (`GIT_COMMON_DIR`,
+`GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_NAMESPACE`, `GIT_PREFIX`,
+`GIT_DISCOVERY_ACROSS_FILESYSTEM`, `GIT_QUARANTINE_PATH`, `GIT_CONFIG_COUNT` and
+`GIT_CONFIG_PARAMETERS`) removed from its environment. Git exports those when it runs a hook or
+`rebase --exec`, and an eval run from one (a pre-push gate, say) would otherwise record the commit
+of whatever repository the hook is running for. The commit is the one where the model file is:
+the repository found from its directory, or none.
+
 The file is laid out for diffs. Every object's keys are sorted (the report inside too, unlike
 `--format json`, which keeps the structs' order); each value has its own line (pretty JSON, two
 spaces); numbers are the shortest decimal that reads back to the same `f64`, the same on every
-platform. Changing one metric changes one line, and a new date or commit changes one line each.
+platform. Changing one metric changes one line, and a new date, commit or `dirty` flag changes one
+line each. The curve points are the exception: the ROC and PR curves are arrays with one object per
+distinct margin, and each point takes several lines, so a change in how many points there are (new
+data, a different model) adds or removes several lines at once, and a new value of a slice column
+adds a slice block. A line diff still lines the unchanged points up.
 
 Reading a file checks the format, then the shape, the report's `version` (`1`), the model and
-dataset ids (`sha256:` and 64 lowercase hex), the date and the commit. Unknown fields are
-ignored.
+dataset ids (`sha256:` and 64 lowercase hex), the date and the commit. The date must be a real one:
+month 1-12, a day the month has (February 29 only in a leap year), hour 0-23, minute and second
+0-59. Unknown fields are ignored; a missing `dirty` or `commit` reads as `null`.
 
 ### Baselines
 
-A baseline holds for one model on one dataset version. `ReportFile::check_matches` refuses a
-baseline whose model id or dataset version differs from the report it is compared with, naming
-both; the gate (#8) uses it. `tot eval`:
+A baseline holds for one model on one dataset version, and for the configuration it was made
+with. `ReportFile::check_matches` compares a baseline with a report and returns every field that
+differs, naming both values: the model id, the dataset version, the positive label, the threshold,
+the costs and the slices (the columns and their values). The date, the commit and `dirty` are not
+configuration and are not compared. The gate (#8) uses it, so a threshold changed without a new
+baseline is a mismatch. `tot eval`:
 
-- `--save`, with a baseline for another model or dataset version (a retrained model, a new
-  dataset), writes the report, leaves the baseline and warns that the two can't be compared until
-  one is accepted. With an unreadable baseline it stops, saying why.
-- `--accept` writes the report and the baseline, and says when the baseline it replaced was for
-  another model or dataset version, or unreadable. Accepting is how a baseline moves to a new
-  model.
+- `--save`, with a baseline that differs (a retrained model, a new dataset, another threshold),
+  writes the report, leaves the baseline and warns, naming each field that differs, that the two
+  can't be compared until one is accepted. With an unreadable baseline it stops, saying why.
+- `--accept` writes the report and the baseline, and says which fields differed from the baseline it
+  replaced, or that it was unreadable. Accepting is how a baseline moves to a new model or
+  configuration.
+
+`--accept` replaces any baseline without asking: another model's, another dataset's, an unreadable
+one. A person runs it, where the baseline is committed, and review of the `baseline.json` diff is
+what makes the change a decision. CI must never run `--accept`: a gate that accepts its own report
+passes whatever it measures. CI runs `--save` (or the gate of #8) and fails on a mismatch or a
+regression.
 
 The e2e tests pin the file of the fixture model, `apps/tot/tests/eval/report-file.json`, byte for
 byte, and check that it reads back equal to the report `--format json` prints.
