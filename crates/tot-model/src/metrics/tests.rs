@@ -301,6 +301,29 @@ fn the_golden_report_matches_its_files() {
     assert_eq!(v["version"], REPORT_VERSION);
 }
 
+/// A report written as JSON reads back to an equal value: the golden one, and one with undefined
+/// metrics (`null`), no cost section and a missing slice value.
+#[test]
+fn a_report_round_trips_through_json() {
+    let rep = golden_report();
+    let back: Report = serde_json::from_str(&rep.to_json()).expect("parse the golden report");
+    assert_eq!(back, rep);
+    assert_eq!(back.to_json(), rep.to_json());
+
+    let meta = BTreeMap::from([("source".to_string(), "mail".to_string())]);
+    let r = [Row::new(0.5, POS, &meta), Row::new(-0.5, POS, no_meta())];
+    let cfg = Config::new("sha256:model", "sha256:dataset", POS, 0.0).with_slices(vec!["source".into()]);
+    let rep = report(&r, &cfg).expect("report");
+    assert!(rep.all.roc.auc.is_none() && rep.all.cost.is_none() && rep.slices.iter().any(|s| s.value.is_none()));
+    let back: Report = serde_json::from_str(&rep.to_json()).expect("parse");
+    assert_eq!(back, rep);
+
+    let cfg = cfg.with_costs(Costs::new(1.0, 5.0));
+    let rep = report(&r, &cfg).expect("report");
+    assert!(rep.costs.is_some() && rep.all.cost.is_some());
+    assert_eq!(serde_json::from_str::<Report>(&rep.to_json()).expect("parse"), rep);
+}
+
 #[test]
 #[ignore = "prints the golden report files for a deliberate change"]
 fn print_golden_report() {

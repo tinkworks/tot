@@ -131,17 +131,19 @@ fn the_rows_include_missing_values_and_f32_edges() {
 /// (docs/evals.md): `(x, exp(x) bits, logistic(x) bits)`. Recorded once from this code; each `exp` is
 /// within 1 ulp of the correctly rounded value (`math::tests` checks known values against Python's
 /// `decimal`). Inputs cover the subnormal results, both reduction branches and the saturation of
-/// `logistic`.
+/// `logistic`; `-710` and `-709` are either side of where `logistic` switches from `1 / (1 + e^-x)` to `e^x`.
 const EXP_LOGISTIC_BITS: &[(f64, u64, u64)] = &[
     (-745.0, 0x0000_0000_0000_0001, 0x0000_0000_0000_0001),
     (-740.0, 0x0000_0000_0000_0055, 0x0000_0000_0000_0055),
+    (-710.0, 0x0003_3802_fd28_b3c3, 0x0003_3802_fd28_b3c3),
+    (-709.0, 0x0008_bfe5_5de0_2338, 0x0008_bfe5_5de0_2338),
     (-700.0, 0x00d1_4f2b_0fb9_307f, 0x00d1_4f2b_0fb9_307f),
-    (-40.0, 0x3c53_9792_499b_1a24, 0x3c53_9792_499b_1a24),
-    (-20.0, 0x3e21_b486_55f3_7267, 0x3e21_b486_5556_b5d4),
-    (-3.5, 0x3f9e_ec10_18e4_ff66, 0x3f9e_0406_81cc_ad93),
+    (-40.0, 0x3c53_9792_499b_1a24, 0x3c53_9792_499b_1a25),
+    (-20.0, 0x3e21_b486_55f3_7267, 0x3e21_b486_5556_b5d5),
+    (-3.5, 0x3f9e_ec10_18e4_ff66, 0x3f9e_0406_81cc_ad94),
     (-1.0, 0x3fd7_8b56_362c_ef38, 0x3fd1_3656_1454_ba86),
-    (-0.25, 0x3fe8_ebef_9eac_820b, 0x3fdc_054c_da87_68f9),
-    (-1e-09, 0x3fef_ffff_ff76_8fa1, 0x3fdf_ffff_ffbb_47d1),
+    (-0.25, 0x3fe8_ebef_9eac_820b, 0x3fdc_054c_da87_68fa),
+    (-1e-09, 0x3fef_ffff_ff76_8fa1, 0x3fdf_ffff_ffbb_47d0),
     (0.0, 0x3ff0_0000_0000_0000, 0x3fe0_0000_0000_0000),
     (1e-09, 0x3ff0_0000_0044_b830, 0x3fe0_0000_0022_5c18),
     (0.25, 0x3ff4_8b5e_3c3e_8186, 0x3fe1_fd59_92bc_4b83),

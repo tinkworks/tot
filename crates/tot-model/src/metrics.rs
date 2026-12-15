@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::math::logistic;
 
@@ -27,6 +27,7 @@ pub const CALIBRATION_BINS: u32 = 10;
 
 /// One scored example.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Row<'a> {
     /// The model's raw margin (log-odds). Must be finite.
     pub margin: f64,
@@ -36,15 +37,33 @@ pub struct Row<'a> {
     pub meta: &'a BTreeMap<String, String>,
 }
 
+impl<'a> Row<'a> {
+    /// A scored example.
+    #[must_use]
+    pub fn new(margin: f64, label: &'a str, meta: &'a BTreeMap<String, String>) -> Self {
+        Self { margin, label, meta }
+    }
+}
+
 /// What a false positive and a false negative each cost, in the caller's unit.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Costs {
     pub false_positive: f64,
     pub false_negative: f64,
 }
 
+impl Costs {
+    /// The cost of one false positive and of one false negative.
+    #[must_use]
+    pub fn new(false_positive: f64, false_negative: f64) -> Self {
+        Self { false_positive, false_negative }
+    }
+}
+
 /// What to report on.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Config {
     /// The model's id, written into the report.
     pub model: String,
@@ -61,8 +80,32 @@ pub struct Config {
     pub slices: Vec<String>,
 }
 
+impl Config {
+    /// A config with no costs and no slice columns; add them with [`Config::with_costs`] and
+    /// [`Config::with_slices`].
+    #[must_use]
+    pub fn new(model: impl Into<String>, dataset: impl Into<String>, positive: impl Into<String>, threshold: f64) -> Self {
+        Self { model: model.into(), dataset: dataset.into(), positive: positive.into(), threshold, costs: None, slices: Vec::new() }
+    }
+
+    /// Reports the cost of the errors too.
+    #[must_use]
+    pub fn with_costs(mut self, costs: Costs) -> Self {
+        self.costs = Some(costs);
+        self
+    }
+
+    /// Slices by these `meta` columns, reported in this order.
+    #[must_use]
+    pub fn with_slices(mut self, slices: Vec<String>) -> Self {
+        self.slices = slices;
+        self
+    }
+}
+
 /// Why a report could not be made.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
+#[non_exhaustive]
 pub enum MetricsError {
     #[error("row {row}: the margin is not finite")]
     MarginNotFinite { row: usize },
@@ -75,7 +118,8 @@ pub enum MetricsError {
 }
 
 /// An eval report: one model on one dataset version, for all rows and per slice.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Report {
     /// [`REPORT_VERSION`].
     pub version: u32,
@@ -92,7 +136,8 @@ pub struct Report {
 }
 
 /// The rows whose `meta[column]` is `value` (`None`: rows without the column).
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Slice {
     pub column: String,
     pub value: Option<String>,
@@ -101,7 +146,8 @@ pub struct Slice {
 
 /// The metrics of one set of rows. `None` (JSON `null`) is an undefined value: docs/evals.md says
 /// when each one is.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Metrics {
     pub examples: u64,
     pub positives: u64,
@@ -119,7 +165,8 @@ pub struct Metrics {
 }
 
 /// Counts at the threshold.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Confusion {
     pub true_positives: u64,
     pub false_positives: u64,
@@ -130,13 +177,15 @@ pub struct Confusion {
 /// The ROC curve, one point per distinct margin, highest first, after a start point at `(0, 0)`
 /// whose threshold is `null` (above every margin). Empty, with `auc` `null`, when there is no
 /// positive or no negative.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Roc {
     pub auc: Option<f64>,
     pub points: Vec<RocPoint>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RocPoint {
     /// Rows with `margin >= threshold` are predicted positive; `null` for the start point.
     pub threshold: Option<f64>,
@@ -147,13 +196,15 @@ pub struct RocPoint {
 /// The precision–recall curve, one point per distinct margin, highest first, after a start point
 /// at recall 0 with the first point's precision, threshold `null`. Empty, with `auc` `null`, when
 /// there is no positive.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Pr {
     pub auc: Option<f64>,
     pub points: Vec<PrPoint>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PrPoint {
     pub threshold: Option<f64>,
     pub recall: f64,
@@ -161,7 +212,8 @@ pub struct PrPoint {
 }
 
 /// The reliability table and the Brier score, on `logistic(margin)`.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Calibration {
     /// `None` when there are no rows.
     pub brier: Option<f64>,
@@ -170,7 +222,8 @@ pub struct Calibration {
 }
 
 /// Rows with `lower <= p < upper` (`p <= 1` for the last bin).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Bin {
     pub lower: f64,
     pub upper: f64,
@@ -182,7 +235,8 @@ pub struct Bin {
 }
 
 /// The cost of the errors at the threshold.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Cost {
     /// `false_positive * FP + false_negative * FN`.
     pub total: f64,

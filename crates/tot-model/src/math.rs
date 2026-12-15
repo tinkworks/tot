@@ -90,15 +90,13 @@ fn scale(mut y: f64, mut n: i32) -> f64 {
 }
 
 /// The logistic function `1 / (1 + e^-m)`: a margin read as log-odds, as a probability in
-/// `[0, 1]`. Written so `e^x` is only taken of `x <= 0`, which cannot overflow: `1 / (1 + e^-m)`
-/// for `m >= 0`, `e^m / (1 + e^m)` below. `logistic(0)` is exactly `0.5`.
+/// `[0, 1]`. One formula serves every margin the exponential can take, so it is monotone: a larger
+/// margin never gives a smaller probability (`e^m / (1 + e^m)` is not, below zero, by 1 ulp in
+/// places). Where `e^-m` would overflow (`m < -709.78`) `1 / (1 + e^-m)` would be `0`, so the
+/// result there is `e^m`, which is the same number to within rounding and stays non-zero down to
+/// the smallest subnormal. `logistic(0)` is exactly `0.5`.
 pub fn logistic(m: f64) -> f64 {
-    if m >= 0.0 {
-        1.0 / (1.0 + exp(-m))
-    } else {
-        let e = exp(m);
-        e / (1.0 + e)
-    }
+    if m < -OVERFLOW { exp(m) } else { 1.0 / (1.0 + exp(-m)) }
 }
 
 #[cfg(test)]
@@ -177,15 +175,66 @@ mod tests {
         assert!(logistic(-40.0) > 0.0);
     }
 
+    /// Walks adjacent floats upward from `start` for `steps` steps and checks `logistic` never falls.
+    fn walk(start: f64, steps: u32) {
+        let mut x = start;
+        let mut prev = logistic(x);
+        for _ in 0..steps {
+            let next = x.next_up();
+            let p = logistic(next);
+            assert!(p >= prev, "logistic({x:e}) = {prev:e} > logistic({next:e}) = {p:e}");
+            x = next;
+            prev = p;
+        }
+    }
+
     #[test]
-    fn logistic_is_monotone_and_symmetric() {
-        let mut prev = 0.0;
+    fn logistic_is_monotone_across_adjacent_floats() {
+        // Near zero (both signs, and across it), ±1, ±36 (where `1 + e^-m` stops changing), the
+        // switch-over to `exp(m)` and ±745 (the smallest subnormals).
+        for center in [0.0, 1.0, -1.0, 36.0, -36.0, 36.7, -36.7, OVERFLOW, -OVERFLOW, 745.0, -745.0, -0.829_472_316_509_732_2] {
+            let start = (0..50_000).fold(center, |x: f64, _| x.next_down());
+            walk(start, 100_000);
+        }
+        walk(-1e-300, 100_000);
+        walk(-f64::MIN_POSITIVE * 4.0, 100_000);
+    }
+
+    #[test]
+    fn logistic_is_monotone_at_the_switch_over() {
+        let edge = -OVERFLOW;
+        let below = (0..1000).fold(edge, |x: f64, _| x.next_down());
+        walk(below, 2000);
+        assert!(logistic(edge.next_down()) > 0.0 && logistic(-745.0) > 0.0);
+    }
+
+    #[test]
+    fn logistic_is_monotone_on_random_adjacent_pairs() {
+        // splitmix64 with a fixed seed: the same 200 000 margins on every run.
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^ (z >> 31)
+        };
+        let mut pairs = 0;
+        while pairs < 200_000 {
+            // Uniform in [-750, 750], so every region (the saturated ones too) is visited.
+            #[expect(clippy::cast_precision_loss, reason = "53 bits fit exactly")]
+            let m = ((next() >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * 1500.0;
+            let up = m.next_up();
+            assert!(logistic(up) >= logistic(m), "logistic({m:e}) > logistic({up:e})");
+            pairs += 1;
+        }
+    }
+
+    #[test]
+    fn logistic_is_symmetric() {
         let mut m = -50.0;
         while m <= 50.0 {
-            let p = logistic(m);
-            assert!(p >= prev, "logistic({m}) = {p} < {prev}");
-            assert!((p + logistic(-m) - 1.0).abs() <= f64::EPSILON, "logistic({m}) + logistic(-{m}) != 1");
-            prev = p;
+            assert!((logistic(m) + logistic(-m) - 1.0).abs() <= f64::EPSILON, "logistic({m}) + logistic(-{m}) != 1");
             m += 0.01;
         }
     }

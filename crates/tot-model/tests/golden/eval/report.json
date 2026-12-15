@@ -159,7 +159,7 @@
           "lower": 0.3,
           "upper": 0.4,
           "count": 2,
-          "mean_predicted": 0.37754066879814546,
+          "mean_predicted": 0.3775406687981454,
           "observed_rate": 0.5
         },
         {
@@ -432,7 +432,7 @@
               "lower": 0.0,
               "upper": 0.1,
               "count": 1,
-              "mean_predicted": 0.0241270214176692,
+              "mean_predicted": 0.024127021417669196,
               "observed_rate": 0.0
             },
             {
@@ -453,7 +453,7 @@
               "lower": 0.3,
               "upper": 0.4,
               "count": 1,
-              "mean_predicted": 0.37754066879814546,
+              "mean_predicted": 0.3775406687981454,
               "observed_rate": 1.0
             },
             {
@@ -583,13 +583,13 @@
           ]
         },
         "calibration": {
-          "brier": 0.04388600288356202,
+          "brier": 0.04388600288356201,
           "bins": [
             {
               "lower": 0.0,
               "upper": 0.1,
               "count": 1,
-              "mean_predicted": 0.06913842034334683,
+              "mean_predicted": 0.06913842034334684,
               "observed_rate": 0.0
             },
             {
@@ -610,7 +610,7 @@
               "lower": 0.3,
               "upper": 0.4,
               "count": 1,
-              "mean_predicted": 0.37754066879814546,
+              "mean_predicted": 0.3775406687981454,
               "observed_rate": 0.0
             },
             {

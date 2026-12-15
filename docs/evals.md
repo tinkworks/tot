@@ -73,7 +73,8 @@ random positive outscores a random negative, ties counting one half.
 - **PR** starts at recall 0 with the precision of the first group (threshold `null`); no point at
   precision 1 is invented. The area is the trapezoids between the points,
   `Σ ΔTP·(precision_before + precision_after) / (2·P)`. With every margin equal it is the share of
-  positives; with no negative it is 1.
+  positives; with no negative it is 1. PR AUC here is the trapezoidal area, not scikit-learn's
+  average precision (`average_precision_score`), and the two can differ.
 
 Degenerate cases, exactly:
 
