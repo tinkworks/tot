@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "name": "eval-cli-fixture",
+  "version": "1.0.0",
+  "description": "Synthetic candidate strings with context in meta, for tot eval's tests.",
+  "labels": ["not_secret", "secret"],
+  "provenance": {
+    "source": "hand-written for tests (apps/tot/tests/eval)",
+    "synthetic": true,
+    "license": "CC0-1.0",
+    "labeled_by": "author",
+    "created": "2026-12-15"
+  },
+  "examples": {
+    "file": "examples.jsonl",
+    "count": 10,
+    "id": "sha256:a09649988c9df9e3356f8d70ea6497b566873d0f967be5c535a30c6555d269a9"
+  }
+}

@@ -39,6 +39,15 @@ the caller passes.
 Every feature of the value describes the bytes read, not the bytes passed. A value cut inside a
 UTF-8 character still counts as valid UTF-8.
 
+### Context in a dataset
+
+A dataset example ([datasets.md](datasets.md#feature-context)) carries the value in `input` and
+the context in four reserved `meta` keys with the field names above: `name`, `prefix`, `path` and
+`surrounding`. A missing key is an empty field, so an example with no `meta` is scored on the
+value alone. Each is read as its UTF-8 bytes and cut to the cap above. `tot eval`
+([evals.md](evals.md#tot-eval)) builds the `Context` this way; a training recipe must too, so a
+model sees the same features at training and at run time.
+
 ## The features (version 1)
 
 Every value is finite and at least 0; flags are 0 or 1; ratios and shares are at most 1. A ratio
@@ -140,7 +149,7 @@ x86 and ARM Linux, 32-bit x86 and macOS arm64, with the model margins
 
 ## Not here
 
-The command that loads a dataset and a model and reports the metrics (`tot eval`,
-[evals.md](evals.md)) builds on this and comes next. The dataset is
+The command that loads a dataset and a model and reports the metrics is `tot eval`
+([evals.md](evals.md#tot-eval)). The dataset is
 [#9](https://github.com/tinkworks/tot/issues/9) and the threshold policy
 [#13](https://github.com/tinkworks/tot/issues/13).

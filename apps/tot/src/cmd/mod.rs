@@ -3,6 +3,7 @@ pub(crate) mod call;
 pub(crate) mod cert;
 pub(crate) mod devup;
 pub(crate) mod env;
+pub(crate) mod eval;
 pub(crate) mod get;
 pub(crate) mod inspect;
 pub(crate) mod jobs;

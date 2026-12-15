@@ -4,7 +4,8 @@
 //! JSON. The rules, ties and undefined cases included, are docs/evals.md.
 //!
 //! The input is one [`Row`] per example: the model's margin, the example's label and its `meta`.
-//! Turning a dataset's text into a model's features is #10; until then the caller scores the rows.
+//! The caller scores the rows; `tot eval` does it with a [`StringModel`](crate::features::StringModel)
+//! over a dataset.
 //!
 //! Every number is computed in one fixed order that does not depend on the order of the rows:
 //! the rows are sorted by margin (descending, with [`f64::total_cmp`], `-0.0` read as `0.0`),
