@@ -46,10 +46,10 @@ pub(crate) struct Args {
     #[arg(long, allow_hyphen_values = true, value_parser = finite)]
     threshold: Option<f64>,
     /// What one false positive costs (with `--fn-cost`, in any one unit).
-    #[arg(long, requires = "fn_cost", value_parser = finite)]
+    #[arg(long, requires = "fn_cost", allow_hyphen_values = true, value_parser = finite)]
     fp_cost: Option<f64>,
     /// What one false negative costs (with `--fp-cost`, in the same unit).
-    #[arg(long, requires = "fp_cost", value_parser = finite)]
+    #[arg(long, requires = "fp_cost", allow_hyphen_values = true, value_parser = finite)]
     fn_cost: Option<f64>,
     /// Also report per value of this `meta` column (repeatable; context keys work too).
     #[arg(long = "slice", value_name = "COLUMN")]
@@ -80,6 +80,13 @@ fn finite(s: &str) -> Result<f64, String> {
 }
 
 pub(crate) fn run(a: Args) -> anyhow::Result<()> {
+    // A negative cost parses (the flags take hyphen values so that `-1` reaches this message
+    // instead of clap's "unexpected argument '-1'"), and is refused here, before any work.
+    if let (Some(fp), Some(fn_)) = (a.fp_cost, a.fn_cost)
+        && (fp < 0.0 || fn_ < 0.0)
+    {
+        bail!("--fp-cost and --fn-cost must be 0 or more, got --fp-cost {fp} and --fn-cost {fn_}");
+    }
     let model = load_model(&a.model)?;
     let ds = load_dataset(&a.dataset)?;
     let threshold = a.threshold.unwrap_or_else(|| model.model().margin_threshold());

@@ -1964,6 +1964,39 @@ fn eval_writes_the_report_with_out() {
     assert_eq!(std::fs::read(&path).expect("report written"), stdout.stdout);
 }
 
+/// `--out` to a path that is a directory fails the rename; the temp file is removed, not left.
+#[test]
+fn eval_out_to_a_directory_leaves_no_temp_file() {
+    let tmp = tot_testkit::Scratch::new("e2e-eval-out-dir");
+    let dir = tmp.join("outdir");
+    std::fs::create_dir_all(&dir).expect("mkdir output dir");
+    let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--out", dir.to_str().expect("utf-8 path")]);
+    assert!(!out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    let leftovers: Vec<String> = std::fs::read_dir(tmp.path())
+        .expect("read scratch")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains(".tmp-"))
+        .collect();
+    assert_eq!(leftovers, Vec::<String>::new(), "no temp file left behind");
+}
+
+/// A negative cost is refused saying costs must be 0 or more, not as an unexpected argument;
+/// `-inf` is still the finite-number usage error.
+#[test]
+fn eval_refuses_a_negative_cost() {
+    for (fp, fn_) in [("-1", "5"), ("1", "-5")] {
+        let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--fp-cost", fp, "--fn-cost", fn_]);
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(1), "{err}");
+        assert!(err.contains("--fp-cost and --fn-cost must be 0 or more"), "{err}");
+        assert!(!err.contains("unexpected argument"), "{err}");
+    }
+    let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--fp-cost", "-inf", "--fn-cost", "5"]);
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.contains("is not a finite number"), "{err}");
+}
+
 // `tot eval --save` and `--accept`: the report file and the baseline next to the model
 // (docs/evals.md, "Report files and baselines"). The model is copied into a scratch directory so
 // its `model.json.eval/` lands there.

@@ -29,6 +29,8 @@ features are `tot_model::features` ([features.md](features.md)), scored through 
   (another feature count, another name, no `features` tag). It is pinned to its own id, which the
   report names; the dataset is verified against the id in its manifest.
 - `--positive` is required and must be one of the dataset's labels.
+- The dataset's manifest must mark it synthetic (`provenance.synthetic: true`); the loader refuses
+  a dataset marked otherwise, the same rule as for datasets committed here ([datasets.md](datasets.md)).
 - `--threshold` is on the margin scale; without it, the model's `margin_threshold`.
 - `--fp-cost` and `--fn-cost` come together or not at all; with them the report has its cost
   section.
@@ -38,7 +40,7 @@ features are `tot_model::features` ([features.md](features.md)), scored through 
   and records it as the baseline ([below](#report-files-and-baselines)). `--commit` names the
   commit in the file and goes only with one of them.
 - `--threshold`, `--fp-cost` and `--fn-cost` must be finite numbers: `inf`, `-inf` and `NaN` are
-  usage errors (JSON has no such number).
+  usage errors (JSON has no such number). A cost below 0 is refused, saying so.
 
 A malformed dataset line is refused naming its line; an empty dataset is reported (every rate
 `null`, see the degenerate cases below). Errors exit 1, usage errors 2. The output depends only on
