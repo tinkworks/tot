@@ -94,7 +94,7 @@ tables in step with the code. Apart from `tot eval` and `tot gate`, none of it i
 cargo c && cargo lint && cargo t
 ```
 
-[docs/benchmarks.md](docs/benchmarks.md) is where tot's own measurements go; it has none yet.
+[docs/benchmarks.md](docs/benchmarks.md) holds tot's measurements: the runtime comparison ([R1](docs/benchmarks.md#runtimes-for-small-decision-models)) and the first shipped model ([S1](docs/benchmarks.md#the-secret-classifier), [S2](docs/benchmarks.md#the-secret-classifier)).
 
 ## License
 
