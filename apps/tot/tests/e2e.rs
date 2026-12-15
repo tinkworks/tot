@@ -2694,6 +2694,53 @@ fn secret_model_eval_reproduces_the_baseline() {
     assert!(String::from_utf8_lossy(&out.stdout).contains("models/secret.json"), "the gate includes the classifier");
 }
 
+/// The published secret-model numbers (docs/benchmarks.md S1: p50 2.42 µs, 386 k/s on
+/// m3max-shared) must not silently rot by an order of magnitude. This test runs in the
+/// unoptimized test profile (local debug p50 about 33 µs), and CI runners are shared and slower
+/// than m3max-shared, so the tolerance is deliberately loose: p50 under 250 µs (about 7x the
+/// local debug measurement, ~100x the release row) and at least 4 k decisions/s (about 7x below
+/// local debug, ~100x below release) over 20,000 warm decisions on the committed model and
+/// dataset. Shared-runner noise does not flake while a 10x regression still fails.
+#[test]
+#[expect(clippy::cast_possible_truncation, reason = "timing measurements: nanoseconds fit in u64 over 20,000 decisions")]
+fn secret_model_decision_latency_stays_within_the_published_tolerance() {
+    use tot_core::dataset::{Limits, load as load_dataset};
+    use tot_model::features::{Candidate, Context, fits};
+    use tot_model::{Limits as ModelLimits, Model as _, id_of, load as load_model};
+    let bytes = std::fs::read(repo_root().join("models/secret.json")).expect("model");
+    let limits = ModelLimits::default();
+    let id = id_of(&bytes, &limits).expect("model id");
+    let model = fits(load_model(&bytes, &id, &limits).expect("model loads")).expect("string model");
+    let ds = load_dataset(&repo_root().join("datasets/secret-vs-not"), None, &Limits::default()).expect("dataset");
+    let candidates: Vec<Candidate> = ds
+        .examples()
+        .iter()
+        .map(|ex| {
+            let get = |key: &str| ex.meta.get(key).map_or(&[][..], |v| v.as_bytes());
+            let ctx = Context::new().name(get("name")).prefix(get("prefix")).path(get("path")).surrounding(get("surrounding"));
+            Candidate::new(ex.input.as_bytes(), &ctx)
+        })
+        .collect();
+    for i in 0..2_000 {
+        let _ = model.decide(&candidates[i % candidates.len()]).expect("decision");
+    }
+    let mut ns = Vec::with_capacity(20_000);
+    for i in 0..20_000 {
+        let t = std::time::Instant::now();
+        let _ = std::hint::black_box(model.decide(std::hint::black_box(&candidates[i % candidates.len()])).expect("decision"));
+        ns.push(t.elapsed().as_nanos() as u64);
+    }
+    ns.sort_unstable();
+    let p50 = ns[ns.len() / 2];
+    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is 2.42 µs)");
+    let t = std::time::Instant::now();
+    for i in 0..20_000 {
+        let _ = std::hint::black_box(model.decide(std::hint::black_box(&candidates[i % candidates.len()])).expect("decision"));
+    }
+    let per_sec = 20_000.0 / t.elapsed().as_secs_f64();
+    assert!(per_sec >= 4_000.0, "throughput {per_sec:.0}/s is under the 4k/s debug-profile tolerance (published release S1 is 386 k/s)");
+}
+
 /// README "Commands" names every `tot` subcommand and no other: a hand-kept table that mirrors the
 /// code drifts unless something checks it (AGENTS.md, "Layout").
 #[test]
