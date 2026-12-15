@@ -48,7 +48,7 @@ value alone. Each is read as its UTF-8 bytes and cut to the cap above. `tot eval
 ([evals.md](evals.md#tot-eval)) builds the `Context` this way; a training recipe must too, so a
 model sees the same features at training and at run time.
 
-## The features (version 1)
+## The features (version 2)
 
 Every value is finite and at least 0; flags are 0 or 1; ratios and shares are at most 1. A ratio
 whose denominator is 0 is 0.
@@ -75,9 +75,9 @@ whose denominator is 0 is 0.
 | `prefix_auth_scheme` | the prefix ends in `Bearer`, `Basic` or `Token` and a blank |
 | `prefix_quote` | the prefix ends in `"`, `'` or `` ` `` |
 | `path_present` | the path is not empty |
-| `file_env`, `file_lock`, `file_key`, `file_config`, `file_code`, `file_doc` | what the file is, by its name: the first that applies, in this order, or none. `env` is a file that holds secrets by design: `.env`, `.env.*`, `*.env`, `.envrc`, the credential stores `.npmrc`, `.netrc` (`_netrc`), `.pypirc`, `.git-credentials` and `.aws/credentials`, and Terraform state (`*.tfstate`). A `.pub` file is never a key file (`id_rsa.pub`) |
+| `file_env`, `file_lock`, `file_key`, `file_config`, `file_code`, `file_doc` | what the file is, by its name: the first that applies, in this order, or none. `env` is a file that holds secrets by design: `.env`, `.env.*`, `*.env`, `.envrc`, the credential stores `.npmrc`, `.netrc` (`_netrc`), `.pgpass`, `.pypirc`, `.git-credentials`, `.aws/credentials` and `.kube/config`, and Terraform state (`*.tfstate`, `*.tfstate.backup`). A `.pub` file is never a key file (`id_rsa.pub`) |
 | `file_test_path` | a word of the path, split like a name (`FooTest.java` is `Foo` `Test` `java`), marks test or example data (`tests`, `fixtures`, `examples`, `testdata`, …) |
-| `provider_prefix` | the value starts with a known provider's key prefix (`AKIA`, `ghp_`, `xoxb-`, `sk_live_`, …) and is longer than it. `sk-`, which also starts words (`sk-learn`), needs at least 32 bytes after it, all base64url, one a digit |
+| `provider_prefix` | the value starts with a known provider's key prefix (`AKIA`, `ghp_`, `rk_test_`, `xoxb-`, `xoxs-`, `ya29.`, `sk_live_`, …) and is longer than it. `sk-`, which also starts words (`sk-learn`), needs at least 32 bytes after it, all base64url, with a digit, an upper-case and a lower-case letter, and no hyphen runs |
 | `format_hex` | every byte is a hex digit |
 | `format_base64`, `format_base64url` | a body over `A-Za-z0-9` and `+/` (or `-_`), then up to two `=`; padded, the length is a multiple of 4, unpadded, the body's length is not one more than one |
 | `format_jwt` | three unpadded base64url parts joined by `.`, each of a length base64 can have; the header starts with `eyJ` and decodes to a JSON object, the payload has at least 3 bytes (`e30` is `{}`), the signature may be empty |
@@ -100,7 +100,7 @@ at 1 against rounding.
 
 ### Bigrams
 
-Version 1 measures bigrams against the value itself, not against a table of how common each pair
+The bigram features measure against the value itself, not against a table of how common each pair
 is in text or code. A rarity table would need a corpus, its provenance and license, and its own
 version, and it would stand for one language; the dataset that could supply one is
 [#9](https://github.com/tinkworks/tot/issues/9). The four ratios need no data and separate what the
@@ -120,12 +120,14 @@ A word is a secret word if it is one (`password`, `token`, `secret`, …), or if
 key word (`SECRETKEY`, `accesstoken`, `privkey`). A pair of adjacent words joined is looked up the
 same way (`api` `Key2` is `apikey`, `private_key` is `privatekey`). Otherwise whole words only:
 `tokenizer`, `bypass`, `keyboard`, `monkey` and `author` match nothing, and `primary_key` and
-`public_key` are keys, not secrets. Words longer than 32 bytes match nothing.
+`public_key` are keys, not secrets. Words longer than 32 bytes match nothing. A secret word right
+after `max` or right before `ttl`, `count` or `limit` does not count: `max_tokens`, `TOKEN_TTL`
+and `token_count` are settings, not secrets.
 
 ## Versions
 
-`VERSION` is 1. A model trained on these features names them as its `feature_names`, in order, and
-records `"features": "tot-string-features-v1"` (`META_KEY`, `TAG`) in its `meta`; `fits(model)`
+`VERSION` is 2. A model trained on these features names them as its `feature_names`, in order, and
+records `"features": "tot-string-features-v2"` (`META_KEY`, `TAG`) in its `meta`; `fits(model)`
 checks both, since a feature can change meaning without changing its name. Any change to a name,
 the order, a list, a cap, an alphabet, a threshold or a computation is a new version, and a model
 trained on the old one no longer fits.

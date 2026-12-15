@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "model": "sha256:e1af88531200e15485ee514ba1c1192ba693932e194202289e5409ed36ffab7f",
+  "model": "sha256:a2a4a0764d3aa51d4d41bb95a0789f73bd13fcba6cbf7e4d25a3b25c6577f86e",
   "dataset": "sha256:a09649988c9df9e3356f8d70ea6497b566873d0f967be5c535a30c6555d269a9",
   "positive_label": "secret",
   "threshold": 0.0,

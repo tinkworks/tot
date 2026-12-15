@@ -61,7 +61,7 @@
   "margin_threshold": 0.0,
   "meta": {
     "about": "A hand-written fixture for tot eval's tests, trained on nothing: bias -1, weight 2 on name_secret_word, prefix_auth_scheme, surrounding_secret_word and provider_prefix, -2 on file_test_path, 0 on every other feature.",
-    "features": "tot-string-features-v1"
+    "features": "tot-string-features-v2"
   },
   "model": {
     "linear": {

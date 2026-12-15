@@ -27,10 +27,10 @@ use crate::math::ln;
 use crate::{Decision, EvalError, LoadedModel, Model};
 
 /// The version of the feature set: [`NAMES`] and the meaning of each value.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// What a model trained on these features records in its `meta`, under [`META_KEY`].
-pub const TAG: &str = "tot-string-features-v1";
+pub const TAG: &str = "tot-string-features-v2";
 
 /// The `meta` key of a model file that names its feature set.
 pub const META_KEY: &str = "features";
@@ -610,6 +610,13 @@ const BENIGN_WORDS: &[&str] = &[
     "version",
 ];
 
+/// A secret word right after one of these is a setting, not a secret (`max_tokens`). Sorted.
+const NOT_SECRET_BEFORE: &[&str] = &["max"];
+
+/// A secret word right before one of these is a setting, not a secret (`TOKEN_TTL`,
+/// `token_count`, `token_limit`). Sorted.
+const NOT_SECRET_AFTER: &[&str] = &["count", "limit", "ttl"];
+
 /// The longest word, or two adjacent words joined, that is looked up; a longer one matches nothing
 /// (the longest match, a qualifier and a secret word run together, is 21 bytes).
 const MAX_WORD: usize = 32;
@@ -639,18 +646,30 @@ impl<'a> Words<'a> {
     /// case-insensitively.
     fn of(text: &'a [u8]) -> Words<'a> {
         let mut w = Words { secret: false, key: false, benign: false, last: &[] };
+        // Each word is looked up when the next one is known, so a following
+        // `ttl`/`count`/`limit` can still excuse it (`look`).
         let mut prev: &[u8] = &[];
+        let mut pending: &[u8] = &[];
         for_each_word(text, |word| {
-            w.look(prev, word);
-            prev = word;
+            if !pending.is_empty() {
+                w.look(prev, pending, word);
+                prev = pending;
+            }
+            pending = word;
         });
-        w.last = prev;
+        if pending.is_empty() {
+            w.last = prev;
+        } else {
+            w.look(prev, pending, &[]);
+            w.last = pending;
+        }
         w
     }
 
-    /// One word against every list.
-    fn scan(&mut self, w: &[u8]) {
-        self.secret |= secret_word(w);
+    /// One word against every list; `secret_excluded` keeps a setting's word (`max_tokens`)
+    /// from counting as a secret, without excusing it as a key or a benign word.
+    fn scan(&mut self, w: &[u8], secret_excluded: bool) {
+        self.secret |= !secret_excluded && secret_word(w);
         self.key |= key_word(w);
         self.benign |= in_list(BENIGN_WORDS, w);
     }
@@ -658,22 +677,25 @@ impl<'a> Words<'a> {
     /// A word is looked up as it is and without trailing digits (`Key2` is `Key`). It is a secret
     /// word if it is one, or a qualifier or a secret word run together with a secret or key word
     /// (`SECRETKEY`, `accesstoken`, `privkey`), and so is a pair of adjacent words joined
-    /// (`api` `Key2` is `apikey`).
-    fn look(&mut self, prev: &[u8], word: &[u8]) {
+    /// (`api` `Key2` is `apikey`) — unless it is a setting: right after [`NOT_SECRET_BEFORE`]
+    /// (`max_tokens`) or right before [`NOT_SECRET_AFTER`] (`token_ttl`), in which case it does
+    /// not count as a secret. The exclusion compares the bare neighbours, so `max2_tokens`
+    /// is excused too.
+    fn look(&mut self, prev: &[u8], word: &[u8], next: &[u8]) {
         if word.len() > MAX_WORD {
             return;
         }
-        let bare = trim_end(word, |b| b.is_ascii_digit());
-        let bare = if bare.is_empty() { word } else { bare };
-        self.scan(word);
+        let bare = bare_word(word);
+        let excluded = in_list(NOT_SECRET_BEFORE, bare_word(prev)) || in_list(NOT_SECRET_AFTER, bare_word(next));
+        self.scan(word, excluded);
         if bare.len() != word.len() {
-            self.scan(bare);
+            self.scan(bare, excluded);
         }
         let mut buf = [0u8; MAX_WORD];
         if !prev.is_empty()
             && let Some(joined) = join(&mut buf, prev, bare)
         {
-            self.secret |= secret_word(joined);
+            self.secret |= !excluded && secret_word(joined);
         }
     }
 }
@@ -782,6 +804,12 @@ fn auth_scheme(prefix: &[u8], words: &Words<'_>) -> bool {
     ends_blank && last_is_word && AUTH_SCHEMES.iter().any(|s| words.last.eq_ignore_ascii_case(s.as_bytes()))
 }
 
+/// `word` without trailing digits (`Key2` is `Key`); a word of only digits is itself.
+fn bare_word(word: &[u8]) -> &[u8] {
+    let bare = trim_end(word, |b| b.is_ascii_digit());
+    if bare.is_empty() { word } else { bare }
+}
+
 /// `b` without the bytes at its end that `drop` says to drop.
 fn trim_end(b: &[u8], drop: impl Fn(u8) -> bool) -> &[u8] {
     let end = b.iter().rposition(|c| !drop(*c)).map_or(0, |i| i + 1);
@@ -801,7 +829,7 @@ enum FileKind {
 
 /// Files that hold secrets by design, env files and credential stores, by whole name (lower case).
 /// Sorted.
-const ENV_NAMES: &[&str] = &[".env", ".envrc", ".git-credentials", ".netrc", ".npmrc", ".pypirc", "_netrc"];
+const ENV_NAMES: &[&str] = &[".env", ".envrc", ".git-credentials", ".netrc", ".npmrc", ".pgpass", ".pypirc", "_netrc"];
 
 /// The same, by the start of their name. Sorted.
 const ENV_NAME_STARTS: &[&str] = &[".env."];
@@ -809,8 +837,11 @@ const ENV_NAME_STARTS: &[&str] = &[".env."];
 /// The same, by extension (Terraform state holds its resources' secrets in plain text). Sorted.
 const ENV_EXTENSIONS: &[&str] = &["env", "tfstate"];
 
+/// The same, by the end of their name, after a stem (`terraform.tfstate.backup`). Sorted.
+const ENV_NAME_ENDS: &[&str] = &[".tfstate.backup"];
+
 /// The same, by the end of their path. Sorted.
-const ENV_PATHS: &[&str] = &[".aws/credentials"];
+const ENV_PATHS: &[&str] = &[".aws/credentials", ".kube/config"];
 
 /// Lock and checksum files, by whole name (lower case). Sorted.
 const LOCK_NAMES: &[&str] = &[
@@ -897,8 +928,10 @@ fn file_kind(path: &[u8]) -> Option<FileKind> {
     // The extension: after the last `.`, unless that is the first byte (`.env` has none).
     let ext = name.iter().rposition(|b| *b == b'.').filter(|i| *i > 0).map_or(&[][..], |i| &name[i + 1..]);
     let starts = |list: &[&str]| list.iter().any(|p| name.len() >= p.len() && name[..p.len()].eq_ignore_ascii_case(p.as_bytes()));
+    let ends = |list: &[&str]| list.iter().any(|s| name.len() > s.len() && name[name.len() - s.len()..].eq_ignore_ascii_case(s.as_bytes()));
     if in_list(ENV_NAMES, name)
         || starts(ENV_NAME_STARTS)
+        || ends(ENV_NAME_ENDS)
         || in_list(ENV_EXTENSIONS, ext)
         || ENV_PATHS.iter().any(|p| ends_with_path(path, p.as_bytes()))
     {
@@ -945,6 +978,7 @@ const PROVIDER_PREFIXES: &[&str] = &[
     "npm_",
     "pypi-",
     "rk_live_",
+    "rk_test_",
     "shpat_",
     "sk-",
     "sk_live_",
@@ -954,10 +988,14 @@ const PROVIDER_PREFIXES: &[&str] = &[
     "xoxb-",
     "xoxe-",
     "xoxp-",
+    "xoxs-",
+    "ya29.",
 ];
 
 /// Prefixes that also start ordinary words (`sk-learn`), with the fewest bytes that must follow:
-/// all of base64url's alphabet, at least one a digit. Sorted.
+/// all of base64url's alphabet, a digit, an upper-case and a lower-case letter (a slug like
+/// `sk-scikit-learn-2024-04-01-release-notes` has no upper-case letter), and no hyphen runs.
+/// Sorted.
 const SHAPED_PREFIXES: &[(&str, usize)] = &[("sk-", 32)];
 
 /// The value starts with a provider's prefix and goes on past it: by a byte, or for a
@@ -973,6 +1011,11 @@ fn provider_prefix(v: &[u8]) -> bool {
                 body.len() >= *least
                     && body.iter().all(|b| b.is_ascii_alphanumeric() || BASE64URL_EXTRA.contains(b))
                     && body.iter().any(u8::is_ascii_digit)
+                    && body.iter().any(u8::is_ascii_uppercase)
+                    && body.iter().any(u8::is_ascii_lowercase)
+                    && body.first().is_none_or(|b| *b != b'-')
+                    && body.last().is_none_or(|b| *b != b'-')
+                    && !body.windows(2).any(|w| w == b"--")
             }
         }
     })

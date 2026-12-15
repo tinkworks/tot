@@ -27,7 +27,7 @@ const AT_CAP_WORD: &[u8] = b"token111111111111111111111111111";
 
 const FEATURE_BITS: &str = include_str!("../../tests/golden/feature-bits.txt");
 /// The SHA-256 of `tests/golden/feature-bits.txt`.
-const FEATURE_BITS_SHA256: &str = "8c2362d860385bec16b90b5856ffcb80f262148995530b5ba9a457fd0440205e";
+const FEATURE_BITS_SHA256: &str = "7ffc7f7737f7f609edbbc75bf0db571856862b04f8cd8afecfd4b4d8353fcab9";
 
 /// Each case's name, value and context, in one fixed order.
 fn cases() -> Vec<(&'static str, Vec<u8>, Context<'static>)> {
@@ -57,7 +57,7 @@ fn cases() -> Vec<(&'static str, Vec<u8>, Context<'static>)> {
         ("cut_at_cap", long, Context::new().name(b"blob")),
         (
             "npmrc_run_together",
-            b"sk-0000example0000example0000example00".to_vec(),
+            b"sk-9fK2xQ8mZp4Rt7Yw3Nb6Vc1Xa5Sd8Fg0Hj2".to_vec(),
             Context::new().name(b"SECRETKEY2").prefix(b"//registry.npmjs.org/:_authToken=").path(b"/home/u/.npmrc"),
         ),
         ("public_key_test", b"-----BEGIN -----".to_vec(), Context::new().name(b"sk-learn").path(b"src/test/java/FooTest.java")),
