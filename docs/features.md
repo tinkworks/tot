@@ -133,10 +133,15 @@ trained on the old one no longer fits.
 Two tests hold this. `the_spec_is_pinned` hashes one canonical description of every input that sets
 a value: the tag, the names in order, the caps, every word, file and prefix list, the alphabets
 and the thresholds; its failure says to bump the version. `features::bit_exact` pins the
-computations: it compares every value of twelve fixed inputs, bit for bit, with
-`crates/tot-model/tests/golden/feature-bits.txt`, whose hash is pinned too. CI runs the second on
+computations on its fifteen fixed inputs: it compares every value, bit for bit, with
+`crates/tot-model/tests/golden/feature-bits.txt`, whose hash is pinned too, and CI runs it on
 x86 and ARM Linux, 32-bit x86 and macOS arm64, with the model margins
-([ci.md](ci.md)). The module docs say how to regenerate both pins for a deliberate change.
+([ci.md](ci.md)). The cases reach the list rules and the matcher branches named in the module,
+including a PEM label of only tabs, a word of exactly 32 bytes and a camel-case test path with no
+`test` segment. The one branch no input can tell apart — a JWT header decoding to a JSON value
+that is not an object, which the `eyJ` start already forces to begin `{"` — is pinned by a unit
+test on `json_object` itself, and the word-list lookups by one against a linear scan. The module
+docs say how to regenerate both pins for a deliberate change.
 
 ## Tests
 

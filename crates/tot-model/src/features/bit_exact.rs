@@ -7,7 +7,10 @@
 //! The inputs are synthetic (AWS's documented example key id, a JWT of `{"alg":"none"}`). They reach
 //! every entropy, with shares below and at 1, the ratios, invalid UTF-8, a value cut at the cap, and
 //! the list rules: run-together names, a credential store, a shaped provider prefix, a public key,
-//! a camel-case test path, an empty PEM label and a JWT whose header is not JSON.
+//! a camel-case test path, an empty PEM label and a JWT whose header is not JSON. Three cases pin
+//! branches the others cannot tell apart (#58): a PEM label of only tabs, a name word of exactly
+//! [`MAX_WORD`](super::MAX_WORD) bytes that strips its trailing digits to a secret word, and a
+//! camel-case test path with no `test` segment (the public-key case's path has one).
 //!
 //! To change the features on purpose (a new [`VERSION`](super::VERSION), see `the_spec_is_pinned`): print the new file with
 //! `cargo test -p tot-model print_feature_bits -- --ignored --nocapture`, replace
@@ -16,11 +19,15 @@
 
 use ring::digest;
 
-use super::{Context, NAMES, extract};
+use super::{Context, MAX_WORD, NAMES, extract};
+
+/// A secret word (`token`) padded with trailing digits to exactly [`MAX_WORD`] bytes: looked up
+/// (the cap is `>`, not `>=`), and its bare form is the secret word.
+const AT_CAP_WORD: &[u8] = b"token111111111111111111111111111";
 
 const FEATURE_BITS: &str = include_str!("../../tests/golden/feature-bits.txt");
 /// The SHA-256 of `tests/golden/feature-bits.txt`.
-const FEATURE_BITS_SHA256: &str = "1f3449db9eae735fbe9d9b3bf606779b670d68f6df473d393de01260857a17f1";
+const FEATURE_BITS_SHA256: &str = "8c2362d860385bec16b90b5856ffcb80f262148995530b5ba9a457fd0440205e";
 
 /// Each case's name, value and context, in one fixed order.
 fn cases() -> Vec<(&'static str, Vec<u8>, Context<'static>)> {
@@ -55,6 +62,9 @@ fn cases() -> Vec<(&'static str, Vec<u8>, Context<'static>)> {
         ),
         ("public_key_test", b"-----BEGIN -----".to_vec(), Context::new().name(b"sk-learn").path(b"src/test/java/FooTest.java")),
         ("short_jwt", b"eyJa.b.c".to_vec(), Context::new().name(b"accesstoken").path(b"/home/u/.ssh/id_rsa.pub")),
+        ("pem_tabs_label", b"-----BEGIN \t-----".to_vec(), Context::new()),
+        ("word_at_max_word", b"v".to_vec(), Context::new().name(AT_CAP_WORD)),
+        ("camel_test_path", b"foo".to_vec(), Context::new().path(b"FooTest.java")),
     ]
 }
 
@@ -117,6 +127,10 @@ fn the_cases_reach_what_they_pin() {
     assert_eq!(on("short_jwt", "name_secret_word"), 1.0);
     assert_eq!(on("short_jwt", "format_jwt"), 0.0);
     assert_eq!(on("short_jwt", "file_key"), 0.0);
+    assert_eq!(on("pem_tabs_label", "format_pem"), 0.0, "a label of only tabs is blank");
+    assert_eq!(AT_CAP_WORD.len(), MAX_WORD, "the word case sits exactly at the cap");
+    assert_eq!(on("word_at_max_word", "name_secret_word"), 1.0, "at the cap the word is still looked up");
+    assert_eq!(on("camel_test_path", "file_test_path"), 1.0, "FooTest splits camel-case with no test segment");
     let share = on("mixed_password", "entropy_bytes_share");
     assert!(share > 0.0 && share < 1.0, "{share}");
 }
