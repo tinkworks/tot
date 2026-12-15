@@ -1,5 +1,5 @@
 //! A verified model and its evaluation: the raw margin, compared with the threshold, and the
-//! explanation of how the margin was reached.
+//! explanation of how the margin was reached ([`Decision`]).
 //!
 //! Each input value is first read at the file's `input_precision` (rounded to `f32`, or as given).
 //! Arithmetic is plain `f64` in one fixed order, with every product rounded before it is added
@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::path::Path;
 
+use crate::decision::{Decision, Explanation, Model, Step, TreePath};
 use crate::error::{EvalError, LoadError};
 use crate::file::{self, Body, File, Limits, Node, Precision, Side};
 use crate::id::{self, ModelId};
@@ -17,7 +18,7 @@ use crate::id::{self, ModelId};
 /// A model whose file passed every check and whose id matched the pin. Only [`load`] and
 /// [`load_file`] make one, so holding a value proves both.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Model {
+pub struct LoadedModel {
     id: ModelId,
     file: File,
 }
@@ -29,55 +30,6 @@ pub enum Kind {
     Trees,
 }
 
-/// The result of one evaluation.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Evaluation {
-    /// The raw margin: the bias or base score plus every contribution, summed in order.
-    pub margin: f64,
-    /// The file's `margin_threshold`.
-    pub margin_threshold: f64,
-    /// `margin >= margin_threshold`.
-    pub positive: bool,
-    pub explanation: Explanation,
-}
-
-/// How the margin was reached. Summing it in its order gives the margin bit for bit: `bias` then
-/// each `contributions[i]`, or `base_score` then each path's `value`.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Explanation {
-    /// `contributions[i]` is `weights[i] * x[i]` (`x[i]` read at the input precision), rounded,
-    /// exactly as it was added.
-    Linear { bias: f64, contributions: Vec<f64> },
-    /// One path per tree, in file order.
-    Trees { base_score: f64, paths: Vec<TreePath> },
-}
-
-/// One tree's walk from its root to a leaf.
-#[derive(Clone, Debug, PartialEq)]
-pub struct TreePath {
-    /// The splits taken, root first.
-    pub steps: Vec<Step>,
-    /// The leaf's index in the tree's `nodes`.
-    pub leaf: u32,
-    /// The leaf's value: what this tree added to the margin.
-    pub value: f64,
-}
-
-/// One split on a path.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Step {
-    /// The split's index in the tree's `nodes`.
-    pub node: u32,
-    pub feature: u32,
-    pub threshold: f64,
-    /// The input's value for `feature` as compared: rounded to `f32` when the model's input
-    /// precision is `f32` (NaN when missing).
-    pub value: f64,
-    /// Where the walk went: left when `value < threshold`, right when not, the split's `missing`
-    /// side when `value` is NaN.
-    pub went: Side,
-}
-
 /// Checks `bytes` as a model file and returns its id, without making a model. This is how a new
 /// file's pin is recorded; to evaluate it, [`load`] it with that pin.
 pub fn id_of(bytes: &[u8], limits: &Limits) -> Result<ModelId, LoadError> {
@@ -86,18 +38,18 @@ pub fn id_of(bytes: &[u8], limits: &Limits) -> Result<ModelId, LoadError> {
 }
 
 /// Parses and checks `bytes` against the format and `limits`, then checks that its id is `pin`.
-/// The only way to make a [`Model`].
-pub fn load(bytes: &[u8], pin: &ModelId, limits: &Limits) -> Result<Model, LoadError> {
+/// The only way to make a [`LoadedModel`].
+pub fn load(bytes: &[u8], pin: &ModelId, limits: &Limits) -> Result<LoadedModel, LoadError> {
     let file = file::parse(bytes, limits)?;
     let id = id::of_canonical(&id::canonical(&file));
     if &id != pin {
         return Err(LoadError::HashMismatch { expected: pin.to_string(), actual: id.to_string() });
     }
-    Ok(Model { id, file })
+    Ok(LoadedModel { id, file })
 }
 
 /// Reads the file at `path`, at most one byte past `limits.max_bytes`, and [`load`]s it.
-pub fn load_file(path: &Path, pin: &ModelId, limits: &Limits) -> Result<Model, LoadError> {
+pub fn load_file(path: &Path, pin: &ModelId, limits: &Limits) -> Result<LoadedModel, LoadError> {
     let io = |e: std::io::Error| LoadError::Io(format!("{}: {e}", path.display()));
     let f = std::fs::File::open(path).map_err(io)?;
     let cap = u64::try_from(limits.max_bytes).unwrap_or(u64::MAX).saturating_add(1);
@@ -106,7 +58,7 @@ pub fn load_file(path: &Path, pin: &ModelId, limits: &Limits) -> Result<Model, L
     load(&bytes, pin, limits)
 }
 
-impl Model {
+impl LoadedModel {
     /// The id the file was verified against.
     pub fn id(&self) -> &ModelId {
         &self.id
@@ -148,7 +100,7 @@ impl Model {
         id::canonical(&self.file)
     }
 
-    /// The raw margin for `x`, with no allocation. Bit for bit the margin [`Model::evaluate`]
+    /// The raw margin for `x`, with no allocation. Bit for bit the margin [`LoadedModel::evaluate`]
     /// returns.
     pub fn margin(&self, x: &[f64]) -> Result<f64, EvalError> {
         self.check_input(x)?;
@@ -173,36 +125,34 @@ impl Model {
         if margin.is_finite() { Ok(margin) } else { Err(EvalError::MarginNotFinite) }
     }
 
-    /// The margin for `x`, the decision against the threshold, and the explanation.
-    pub fn evaluate(&self, x: &[f64]) -> Result<Evaluation, EvalError> {
+    /// The margin for `x`, the decision against the threshold, and the explanation. The margin is
+    /// the explanation's own sum ([`Decision::new`]), bit for bit the one [`LoadedModel::margin`]
+    /// returns. [`Model::decide`] is this.
+    pub fn evaluate(&self, x: &[f64]) -> Result<Decision, EvalError> {
         self.check_input(x)?;
         let p = self.file.input_precision;
-        let (margin, explanation) = match &self.file.model {
-            Body::Linear(linear) => {
-                let contributions: Vec<f64> = linear.weights.iter().zip(x).map(|(w, v)| w * p.read(*v)).collect();
-                let mut m = linear.bias;
-                for c in &contributions {
-                    m += c;
-                }
-                (m, Explanation::Linear { bias: linear.bias, contributions })
-            }
+        let explanation = match &self.file.model {
+            Body::Linear(linear) => Explanation::Linear {
+                bias: linear.bias,
+                contributions: linear.weights.iter().zip(x).map(|(w, v)| w * p.read(*v)).collect(),
+            },
             Body::Trees(trees) => {
-                let mut m = trees.base_score;
                 let mut paths = Vec::with_capacity(trees.trees.len());
                 for (t, tree) in trees.trees.iter().enumerate() {
                     let mut steps = Vec::new();
                     let (leaf, value) = walk(t, &tree.nodes, x, p, |s| steps.push(s))?;
-                    m += value;
                     paths.push(TreePath { steps, leaf, value });
                 }
-                (m, Explanation::Trees { base_score: trees.base_score, paths })
+                Explanation::Trees { base_score: trees.base_score, paths }
             }
         };
-        if !margin.is_finite() {
-            return Err(EvalError::MarginNotFinite);
-        }
-        let margin_threshold = self.file.margin_threshold;
-        Ok(Evaluation { margin, margin_threshold, positive: margin >= margin_threshold, explanation })
+        Decision::new(explanation, self.file.margin_threshold)
+    }
+
+    /// The file's body, for tests that check an explanation against the trees it walked.
+    #[cfg(test)]
+    pub(crate) fn body(&self) -> &Body {
+        &self.file.model
     }
 
     fn check_input(&self, x: &[f64]) -> Result<(), EvalError> {
@@ -222,6 +172,15 @@ impl Model {
             }
         }
         Ok(())
+    }
+}
+
+/// A loaded tot-format model takes one `f64` per feature, NaN for a missing value (trees only).
+impl Model for LoadedModel {
+    type Input = [f64];
+
+    fn decide(&self, x: &[f64]) -> Result<Decision, EvalError> {
+        self.evaluate(x)
     }
 }
 
@@ -261,12 +220,12 @@ fn walk(t: usize, nodes: &[Node], x: &[f64], p: Precision, mut step: impl FnMut(
 mod tests {
     use super::*;
 
-    pub(crate) fn pinned(text: &str) -> Model {
+    pub(crate) fn pinned(text: &str) -> LoadedModel {
         let id = id_of(text.as_bytes(), &Limits::default()).expect(text);
         load(text.as_bytes(), &id, &Limits::default()).expect(text)
     }
 
-    fn linear(bias: &str, weights: &str, threshold: &str) -> Model {
+    fn linear(bias: &str, weights: &str, threshold: &str) -> LoadedModel {
         let n = weights.split(',').count();
         pinned(&format!(
             r#"{{"format":1,"features":{n},"input_precision":"f64","margin_threshold":{threshold},"model":{{"linear":{{"bias":{bias},"weights":[{weights}]}}}}}}"#
@@ -337,7 +296,7 @@ mod tests {
     }
 
     /// One split at 0.5 (an `f32` value): left adds 0.2, right adds -0.4, after a base score of 0.1.
-    fn stump(precision: &str) -> Model {
+    fn stump(precision: &str) -> LoadedModel {
         pinned(&format!(
             r#"{{"format":1,"features":1,"input_precision":"{precision}","margin_threshold":0.0,"model":{{"trees":{{"base_score":0.1,"trees":[
                 {{"nodes":[{{"split":{{"feature":0,"threshold":0.5,"left":1,"right":2,"missing":"left"}}}},{{"leaf":0.2}},{{"leaf":-0.4}}]}}]}}}}}}"#

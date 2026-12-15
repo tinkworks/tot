@@ -2,12 +2,15 @@
 //!
 //! The loader never panics on random bytes or on a valid file with bytes changed, cut or
 //! spliced; whatever it accepts evaluates without panicking; and a generated model's canonical
-//! form is a fixed point whose margin matches its explanation bit for bit.
+//! form is a fixed point whose margin matches its explanation bit for bit. Through the [`Model`]
+//! trait, every input gives the same decision twice or the error its values call for, and every
+//! decision's explanation is non-empty and ends where the evaluation did.
 
 use tear_pbt::prelude::*;
 use tear_pbt::property;
 
-use crate::{Explanation, Limits, Model, id_of, load};
+use crate::file::{Body, Node, Side};
+use crate::{DEFAULT_DRIVERS, Driver, EvalError, Explanation, Limits, LoadedModel, Model, id_of, load};
 
 /// splitmix64, so a seed draws the same model everywhere.
 struct Rng(u64);
@@ -97,7 +100,7 @@ fn round_f32(v: f64) -> f64 {
 }
 
 /// Loads `bytes` under its own id, if it is a valid file.
-fn try_load(bytes: &[u8]) -> Option<Model> {
+fn try_load(bytes: &[u8]) -> Option<LoadedModel> {
     let id = id_of(bytes, &Limits::default()).ok()?;
     load(bytes, &id, &Limits::default()).ok()
 }
@@ -141,6 +144,106 @@ fn generated_models_load_round_trip_and_explain_their_margin() {
             };
             prop_assert_eq!(sum.to_bits(), eval.margin.to_bits());
             prop_assert_eq!(eval.positive, eval.margin >= m.margin_threshold());
+        }
+    })
+    .check();
+}
+
+/// Through [`Model::decide`], on random models and inputs with missing values and infinities:
+/// nothing panics; the same input gives the same decision bit for bit; a refused input gets the
+/// error its first bad value calls for (an infinity, or NaN given to a linear model); and every
+/// decision has a non-empty explanation whose terms add up to the margin (linear) or whose paths
+/// follow the tree's own links and end at the leaf whose value was added (trees). Drivers are at
+/// most `k` and agree with the explanation.
+#[test]
+fn decisions_are_deterministic_and_explained() {
+    property((gens::u64_range(0..=u64::MAX), gens::u64_range(0..=u64::MAX)), |cx, (seed, x_seed): (u64, u64)| {
+        let Some(m) = try_load(model_text(seed).as_bytes()) else {
+            prop_assert!(false, "generated model refused");
+            return;
+        };
+        let mut r = Rng(x_seed);
+        for _ in 0..4 {
+            let x = input(&mut r, m.features());
+            let got = m.decide(&x);
+            let again = m.decide(&x);
+            prop_assert_eq!(got.as_ref().map(crate::toy::bits), again.as_ref().map(crate::toy::bits));
+            let linear = matches!(m.body(), Body::Linear(_));
+            let refused = x.iter().enumerate().find_map(|(feature, v)| {
+                if v.is_infinite() {
+                    Some(EvalError::Infinite { feature })
+                } else if linear && v.is_nan() {
+                    Some(EvalError::Missing { feature })
+                } else {
+                    None
+                }
+            });
+            let d = match (got, refused) {
+                (Err(err), Some(want)) => {
+                    prop_assert_eq!(err, want);
+                    cx.collect("refused input");
+                    continue;
+                }
+                (Ok(d), None) => d,
+                (got, want) => {
+                    prop_assert!(false, "{x:?}: got {got:?}, expected refusal {want:?}");
+                    continue;
+                }
+            };
+            cx.collect("decided");
+            prop_assert_eq!(d.margin().to_bits(), m.margin(&x).map(f64::to_bits).unwrap_or_default());
+            prop_assert_eq!(d.positive(), d.margin() >= d.margin_threshold());
+            match (d.explanation(), m.body()) {
+                (Explanation::Linear { bias, contributions }, Body::Linear(_)) => {
+                    prop_assert!(!contributions.is_empty());
+                    prop_assert_eq!(contributions.iter().fold(*bias, |s, c| s + c).to_bits(), d.margin().to_bits());
+                }
+                (Explanation::Trees { base_score, paths }, Body::Trees(trees)) => {
+                    prop_assert!(!paths.is_empty());
+                    prop_assert_eq!(paths.len(), trees.trees.len());
+                    prop_assert_eq!(paths.iter().fold(*base_score, |s, p| s + p.value).to_bits(), d.margin().to_bits());
+                    for (path, tree) in paths.iter().zip(&trees.trees) {
+                        // Each step goes to the next step's node, the last one to the leaf.
+                        let mut at = 0u32;
+                        for step in &path.steps {
+                            prop_assert_eq!(step.node, at);
+                            let Some(Node::Split(s)) = tree.nodes.get(at as usize) else {
+                                prop_assert!(false, "step at a node that is not a split");
+                                return;
+                            };
+                            prop_assert_eq!(step.feature, s.feature);
+                            at = if step.went == Side::Left { s.left } else { s.right };
+                        }
+                        prop_assert_eq!(path.leaf, at);
+                        let leaf = tree.nodes.get(at as usize);
+                        prop_assert!(matches!(leaf, Some(Node::Leaf(v)) if v.to_bits() == path.value.to_bits()), "{leaf:?}");
+                    }
+                }
+                _ => prop_assert!(false, "the explanation is of another kind than the model"),
+            }
+            let all = d.drivers(usize::MAX);
+            // Generated models have at most 6 features, so small `k`s are the ones that cut.
+            for k in [0, 1, 2, 3, DEFAULT_DRIVERS] {
+                prop_assert_eq!(d.drivers(k), all.iter().copied().take(k).collect::<Vec<_>>());
+            }
+            match d.explanation() {
+                Explanation::Linear { contributions, .. } => {
+                    let nonzero = contributions.iter().filter(|c| **c != 0.0).count();
+                    prop_assert_eq!(all.len(), nonzero);
+                    for dr in &all {
+                        let Driver::Contribution { feature, value } = *dr else {
+                            prop_assert!(false, "a linear driver that is not a contribution");
+                            return;
+                        };
+                        prop_assert_eq!(contributions.get(feature as usize).map(|c| c.to_bits()), Some(value.to_bits()));
+                    }
+                }
+                Explanation::Trees { paths, .. } => {
+                    let steps: usize = paths.iter().map(|p| p.steps.len()).sum();
+                    let counted: u64 = all.iter().map(|dr| if let Driver::Splits { count, .. } = dr { u64::from(*count) } else { 0 }).sum();
+                    prop_assert_eq!(counted, steps as u64);
+                }
+            }
         }
     })
     .check();

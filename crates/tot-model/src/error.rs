@@ -30,8 +30,8 @@ pub enum LoadError {
     BadId(String),
 }
 
-/// Why an input could not be evaluated. Evaluation returns one of these for any input; it never
-/// panics.
+/// Why an input could not be decided: the error type of [`Model`](crate::Model). Evaluation
+/// returns one of these for any input; it never panics.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EvalError {
     /// The input does not have one value per feature.
@@ -44,9 +44,23 @@ pub enum EvalError {
     /// A feature is NaN (missing), and the model is linear: only trees route missing values.
     #[error("feature {feature} is missing (NaN), and a linear model has no rule for a missing value")]
     Missing { feature: usize },
-    /// The sum overflowed to an infinity.
+    /// The sum overflowed to an infinity (or a term given to [`Decision::new`] was not finite).
+    ///
+    /// [`Decision::new`]: crate::Decision::new
     #[error("the margin is not finite")]
     MarginNotFinite,
+    /// [`Decision::new`] was given an explanation with no terms: no contributions, or no paths.
+    /// Never returned for a loaded model, which has at least one feature and one tree.
+    ///
+    /// [`Decision::new`]: crate::Decision::new
+    #[error("the explanation has no terms")]
+    EmptyExplanation,
+    /// [`Decision::new`] was given a threshold that is not finite. Never returned for a loaded
+    /// model, whose loader refuses one.
+    ///
+    /// [`Decision::new`]: crate::Decision::new
+    #[error("the margin threshold is not finite")]
+    ThresholdNotFinite,
     /// A node index the loader should have refused. Never returned for a loaded model; it stands
     /// where an index would otherwise panic.
     #[error("tree {tree} reaches node {node}, which does not exist")]

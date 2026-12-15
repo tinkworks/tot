@@ -10,7 +10,7 @@
 
 use serde::Deserialize;
 
-use crate::{EvalError, Limits, Model, ModelId, id_of, load};
+use crate::{EvalError, Limits, LoadedModel, ModelId, id_of, load};
 
 pub(crate) const LINEAR: &str = include_str!("../tests/golden/linear.json");
 pub(crate) const GBDT: &str = include_str!("../tests/golden/gbdt.json");
@@ -41,7 +41,7 @@ fn check(text: &str, pin: &str, expected: &Expected, golden: &Golden) {
     let rows = &golden.rows;
     let pin = ModelId::parse(pin).expect("pin syntax");
     assert_eq!(id_of(text.as_bytes(), &Limits::default()).as_ref(), Ok(&pin), "the golden file's id moved");
-    let m: Model = load(text.as_bytes(), &pin, &Limits::default()).expect("golden model loads");
+    let m: LoadedModel = load(text.as_bytes(), &pin, &Limits::default()).expect("golden model loads");
     assert_eq!(rows.len(), expected.margin.len());
     for (i, ((x, want), reference)) in rows.iter().zip(&expected.margin).zip(&expected.reference).enumerate() {
         let got = m.margin(x).expect("margin");

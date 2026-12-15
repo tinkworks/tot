@@ -9,7 +9,7 @@
 
 use serde::Deserialize;
 
-use crate::{Explanation, Limits, Model, ModelId, id_of, load};
+use crate::{Explanation, Limits, LoadedModel, ModelId, id_of, load};
 
 pub(crate) const XGBOOST: &str = include_str!("../tests/golden/exported/xgboost.json");
 pub(crate) const XGBOOST_PARITY: &str = include_str!("../tests/golden/exported/xgboost-parity.json");
@@ -55,7 +55,7 @@ fn parity(library: &str, text: &str, parity: &str, pin: &str) -> Report {
     let pin = ModelId::parse(pin).expect("pin syntax");
     assert_eq!(id_of(text.as_bytes(), &Limits::default()).as_ref(), Ok(&pin), "{library}: the exported file's id moved");
     assert_eq!(p.id, pin.to_string(), "{library}: parity.py's id differs from the evaluator's");
-    let m: Model = load(text.as_bytes(), &pin, &Limits::default()).expect("exported model loads");
+    let m: LoadedModel = load(text.as_bytes(), &pin, &Limits::default()).expect("exported model loads");
     assert_eq!(p.rows.len(), p.margin.len());
     assert_eq!(p.rows.len(), p.leaves.len());
     let threshold = m.margin_threshold();

@@ -4,8 +4,9 @@ A tot model is one JSON file holding a linear model or a tree ensemble, read by 
 (`crates/tot-model`). The format was chosen in [decision 0001](decisions/0001-model-format.md)
 (answers 1, 3 and 5): canonical JSON, tot's own evaluator, bit-for-bit results everywhere, and a
 file pinned by hash like a dataset ([#5](https://github.com/tinkworks/tot/issues/5)). Exporters from XGBoost and
-LightGBM are [exporters.md](exporters.md); the `Model` trait that wraps a
-loaded model is [#4](https://github.com/tinkworks/tot/issues/4).
+LightGBM are [exporters.md](exporters.md). A loaded file is a `LoadedModel`, which implements the
+`Model` trait; what its decisions and explanations contain is [explanations.md](explanations.md)
+([#4](https://github.com/tinkworks/tot/issues/4)).
 
 ## An example
 
@@ -82,6 +83,8 @@ Evaluation returns the margin, the threshold, the decision and an explanation:
 
 Summing an explanation in its order gives the margin bit for bit. A per-feature attribution for
 trees (Saabas or SHAP) needs a value on every internal node, which this version doesn't store.
+[explanations.md](explanations.md) says what a decision and its explanation contain, and how the
+top drivers are ranked.
 
 ### Input precision
 
@@ -198,8 +201,8 @@ tests check that both give the same id.
 
 A model is used only against a recorded id. `tot_model::id_of(bytes)` checks a file and returns its
 id, the value to record; `tot_model::load(bytes, &pin)` (or `load_file`) checks it again and returns
-a `Model` only if its id equals the pin. Nothing else makes a `Model`, and its fields are private,
-so holding one proves the file passed every check and matched its pin. Any spelling of the same
+a `LoadedModel` only if its id equals the pin. Nothing else makes a `LoadedModel`, and its fields
+are private, so holding one proves the file passed every check and matched its pin. Any spelling of the same
 model loads under the same pin.
 
 ## Golden models
@@ -213,3 +216,6 @@ how to regenerate them, and computes each row's margin in Python in the order ab
 probability to within 1e-5. Eight extra rows have no benchmark probability: four with missing
 values, which the trees route both ways and the linear model refuses, and four off the `f32` grid
 with a value just below an `f32` threshold, which the trees' `f32` reading sends right.
+
+`toy.json` beside them is the toy model of [explanations.md](explanations.md#the-toy-model): three
+hand-written weights over a typed input, trained on nothing.

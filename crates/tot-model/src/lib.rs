@@ -3,23 +3,29 @@
 //! A model file is canonical JSON holding a linear model (weights and a bias) or a tree ensemble
 //! (splits, leaves and a base score), the precision its inputs are read at (`f32` or `f64`), and a
 //! decision threshold on the raw margin. Its id is the
-//! SHA-256 of its canonical form ([`id_of`]), and the only way to get a [`Model`] is to [`load`]
+//! SHA-256 of its canonical form ([`id_of`]), and the only way to get a [`LoadedModel`] is to [`load`]
 //! a file against a recorded id, so holding one proves the file was checked and pinned.
 //!
 //! The loader never panics, bounds everything it reads ([`Limits`]), and refuses an unknown
 //! version, an unknown field, an out-of-range feature, a tree that is not a tree, and any number
 //! that is not finite. The evaluator returns the raw margin and its explanation, adding in one
 //! fixed order with no fused multiply-add, so the same input gives the same bits everywhere.
+//!
+//! Every model, a loaded file or a typed wrapper around one, implements [`Model`]: features in, a
+//! [`Decision`] out. A decision is made only from its [`Explanation`], whose sum is its margin
+//! (docs/explanations.md).
 
+mod decision;
 mod error;
 mod file;
 mod id;
 mod model;
 
+pub use decision::{DEFAULT_DRIVERS, Decision, Driver, ExplainConfig, Explanation, Model, Step, TreePath};
 pub use error::{EvalError, LoadError};
 pub use file::{FORMAT, Limits, Precision, Side};
 pub use id::{DOMAIN, ID_PREFIX, ModelId};
-pub use model::{Evaluation, Explanation, Kind, Model, Step, TreePath, id_of, load, load_file};
+pub use model::{Kind, LoadedModel, id_of, load, load_file};
 
 #[cfg(test)]
 mod bit_exact;
@@ -29,3 +35,5 @@ mod exported;
 mod golden;
 #[cfg(test)]
 mod props;
+#[cfg(test)]
+mod toy;
