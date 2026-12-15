@@ -28,6 +28,7 @@ filegroup(
             "SECURITY.md",
             "changelog.d/**",
             "ci/**",
+            "datasets/**",
             "deny.toml",
             "docker-compose.yml",
             "docs/**",
