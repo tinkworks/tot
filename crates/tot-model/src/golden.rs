@@ -12,15 +12,17 @@ use serde::Deserialize;
 
 use crate::{EvalError, Limits, Model, ModelId, id_of, load};
 
-const LINEAR: &str = include_str!("../tests/golden/linear.json");
-const GBDT: &str = include_str!("../tests/golden/gbdt.json");
-const ROWS: &str = include_str!("../tests/golden/rows.json");
+pub(crate) const LINEAR: &str = include_str!("../tests/golden/linear.json");
+pub(crate) const GBDT: &str = include_str!("../tests/golden/gbdt.json");
+pub(crate) const ROWS: &str = include_str!("../tests/golden/rows.json");
+pub(crate) const LINEAR_ID: &str = "sha256:e39ef56576977021ca9d1c8371933540cc6de1748beef9c2c44cf10d1cb1b70a";
+pub(crate) const GBDT_ID: &str = "sha256:908d41ee3e1ff7762b9a0b044f9df2c1f6d5898c0a482bb98589db058030bbf9";
 
 #[derive(Deserialize)]
-struct Golden {
-    rows: Vec<Vec<f64>>,
+pub(crate) struct Golden {
+    pub(crate) rows: Vec<Vec<f64>>,
     /// `null` is a missing value.
-    extra_rows: Vec<Vec<Option<f64>>>,
+    pub(crate) extra_rows: Vec<Vec<Option<f64>>>,
     linear: Expected,
     gbdt: Expected,
 }
@@ -63,18 +65,18 @@ fn check(text: &str, pin: &str, expected: &Expected, golden: &Golden) {
     }
 }
 
-fn golden() -> Golden {
+pub(crate) fn golden() -> Golden {
     serde_json::from_str(ROWS).expect("rows.json")
 }
 
 #[test]
 fn the_benchmark_linear_model_gives_the_golden_margins() {
     let r = golden();
-    check(LINEAR, "sha256:e39ef56576977021ca9d1c8371933540cc6de1748beef9c2c44cf10d1cb1b70a", &r.linear, &r);
+    check(LINEAR, LINEAR_ID, &r.linear, &r);
 }
 
 #[test]
 fn the_benchmark_trees_give_the_golden_margins() {
     let r = golden();
-    check(GBDT, "sha256:908d41ee3e1ff7762b9a0b044f9df2c1f6d5898c0a482bb98589db058030bbf9", &r.gbdt, &r);
+    check(GBDT, GBDT_ID, &r.gbdt, &r);
 }

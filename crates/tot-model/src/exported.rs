@@ -11,17 +11,19 @@ use serde::Deserialize;
 
 use crate::{Explanation, Limits, Model, ModelId, id_of, load};
 
-const XGBOOST: &str = include_str!("../tests/golden/exported/xgboost.json");
-const XGBOOST_PARITY: &str = include_str!("../tests/golden/exported/xgboost-parity.json");
-const LIGHTGBM: &str = include_str!("../tests/golden/exported/lightgbm.json");
-const LIGHTGBM_PARITY: &str = include_str!("../tests/golden/exported/lightgbm-parity.json");
+pub(crate) const XGBOOST: &str = include_str!("../tests/golden/exported/xgboost.json");
+pub(crate) const XGBOOST_PARITY: &str = include_str!("../tests/golden/exported/xgboost-parity.json");
+pub(crate) const LIGHTGBM: &str = include_str!("../tests/golden/exported/lightgbm.json");
+pub(crate) const LIGHTGBM_PARITY: &str = include_str!("../tests/golden/exported/lightgbm-parity.json");
+pub(crate) const XGBOOST_ID: &str = "sha256:12729772863d8236799d18cb3dfc69bb79525ffcc61e65cc52b0c2031c2695dc";
+pub(crate) const LIGHTGBM_ID: &str = "sha256:145fd3994744fa1ab581609fdc76adabd9d480bf73f00764213165a8af5e400f";
 
 #[derive(Deserialize)]
-struct Parity {
+pub(crate) struct Parity {
     /// The id `parity.py` computed from its own canonical form.
     id: String,
     /// `null` is a missing value.
-    rows: Vec<Vec<Option<f64>>>,
+    pub(crate) rows: Vec<Vec<Option<f64>>>,
     /// The library's raw margin for each row.
     margin: Vec<f64>,
     /// For each row, the node (in the exported tree) of the leaf the library reached in each tree.
@@ -72,7 +74,7 @@ fn parity(library: &str, text: &str, parity: &str, pin: &str) -> Report {
 
 #[test]
 fn the_xgboost_export_reaches_xgboosts_leaves_and_decisions() {
-    let r = parity("xgboost", XGBOOST, XGBOOST_PARITY, "sha256:12729772863d8236799d18cb3dfc69bb79525ffcc61e65cc52b0c2031c2695dc");
+    let r = parity("xgboost", XGBOOST, XGBOOST_PARITY, XGBOOST_ID);
     assert!(r.rows > 200, "{r:?}");
     assert_eq!(r.leaves_differing, 0, "{r:?}");
     assert_eq!(r.flips, 0, "{r:?}");
@@ -83,7 +85,7 @@ fn the_xgboost_export_reaches_xgboosts_leaves_and_decisions() {
 
 #[test]
 fn the_lightgbm_export_matches_lightgbm_bit_for_bit() {
-    let r = parity("lightgbm", LIGHTGBM, LIGHTGBM_PARITY, "sha256:145fd3994744fa1ab581609fdc76adabd9d480bf73f00764213165a8af5e400f");
+    let r = parity("lightgbm", LIGHTGBM, LIGHTGBM_PARITY, LIGHTGBM_ID);
     assert!(r.rows > 200, "{r:?}");
     assert_eq!(r.leaves_differing, 0, "{r:?}");
     assert_eq!(r.flips, 0, "{r:?}");

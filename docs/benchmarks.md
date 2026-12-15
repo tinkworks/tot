@@ -76,7 +76,10 @@ Notes:
 - `ort-default` puts the linear and MLP graphs on CoreML, about ten times slower per decision than
   `ort` on the CPU here, while the tree ensemble runs at CPU speed. This is read from the timings, not from where `ort` reports placing each node. A consumer on macOS has to opt out.
 - Every runtime agreed with the reference to within 1.2e-6 and flipped no decision, on one machine.
-  Cross-platform agreement (x86 against ARM) is not measured here.
+  Cross-platform agreement of these runtimes (x86 against ARM) is not measured here. tot's own
+  evaluator is: [`bit_exact`](../crates/tot-model/src/bit_exact.rs) compares its raw margins bit for
+  bit with committed values on x86 and ARM Linux in every pull request
+  (the `bit-exact` job of [ci.yml](../.github/workflows/ci.yml)).
 
 ### Runtime dependencies
 
