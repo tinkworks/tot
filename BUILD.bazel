@@ -14,6 +14,7 @@ filegroup(
         [
             ".dockerignore",
             ".github/**",
+            ".template.toml",
             "AGENTS.md",
             "BUILD.bazel",
             "CHANGELOG.md",
