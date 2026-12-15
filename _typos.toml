@@ -17,4 +17,6 @@ Fo = "Fo"
 [files]
 extend-exclude = [
     "*.lock",
+    # Hex bit patterns of margins: no words in them.
+    "crates/tot-model/tests/golden/bits.json",
 ]
