@@ -2578,6 +2578,98 @@ fn secret_vs_not_dataset_loads_and_has_a_datasheet() {
     assert!(datasheet.contains("tools/datasets/gen_secret_vs_not.py"), "and its generator");
 }
 
+/// Whether `body` is all ASCII alphanumeric (or an allowed extra punctuation set) and at least
+/// `least` chars long: the shapes provider token scanners match after a prefix.
+fn token_after_prefix(value: &str, prefixes: &[&str], least: usize, extra: &[char]) -> bool {
+    prefixes.iter().any(|p| {
+        value
+            .strip_prefix(p)
+            .is_some_and(|body| body.len() >= least && body.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(&c)))
+    })
+}
+
+/// The shape rules GitHub push protection flagged for synthetic values before #71: provider
+/// token lengths/alphabets, AWS key-id bodies, and 40-character mixed-case base64 secrets. A
+/// dataset value that matches one must be shortened, marked, or moved out of the committed tree.
+fn scanner_shape(value: &str) -> Option<&'static str> {
+    let body_all = |pred: fn(char) -> bool| value.chars().all(pred);
+    let upper = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit();
+    let aws_id = ["AKIA", "ASIA", "AGPA", "AIDA", "AROA", "AIPA", "ANPA", "ANVA"]
+        .iter()
+        .find(|p| value.strip_prefix(**p).is_some_and(|b| b.len() >= 16 && b.chars().all(upper)));
+    if aws_id.is_some() {
+        return Some("AWS access key id (prefix + 16 upper/digit)");
+    }
+    if token_after_prefix(value, &["sk_live_", "sk_test_", "rk_live_", "rk_test_"], 24, &[]) {
+        return Some("Stripe key (prefix + 24+ alphanumeric)");
+    }
+    for p in ["ghp_", "gho_", "ghu_", "ghs_", "ghr_"] {
+        if token_after_prefix(value, &[p], 36, &[]) {
+            return Some("GitHub token (prefix + 36+ alphanumeric)");
+        }
+    }
+    if token_after_prefix(value, &["github_pat_"], 22, &['_']) {
+        return Some("GitHub fine-grained PAT");
+    }
+    if token_after_prefix(value, &["xoxb-", "xoxp-", "xoxa-", "xoxs-", "xoxe-"], 20, &['-']) {
+        return Some("Slack token (prefix + 20+ token chars)");
+    }
+    if token_after_prefix(value, &["AIza"], 35, &['-', '_']) || token_after_prefix(value, &["ya29."], 30, &['-', '_']) {
+        return Some("Google key/oauth token");
+    }
+    if token_after_prefix(value, &["sk-"], 48, &['-', '_']) {
+        return Some("OpenAI-style sk- key (prefix + 48+ key chars)");
+    }
+    if token_after_prefix(value, &["AGE-SECRET-KEY-1"], 58, &[]) {
+        return Some("age secret key");
+    }
+    if token_after_prefix(value, &["npm_"], 36, &[])
+        || token_after_prefix(value, &["hf_"], 34, &[])
+        || token_after_prefix(value, &["pypi-"], 50, &['-', '_'])
+        || token_after_prefix(value, &["dop_v1_"], 64, &[])
+        || token_after_prefix(value, &["shpat_"], 32, &[])
+        || token_after_prefix(value, &["glpat-"], 20, &['-', '_'])
+    {
+        return Some("provider token prefix with a realistic-length body");
+    }
+    if value.len() == 40
+        && body_all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '='))
+        && value.chars().any(|c| c.is_ascii_uppercase())
+        && value.chars().any(|c| c.is_ascii_lowercase())
+    {
+        return Some("40-character mixed-case base64 value (AWS secret access key shape)");
+    }
+    None
+}
+
+/// Every generated value in the committed dataset stays below the scanner shapes that rejected
+/// push before #71, so adding a family or editing the generator can't reintroduce one silently.
+#[test]
+fn secret_vs_not_values_stay_below_secret_scanner_shapes() {
+    let lines = repo_file("datasets/secret-vs-not/examples.jsonl");
+    let mut checked = 0_usize;
+    for line in lines.lines() {
+        let row: Value = serde_json::from_str(line).expect("example json");
+        let value = row["input"].as_str().expect("input string");
+        let id = row["id"].as_str().expect("id");
+        assert_eq!(scanner_shape(value), None, "{id}: {value:?} — {shape:?}", shape = scanner_shape(value));
+        checked += 1;
+    }
+    assert_eq!(checked, 480);
+    // The rules still catch the exact shapes that tripped push protection in #71.
+    for (bad, why) in [
+        (concat!("sk_live_", "example000000000000000000000"), "Stripe"),
+        (concat!("AKIA", "ZZZZZZZZZZZZZZZZ"), "AWS access"),
+        (concat!("rk_live_", "example000000000000000000000"), "Stripe"),
+        ("ZxZxZxZxZxZxZxZxZxZxZxZxZxZxZxZxZxZxZxZx", "40-character"),
+        (concat!("xoxb-", "0123456789abcdefghij"), "Slack"),
+        (concat!("ghp_", "0123456789abcdefghijklmnopqrstuvwxyz"), "GitHub"),
+    ] {
+        let got = scanner_shape(bad);
+        assert!(got.is_some_and(|r| r.contains(why)), "{bad}: expected {why}, got {got:?}");
+    }
+}
+
 /// The committed secret classifier (#11) reproduces its baseline report: `tot eval` on the model
 /// and the committed dataset gives the report the baseline holds, and the gate passes on it.
 #[test]
