@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       jobs:
-        description: "Comma-separated job ids (static,lint,cross,features,test,integration,coverage,build) or all"
+        description: "Comma-separated job ids (static,lint,cross,features,test,bit-exact,integration,coverage,build) or all"
         required: false
         default: all
         type: string
@@ -504,6 +504,42 @@ jobs:
           deps-key: ${{ steps.setup.outputs.deps-key }}
           deps-path: ${{ steps.setup.outputs.deps-path }}
 
+  # The same raw margins, bit for bit, on x86 and ARM (decision 0001): tot-model's `bit_exact` test
+  # compares every golden model and row with the committed bits, whose hash it pins. Nothing else
+  # here runs on ARM, and a one-bit difference there must fail the pull request, so it is a job of
+  # its own with a runner per architecture (hosted, never the VM pool: the architecture is the
+  # point). macOS arm64 runs it in `hosts.yml`, and i686 in `i686.yml`, both with the whole suite.
+  bit-exact:
+    name: bit-exact (${{ matrix.arch }})
+    if: contains(format(',{0},', inputs.jobs || github.event.client_payload.jobs || 'all'), ',bit-exact,') || (inputs.jobs || github.event.client_payload.jobs || 'all') == 'all'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, os: ubuntu-24.04 }
+          - { arch: aarch64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.event.client_payload.ref }}
+          fetch-depth: 2
+      - id: changes
+        run: scripts/ci/changes.sh
+        env:
+          EVENT: ${{ github.event_name }}
+      - if: steps.changes.outputs.rust == 'true'
+        uses: ./.github/actions/toolchain
+      - if: steps.changes.outputs.rust == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: bit-exact-${{ matrix.arch }}
+          save-if: ${{ github.event_name == 'push' }}
+      - if: steps.changes.outputs.rust == 'true'
+        run: cargo test --locked --profile ci -p tot-model bit_exact
+
   # The Postgres and Valkey backends against real servers, on every Postgres major still in
   # community support: the `*_on_test_backend` tests (which `test` runs on the fakes) on a
   # throwaway database each, PgStore's contract suite, TLS to Postgres (self-signed cert from
@@ -688,7 +724,7 @@ jobs:
   # the base it tested and whether main was red there too.
   ci:
     if: always()
-    needs: [static, lint, cross, features, semver, test, integration, coverage, build]
+    needs: [static, lint, cross, features, semver, test, bit-exact, integration, coverage, build]
     runs-on: ${{ vars.LINUX_VM_POOL && vars.LINUX_VM_POOL == github.event.pull_request.user.login && vars.LINUX_VM_POOL == github.actor && vars.LINUX_VM_POOL == github.triggering_actor && github.event.pull_request.head.repo.full_name == github.repository && format('vm-{0}-{1}-ci', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:

@@ -144,6 +144,7 @@ Keep them thin: logic stays in safe crates. None yet; to add one, follow `docs/u
 
 - `crates/tot-core` — clock, idgen, random, retry, circuitbreaker, ratelimit, kv, eventbus, paginator, stats, wait.
 - `crates/tot-tokens` — HS256 tokens.
+- `crates/tot-model` — the model format (docs/model-format.md): canonical JSON for linear models and tree ensembles, pinned by hash (`load`), and the evaluator (raw margin and explanation).
 - `crates/tot-attest` — pre-push attestations: tree key, signed statement, signer allowlist, verify; the `tot-attest` binary (docs/attest.md).
 - `crates/tot-testkit` — test support (dev-dependency only): `Scratch` directories removed on drop.
 - `crates/tot-classify` — CI change classifier (the path rules of `ci/paths.txt`, shared with `changes.sh` and `prepush.sh`; a test keeps the matchers in step), per-job inputs, audit of files tests read (`ci/runtime-reads.txt`), and of an strace log of a test run (`trace.rs`, `reads.yml` on main).
@@ -152,6 +153,7 @@ Keep them thin: logic stays in safe crates. None yet; to add one, follow `docs/u
 - `crates/tot-db` — Postgres pool + TLS (`pg.rs`, feature `postgres`), golang-migrate-compatible migrations (`migrate.rs`, files in `crates/tot-db/migrations`), `ValkeyCache` (`valkey.rs`, feature `valkey`). Features on `apps/tot`: `postgres`, `valkey`, `full`.
 - `crates/tot-jobs` — background jobs: `Store` trait with `MemStore` (`mem.rs`) and `PgStore` (`pg.rs`, feature `postgres`), `Runner` (`runner.rs`), `/metrics` families (`metrics.rs`), the `Store` contract suite (`conformance.rs`, feature `conformance`; e2e runs it against Postgres).
 - `crates/tot-client` — `HttpClient` (custom TCP+TLS connector, ALPN h2), `ws`, `loadgen`.
+- `tools/export` — offline Python exporters from XGBoost and LightGBM to the model format, and the parity goldens (docs/exporters.md); never needed at run time.
 - `apps/tot` — CLI; one module per subcommand under `src/cmd/`.
 - `scripts/template/strip.py` — drops optional components (`--list`); their lines carry `strip:<component>` markers or are edits in `strip.py`, and `strip-check.sh` fails on a leftover (docs/strip.md).
 - `scripts/prepush.sh` — the pre-push gate: CI's commands for what changed (hook: `make hooks`).

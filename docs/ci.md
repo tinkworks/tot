@@ -25,8 +25,8 @@ How CI is laid out, what a red main means and how to forward-fix it.
   (`rust_jobs_scripts_are_rust`). Reads it can't see in the source, through a variable, are declared in
   `ci/runtime-reads.txt`. On main, the `Reads` workflow runs the tests under strace and fails on
   each path a test read that the scan and the declarations miss (`tot-classify trace`).
-- **Left to main**: a pull request gets `static`, `lint`, `cross` and `test`
-  (Linux, default features). These run after the merge instead, and what they catch is fixed forward:
+- **Left to main**: a pull request gets `static`, `lint`, `cross`, `test`
+  (Linux, default features) and `bit-exact` (below). These run after the merge instead, and what they catch is fixed forward:
   - `features`: every feature combination
   - `integration`: every supported Postgres major, and Valkey
   - `coverage`
@@ -49,7 +49,11 @@ How CI is laid out, what a red main means and how to forward-fix it.
   shell scripts and their tests, spelling, links, `cargo deny` and `cargo shear`. They run at the same
   time on one runner (`scripts/ci/together.sh`), each with its own output and its own error, and all
   of them finish even when one fails. They share a job because every job waits for a runner: a pull
-  request uses five (`static`, `lint`, `cross`, `test`, `ci`).
+  request uses five (`static`, `lint`, `cross`, `test`, `ci`), and `bit-exact` two more.
+- **`bit-exact`** runs tot-model's `bit_exact` test on x86 and ARM Linux (`ubuntu-24.04`,
+  `ubuntu-24.04-arm`): every golden model and row must give the committed raw margin bits, pinned by
+  hash (`crates/tot-model/tests/golden/bits.json`). macOS arm64 (`hosts.yml`) and i686 (`i686.yml`)
+  run it with the whole suite.
 - **`cross`** lints the macOS and Windows code and runs the loom tests. `lint` and `test` decide when a
   pull request is done, so what needs neither's build runs beside them.
 - **`semver`** gets a runner only once a crate has a release. `static` looks that up, so from then on
@@ -149,7 +153,7 @@ REPO=owner/name EXPLAIN_RED_DIR=../explain-red scripts/ci/explain-red.sh <run-id
 `scripts/ci/explain-red.test.sh` and `scripts/ci/explain-red-issue.test.sh`, use a throwaway
 repository, saved API answers, stand-in checks and a fake `gh` that keeps issues in a folder.
 
-Job ids: `ci`: `static`, `lint`, `cross`, `features`, `test`, `integration`, `coverage`,
+Job ids: `ci`: `static`, `lint`, `cross`, `features`, `test`, `bit-exact`, `integration`, `coverage`,
 `build`. `hosts`: `macos`, `windows`. `reads`: `reads`.
 Several at once: `static,lint`; everything: `all`.
 

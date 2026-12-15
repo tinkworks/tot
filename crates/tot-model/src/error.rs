@@ -1,0 +1,54 @@
+//! Why a model file was refused, and why an input could not be evaluated.
+
+use crate::file::FORMAT;
+
+/// Why a model file was refused. Loading returns one of these for any input; it never panics.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum LoadError {
+    /// The file, or a count in it, is over its [`Limits`](crate::Limits) bound.
+    #[error("model {what} is over the limit of {limit}")]
+    TooLarge { what: &'static str, limit: u64 },
+    /// The file could not be read.
+    #[error("model file: {0}")]
+    Io(String),
+    /// Not JSON, or not JSON of the model's shape: a missing, unknown or duplicate field, a wrong
+    /// type, a number out of range, trailing data.
+    #[error("model JSON: {0}")]
+    Json(String),
+    /// The `format` field names a version this code does not read.
+    #[error("model format {found} is not supported (this reads {FORMAT})")]
+    UnsupportedFormat { found: u64 },
+    /// Valid JSON of the right shape that breaks a rule of the format. `at` says where, as a path
+    /// (`model.trees.trees[3].nodes[5]`).
+    #[error("model {at}: {reason}")]
+    Invalid { at: String, reason: String },
+    /// The file's id is `actual`, not the pinned `expected`.
+    #[error("model id is {actual}, but {expected} is pinned")]
+    HashMismatch { expected: String, actual: String },
+    /// A pin that is not `sha256:` and 64 lowercase hex digits.
+    #[error("model id {0:?} is not `sha256:` and 64 lowercase hex digits")]
+    BadId(String),
+}
+
+/// Why an input could not be evaluated. Evaluation returns one of these for any input; it never
+/// panics.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum EvalError {
+    /// The input does not have one value per feature.
+    #[error("input has {got} features, the model takes {expected}")]
+    WrongLength { expected: usize, got: usize },
+    /// A feature is `+inf` or `-inf`, or, under `input_precision` `"f32"`, finite but too large
+    /// to be an `f32` (it rounds to an infinity). Features are finite, or NaN for a missing value.
+    #[error("feature {feature} is infinite")]
+    Infinite { feature: usize },
+    /// A feature is NaN (missing), and the model is linear: only trees route missing values.
+    #[error("feature {feature} is missing (NaN), and a linear model has no rule for a missing value")]
+    Missing { feature: usize },
+    /// The sum overflowed to an infinity.
+    #[error("the margin is not finite")]
+    MarginNotFinite,
+    /// A node index the loader should have refused. Never returned for a loaded model; it stands
+    /// where an index would otherwise panic.
+    #[error("tree {tree} reaches node {node}, which does not exist")]
+    Corrupt { tree: usize, node: usize },
+}

@@ -4,6 +4,7 @@ name: i686
 # Runs the unit tests of the crates that parse untrusted sizes or build for small targets on
 # i686 Linux, weekly and on demand: a width bug surfaces here, not in a user's build. Their size
 # math is also linted with `clippy::arithmetic_side_effects` (AGENTS.md). Add a crate to `crates`.
+# tot-model's `bit_exact` test runs here too: 32-bit x86 must give the same margin bits as 64-bit.
 on:
   schedule:
     - cron: "41 5 * * 1"
@@ -39,6 +40,7 @@ jobs:
           set -euo pipefail
           crates=(
             tot-core
+            tot-model
             tot-tokens
           )
           args=()
