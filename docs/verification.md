@@ -57,6 +57,21 @@ git diff --name-only --no-renames origin/main... | scripts/ci/changes.sh --stdin
 
 There is no pre-push hook in this repository yet; run the line for what you changed.
 
+## Properties checked
+
+The tear property tests (`props` modules, fixed seed on PRs, 50,000 random-seed cases
+nightly), by area:
+
+| Area | Properties |
+| --- | --- |
+| Model (`tot_model::props`, `features::props`) | generated models load, round-trip through the canonical form and explain their margin; decisions are deterministic; an `f32` model reads inputs rounded to `f32`; random and mutated bytes never panic the loader; canonical numbers read back exactly; on arbitrary bytes and assembled pieces every feature is finite and non-negative, ratios and shares at most 1, the same bits twice, a `Candidate` agreeing with `extract`, and bytes past the caps changing only `len_truncated` and `utf8_valid` |
+| Report (`tot_model::metrics::props`) | finite rows report deterministically and in any row order; confusion counts, ratios, calibration bins and costs keep their identities exactly; each slice column partitions the rows; non-finite margins, thresholds and costs, negative costs and duplicate slices are refused; a report file round-trips through its JSON and matches itself |
+| Dataset (`tot_core::dataset::props`) | arbitrary bytes and assembled JSON lines never panic either parser; parsed examples keep unique non-empty ids, known labels and the configured bounds; the canonical form re-parses to the same examples under the same version id; the id is deterministic and covers the header, the inputs and the meta |
+| Tokens (`tot_tokens`) | a signed token verifies, and any one-byte change rejects |
+| Paginator, retry (`tot_core`) | a cursor round-trips and garbage never panics; walking the pages visits every item once; the base delay is total over its input range and capped |
+| Attestations (`tot_attest`) | any change to the tree moves the key and order does not; a statement round-trips and a changed byte never reads back the same |
+| CI classification (`tot_classify`) | a path set needs Rust iff any of its paths does; trace parsing never panics and keeps only repository paths; the reads scan never panics and stays inside the repository |
+
 ## TLA+: designs before code
 
 A design with several actors that can crash, retry or time out has interleavings no test run

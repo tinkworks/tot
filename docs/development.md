@@ -151,8 +151,10 @@ Code whose correctness is a rule over every input, or over every sequence of act
 tests, in a `props` (properties) or `model` (action sequences) module:
 
 - **Properties**: parsers and codecs round-trip and never panic on garbage
-  (`tot-core` `paginator`), a computation is total over its whole input range (`retry`), a token
-  verifies and rejects any one-byte change (`tot-tokens`).
+  (`tot-core` `paginator`, `dataset`), a computation is total over its whole input range
+  (`retry`), a report's identities hold in any row order (`tot-model` `metrics`), a token
+  verifies and rejects any one-byte change (`tot-tokens`). The full list is in
+  [verification.md](verification.md#properties-checked).
 - **Model tests**: a generated sequence of actions and fake-clock jumps against the real type,
   checking after every step only the facts the type exposes, never a shadow re-implementation
   (`circuitbreaker`, `ratelimit`). Bias the action generator toward edges: bursts, cancels
