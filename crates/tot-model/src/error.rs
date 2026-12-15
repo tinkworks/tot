@@ -37,7 +37,8 @@ pub enum EvalError {
     /// The input does not have one value per feature.
     #[error("input has {got} features, the model takes {expected}")]
     WrongLength { expected: usize, got: usize },
-    /// A feature is `+inf` or `-inf`. Features are finite, or NaN for a missing value.
+    /// A feature is `+inf` or `-inf`, or, under `input_precision` `"f32"`, finite but too large
+    /// to be an `f32` (it rounds to an infinity). Features are finite, or NaN for a missing value.
     #[error("feature {feature} is infinite")]
     Infinite { feature: usize },
     /// A feature is NaN (missing), and the model is linear: only trees route missing values.

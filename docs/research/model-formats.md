@@ -18,7 +18,7 @@ docs. Where the table says "#2", the number comes from that prototype.
 
 ## The options
 
-| Option | Models | Format a consumer ships | Pure Rust? | Speed (CPU, one decision) | Binary size | Same answer everywhere | Explaining a decision | Format stability | License | Maintenance (2026-12-13) |
+| Option | Models | Format shipped | Pure Rust? | Speed (CPU, one decision) | Binary size | Same answer everywhere | Explaining a decision | Format stability | License | Maintenance (2026-12-13) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Own tree and linear evaluator** in tot | Trees (GBDT, forests), linear, logistic | XGBoost JSON [x1], LightGBM text [l1], or ONNX-ML `TreeEnsemble` [o1], parsed by tot | Yes, no new dependency beyond a JSON or protobuf parser | A tree walk per tree, no allocation; expected fastest for small models, #2 | Smallest: only tot's own code | Yes by construction: integer and float compares, sums in a fixed order, no SIMD dispatch | Best: linear contributions are exact (weight times value); trees get the path and exact TreeSHAP [t1], which tot would implement and test | Ours to keep; readers must follow upstream changes (XGBoost dropped its JSON schema file in 3.2 though the schema did not change [x1]) | Ours (MIT OR Apache-2.0) | Ours to maintain, fuzz and prove (parsers are fuzzed, AGENTS.md) |
 | **`lightgbm3`** 1.0.11 (2026-09-08) [c1] | LightGBM trees | LightGBM text model | No: builds LightGBM's C++ from source (cmake, clang, libclang) | Native LightGBM predictor, #2 | Adds the LightGBM library, #2 | Training needs `deterministic=true` and even then varies by version, compiler and system [l1]; prediction from a saved model: #2 | LightGBM's `predict_contrib` gives TreeSHAP values [l1]; the crate exposes it as `PredictType::Contrib` [c1] | LightGBM's own text format, read by later versions | MIT (crate and LightGBM) | One maintainer; the older `lightgbm` crate is unmaintained (last 2021) |
@@ -32,14 +32,14 @@ docs. Where the table says "#2", the number comes from that prototype.
 Not in the table: `leaves` (0.5.0, 2020), `treelite` (0.1.3, 2021) and `wonnx` (0.5.1, 2023)
 have had no release in years [c11]. `gbdt` (0.1.3, 2024) trains and predicts trees in pure Rust
 but is quiet. `perpetual` (2.5.0, Apache-2.0) and `forust-ml` (0.8.1, Apache-2.0) train gradient-
-boosted trees in Rust [c11]; they matter for how a consumer trains, not for how tot runs a model.
+boosted trees in Rust [c11]; they matter for how a model is trained, not for how tot runs a model.
 
-## How a consumer trains and ships a model
+## How a model is trained and shipped
 
 - **Trees, own evaluator.** Train wherever is convenient (LightGBM or XGBoost in Python, or
   `perpetual` in Rust), save the native file, ship it beside the binary. tot reads it at start-up.
   Private weights stay a private file; the open code never changes.
-- **Native bindings.** The same files, but the consumer's build needs a C++ toolchain
+- **Native bindings.** The same files, but the build needs a C++ toolchain
   (`lightgbm3`) or a downloaded shared library (`xgb`), and so does every platform it ships to.
 - **ONNX.** Train in any framework, convert (skl2onnx, onnxmltools, `torch.onnx`), check the
   converted model against the original's predictions, ship the `.onnx`. One format for trees,
@@ -49,7 +49,7 @@ boosted trees in Rust [c11]; they matter for how a consumer trains, not for how 
   check.
 - **Rust-native nets (`candle`, `burn`).** Train in Rust or export from PyTorch. With `candle` the
   architecture is Rust code and only the weights ship; with `burn-onnx` the model becomes generated
-  Rust in the consumer's crate, which publishes the architecture with the open code (the weights
+  Rust in the loading crate, which publishes the architecture with the open code (the weights
   stay a separate file).
 - **`linfa` or `smartcore`.** Train and serialize in Rust; the file is only readable by the same
   crate version, so an upgrade means retraining or a migration.
@@ -79,7 +79,8 @@ Answered by the owner on 2026-12-15; the answers are in
   a decision across its threshold?
 - Which model families come first: trees and linear only, or small nets too? Trees alone make the
   own evaluator enough; nets bring in a runtime.
-- May consumers train in Python, or does tot also own a Rust training path?
+- May tot train in Python, or does tot also own a Rust training path? (Per #33, tot trains the
+  secret classifier, not its consumers.)
 - One format for everything (ONNX) or a native format per family (XGBoost JSON, LightGBM text,
   safetensors)?
 - Is a build-time download (`ort`, `xgb`) acceptable for Bazel and grotz, which want hermetic

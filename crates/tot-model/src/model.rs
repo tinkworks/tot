@@ -210,8 +210,11 @@ impl Model {
             return Err(EvalError::WrongLength { expected: self.features(), got: x.len() });
         }
         let linear = matches!(self.file.model, Body::Linear(_));
+        let precision = self.file.input_precision;
         for (feature, v) in x.iter().enumerate() {
-            if v.is_infinite() {
+            // Checked as read: under f32, a finite value past f32::MAX + half an ulp reads as an
+            // infinity, which XGBoost refuses when it builds a DMatrix.
+            if precision.read(*v).is_infinite() {
                 return Err(EvalError::Infinite { feature });
             }
             if linear && v.is_nan() {
@@ -223,8 +226,9 @@ impl Model {
 }
 
 /// Walks tree `t` from its root to a leaf, reading each value at precision `p` and calling `step`
-/// for each split, and returns the leaf's index and value. A loop, not recursion: the loader bounded the depth and made every child
-/// come after its parent, so it ends within `nodes.len()` steps.
+/// for each split, and returns the leaf's index and value. A loop, not recursion: the loader
+/// bounded the depth and made every child come after its parent, so it ends within `nodes.len()`
+/// steps.
 fn walk(t: usize, nodes: &[Node], x: &[f64], p: Precision, mut step: impl FnMut(Step)) -> Result<(u32, f64), EvalError> {
     let mut i: u32 = 0;
     for _ in 0..=nodes.len() {
@@ -357,9 +361,12 @@ mod tests {
         let Explanation::Trees { paths, .. } = e.explanation else { panic!("trees") };
         assert_eq!(paths[0].steps[0].value, 0.5);
         assert_eq!(paths[0].steps[0].went, Side::Right);
-        // Past the f32 range a value rounds to an infinity and routes as one; NaN stays missing.
-        assert_eq!(f32_model.margin(&[1e300]).map(f64::to_bits), Ok(0xBFD3_3333_3333_3334));
-        assert_eq!(f32_model.margin(&[-1e300]).map(f64::to_bits), Ok(0x3FD3_3333_3333_3334));
+        // Past the f32 range a value reads as an infinity, which is refused like one; NaN stays
+        // missing. An f64 model takes the same value as a finite number.
+        assert_eq!(f32_model.margin(&[1e300]), Err(EvalError::Infinite { feature: 0 }));
+        assert_eq!(f32_model.margin(&[-1e300]), Err(EvalError::Infinite { feature: 0 }));
+        assert_eq!(f32_model.evaluate(&[1e300]), Err(EvalError::Infinite { feature: 0 }));
+        assert!(f64_model.margin(&[1e300]).is_ok());
         assert_eq!(f32_model.margin(&[f64::NAN]).map(f64::to_bits), Ok(0x3FD3_3333_3333_3334));
     }
 
@@ -377,9 +384,43 @@ mod tests {
         assert_eq!(f64_model.margin(&[0.1]).map(f64::to_bits), Ok((0.5f64 * 0.1 + 0.25).to_bits()));
         let e = f32_model.evaluate(&[0.1]).expect("evaluate");
         assert_eq!(e.explanation, Explanation::Linear { bias: 0.25, contributions: vec![0.5 * f64::from(0.1f32)] });
-        // A value past the f32 range reads as an infinity, so the margin overflows.
-        assert_eq!(f32_model.margin(&[1e300]), Err(EvalError::MarginNotFinite));
+        // A value past the f32 range reads as an infinity, which is refused as an input.
+        assert_eq!(f32_model.margin(&[1e300]), Err(EvalError::Infinite { feature: 0 }));
+        assert_eq!(f32_model.evaluate(&[-1e300]), Err(EvalError::Infinite { feature: 0 }));
         assert!(f64_model.margin(&[1e300]).is_ok());
+    }
+
+    /// `f32::MAX` is accepted; the first `f64` that rounds to infinity is refused (ties to even
+    /// round `f32::MAX + half an ulp` up, so that value is the boundary). Trees and linear models
+    /// agree, and the feature index is named.
+    #[test]
+    fn f32_precision_refuses_the_first_value_that_rounds_to_infinity() {
+        let max = f64::from(f32::MAX);
+        let half_ulp = 2f64.powi(103); // an f32 ulp at the top of the range is 2^104
+        let first_inf = max + half_ulp;
+        let below = first_inf.next_down();
+        assert!(Precision::F32.read(first_inf).is_infinite());
+        assert_eq!(Precision::F32.read(below), max);
+        let linear = |p: &str| {
+            format!(
+                r#"{{"format":1,"features":2,"input_precision":"{p}","margin_threshold":0.0,"model":{{"linear":{{"bias":0.0,"weights":[0.0,0.0]}}}}}}"#
+            )
+        };
+        let f32_linear = pinned(&linear("f32"));
+        let f32_trees = stump("f32");
+        for x in [max, below, -max, -below] {
+            assert!(f32_trees.margin(&[x]).is_ok(), "{x}");
+            assert!(f32_trees.evaluate(&[x]).is_ok(), "{x}");
+            assert!(f32_linear.margin(&[0.0, x]).is_ok(), "{x}");
+        }
+        for x in [first_inf, -first_inf, f64::MAX] {
+            assert_eq!(f32_trees.margin(&[x]), Err(EvalError::Infinite { feature: 0 }), "{x}");
+            assert_eq!(f32_trees.evaluate(&[x]), Err(EvalError::Infinite { feature: 0 }), "{x}");
+            assert_eq!(f32_linear.margin(&[0.0, x]), Err(EvalError::Infinite { feature: 1 }), "{x}");
+            assert_eq!(f32_linear.evaluate(&[0.0, x]), Err(EvalError::Infinite { feature: 1 }), "{x}");
+        }
+        // An f64 model takes all of them.
+        assert!(pinned(&linear("f64")).margin(&[0.0, first_inf]).is_ok());
     }
 
     #[test]

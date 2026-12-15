@@ -4,4 +4,7 @@ exports_files(["Cargo.toml"])
 
 tot_library(
     name = "tot-core",
+    dev_deps = [
+        "//crates/tot-testkit",
+    ],
 )

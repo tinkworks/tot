@@ -56,7 +56,8 @@ Every number is finite. Integers are written without a fraction or exponent.
 ## Evaluation
 
 The input is one `f64` per feature: a finite number, or NaN for a missing value. Infinities are
-refused, and so is a missing value for a linear model, which has no rule for one.
+refused (under `f32`, so is a finite value that rounds to one, see below), and so is a missing
+value for a linear model, which has no rule for one.
 
 Each value is first read at the model's `input_precision` (below); `x[i]` here is the value as
 read.
@@ -90,9 +91,12 @@ trees (Saabas or SHAP) needs a value on every internal node, which this version 
 - **`"f32"`:** each value is first rounded to the nearest `f32` (round to nearest, ties to even:
   Rust's `x as f32`) and widened back to `f64`. That is what XGBoost does before it compares a
   value with a split, so an `f64` input just below an `f32` threshold `t`, which rounds up to `t`,
-  goes right in both, where an `f64` reading would send it left. A value past the `f32` range rounds
-  to an infinity, as in XGBoost: a split sends it right (`+∞`) or left (`-∞`), and in a linear model
-  the margin is not finite, which is an error. NaN stays NaN, a missing value.
+  goes right in both, where an `f64` reading would send it left. A finite value that rounds to an
+  infinity as an `f32` (anything from `f32::MAX` plus half an `f32` step up, such as `1e300`) is
+  refused as an infinite input, in trees and linear models alike, naming the feature. XGBoost
+  refuses it too when it builds a `DMatrix` ("Input data contains `inf` or a value too large");
+  only its `inplace_predict` skips that check. `f32::MAX` itself is accepted. NaN stays NaN, a
+  missing value.
 
 The rule is the same for both kinds of model: round each input, then compute in `f64` exactly as
 above. For a linear model that means `f64` products of the rounded inputs, not `f32` arithmetic.
@@ -155,10 +159,11 @@ versions; it never guesses at newer ones.
 
 ## Identity: the canonical form and the id
 
-A model's id is `sha256:` and 64 lowercase hex digits: the SHA-256 of three things, in order, the
-same structure as a dataset's id ([#40](https://github.com/tinkworks/tot/issues/40)): a tag line, a
-one-line canonical form, `sha256:` and hex. The byte rules of the canonical forms differ (this one
-escapes strings with its own printer, not serde_json), so only the structure is shared:
+A model's id is `sha256:` and 64 lowercase hex digits: the SHA-256 of three things, in order. A
+dataset's id ([#40](https://github.com/tinkworks/tot/issues/40), `docs/datasets.md`) also starts with
+a domain tag line and is written `sha256:` and hex, but it hashes a header line and then one line
+per example, where this one hashes a single line. The byte rules differ too (this one escapes
+strings with its own printer, not serde_json), so only the tag line and the id's form are shared:
 
 1. the domain tag `tot-model-v1` and `\n`, so a model's id can't equal a hash of the same bytes made
    for another purpose (a dataset's tag is `tot-dataset-v1`);

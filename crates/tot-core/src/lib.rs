@@ -6,6 +6,7 @@
 pub mod cache;
 pub mod circuitbreaker;
 pub mod clock;
+pub mod dataset;
 pub mod eventbus;
 pub mod idgen;
 pub mod kv;

@@ -2,8 +2,8 @@
 
 This or that: small, fast decision models in Rust that classify, score and detect. No LLMs.
 
-tot: runtime and eval harness for small decision models; erk, mek and maybe waaagh ship their
-own. Nothing works yet.
+Small decision models: datasets, model files, recipes, evals. It owns the secret-vs-not
+dataset and models erk uses (#33). Thresholds: open (#13). Nothing works yet.
 
 Never break:
 
