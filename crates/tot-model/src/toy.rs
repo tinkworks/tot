@@ -8,8 +8,8 @@
 
 use crate::{DEFAULT_DRIVERS, Decision, Driver, EvalError, Explanation, Limits, LoadedModel, Model, ModelId, id_of, load};
 
-const TOY: &str = include_str!("../tests/golden/toy.json");
-const TOY_ID: &str = "sha256:ffd8826f2cba14c9b20f651911497b223d7f9b1b43aac320493449dabb182edc";
+pub(crate) const TOY: &str = include_str!("../tests/golden/toy.json");
+pub(crate) const TOY_ID: &str = "sha256:ffd8826f2cba14c9b20f651911497b223d7f9b1b43aac320493449dabb182edc";
 
 /// A token, described by the features the toy model reads.
 struct Token {

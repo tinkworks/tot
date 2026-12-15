@@ -14,11 +14,16 @@
 //! Every model, a loaded file or a typed wrapper around one, implements [`Model`]: features in, a
 //! [`Decision`] out. A decision is made only from its [`Explanation`], whose sum is its margin
 //! (docs/explanations.md).
+//!
+//! [`metrics`] scores a model on labeled rows: precision, recall, F1, ROC and PR curves, calibration
+//! and cost, per slice (docs/evals.md), with probabilities from [`math`]'s own `exp`.
 
 mod decision;
 mod error;
 mod file;
 mod id;
+pub mod math;
+pub mod metrics;
 mod model;
 
 pub use decision::{DEFAULT_DRIVERS, Decision, Driver, ExplainConfig, Explanation, Model, Step, TreePath};

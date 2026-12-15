@@ -1,0 +1,12 @@
+[
+  {"features": [40, 5.2, 1], "label": "secret", "meta": {"source": "config"}},
+  {"features": [32, 4.0, 0], "label": "secret", "meta": {"source": "config"}},
+  {"features": [20, 3.0, 0], "label": "secret", "meta": {"source": "code"}},
+  {"features": [12, 2.5, 0], "label": "not-secret", "meta": {"source": "code"}},
+  {"features": [36, 4.2, 0], "label": "not-secret", "meta": {"source": "code"}},
+  {"features": [8, 2.0, 0], "label": "not-secret", "meta": {"source": "config"}},
+  {"features": [24, 3.6, 1], "label": "secret", "meta": {}},
+  {"features": [10, 3.0, 0], "label": "not-secret", "meta": {}},
+  {"features": [20, 3.0, 0], "label": "not-secret", "meta": {"source": "config"}},
+  {"features": [16, 1.0, 0], "label": "not-secret", "meta": {"source": "code"}}
+]
