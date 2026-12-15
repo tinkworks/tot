@@ -1964,6 +1964,140 @@ fn eval_writes_the_report_with_out() {
     assert_eq!(std::fs::read(&path).expect("report written"), stdout.stdout);
 }
 
+// `tot eval --save` and `--accept`: the report file and the baseline next to the model
+// (docs/evals.md, "Report files and baselines"). The model is copied into a scratch directory so
+// its `model.eval/` lands there.
+
+const EVAL_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// `tot eval` with `args` and the date pinned to `epoch` (`SOURCE_DATE_EPOCH`), from the
+/// repository root.
+fn tot_eval_at(epoch: u64, args: &[&str]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
+        .current_dir(repo_root())
+        .env("SOURCE_DATE_EPOCH", epoch.to_string())
+        .arg("eval")
+        .args(args)
+        .output()
+        .expect("tot eval")
+}
+
+/// Copies the fixture model into `dir` and returns its path.
+fn eval_model_in(dir: &std::path::Path) -> String {
+    std::fs::create_dir_all(dir).expect("mkdir model dir");
+    let path = dir.join("model.json");
+    std::fs::write(&path, repo_file(EVAL_MODEL)).expect("copy model");
+    path.to_str().expect("utf-8 path").to_owned()
+}
+
+/// `--save` writes `<model>.eval/report.json`, the committed golden byte for byte (keys sorted,
+/// the date from `SOURCE_DATE_EPOCH`, the commit from `--commit`), and reads it back: the file
+/// parses to the report `--format json` prints, and stdout is what it is without `--save`. A new
+/// date changes one line. To change the golden on purpose, run the command in the assertion's
+/// message with `SOURCE_DATE_EPOCH=1765800000` and copy `model.eval/report.json`.
+#[test]
+fn eval_saves_a_report_file_and_reads_it_back() {
+    use tot_model::metrics::Report;
+    use tot_model::metrics::file::ReportFile;
+    let tmp = tot_testkit::Scratch::new("e2e-eval-save");
+    let model = eval_model_in(&tmp.join("m"));
+    let args = [&model, EVAL_DATASET, "--positive", "secret", "--fp-cost", "1", "--fn-cost", "5", "--slice", "source", "--format", "json"];
+    let save = [&args[..], &["--save", "--commit", EVAL_COMMIT]].concat();
+    let out = tot_eval_at(1_765_800_000, &save);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let path = tmp.join("m/model.eval/report.json");
+    assert_eq!(String::from_utf8_lossy(&out.stderr), format!("wrote {}\n", path.display()));
+    assert!(!tmp.join("m/model.eval/baseline.json").exists(), "--save accepts nothing");
+    let written = std::fs::read_to_string(&path).expect("report file");
+    assert_eq!(written, repo_file("apps/tot/tests/eval/report-file.json"), "tot eval {}", save.join(" "));
+
+    let plain = tot_eval(&args);
+    assert_eq!(out.stdout, plain.stdout, "--save leaves stdout alone");
+    let printed: Report = serde_json::from_slice(&plain.stdout).expect("json report");
+    let file = ReportFile::parse(written.as_bytes()).expect("the file reads back");
+    assert_eq!(file.report, printed, "round trip");
+    assert_eq!(file.to_json(), written);
+    assert_eq!((file.date.as_str(), file.commit.as_deref()), ("2025-12-15T12:00:00Z", Some(EVAL_COMMIT)));
+
+    let later = tot_eval_at(1_765_900_000, &save);
+    assert!(later.status.success(), "{}", String::from_utf8_lossy(&later.stderr));
+    let again = std::fs::read_to_string(&path).expect("report file");
+    let changed: Vec<(&str, &str)> = written.lines().zip(again.lines()).filter(|(a, b)| a != b).collect();
+    assert_eq!(changed, [("  \"date\": \"2025-12-15T12:00:00Z\",", "  \"date\": \"2025-12-16T15:46:40Z\",")]);
+}
+
+/// `--accept` saves the report and makes it the baseline in one command. A later `--save` on
+/// another dataset version is flagged as not comparable with the baseline, which stays; accepting
+/// replaces it and says what it replaced. An unreadable baseline stops `--save`; `--accept`
+/// replaces it.
+#[test]
+fn eval_accept_records_a_baseline() {
+    use tot_model::metrics::file::ReportFile;
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).into_owned();
+    let tmp = tot_testkit::Scratch::new("e2e-eval-accept");
+    let model = eval_model_in(&tmp.join("m"));
+    let report = tmp.join("m/model.eval/report.json");
+    let baseline = tmp.join("m/model.eval/baseline.json");
+    let run = |dataset: &str, flags: &[&str]| {
+        tot_eval_at(1_765_800_000, &[&[model.as_str(), dataset, "--positive", "secret", "--commit", EVAL_COMMIT], flags].concat())
+    };
+
+    let out = run(EVAL_DATASET, &["--accept"]);
+    assert!(out.status.success(), "{}", err(&out));
+    assert_eq!(err(&out), format!("wrote {}\naccepted {}\n", report.display(), baseline.display()));
+    let accepted = std::fs::read(&baseline).expect("baseline");
+    assert_eq!(accepted, std::fs::read(&report).expect("report"), "the baseline is the report");
+    let fixture = ReportFile::parse(&accepted).expect("baseline reads back");
+
+    let lines = concat!(
+        "{\"id\":\"a\",\"input\":\"AKIAZZZZEXAMPLE00001\",\"label\":\"secret\",\"meta\":{\"name\":\"password\"}}\n",
+        "{\"id\":\"b\",\"input\":\"hello world\",\"label\":\"not_secret\"}\n",
+    );
+    let other = eval_dataset(&tmp.join("other"), lines);
+    let out = run(&other, &["--save"]);
+    assert!(out.status.success(), "{}", err(&out));
+    let warning = format!(
+        "warning: the baseline {} is for dataset {}, not this report's; they can't be compared until one is accepted (--accept)",
+        baseline.display(),
+        fixture.report.dataset
+    );
+    assert!(err(&out).contains(&warning), "{}", err(&out));
+    assert_eq!(std::fs::read(&baseline).expect("baseline"), accepted, "--save leaves the baseline");
+    let saved = ReportFile::parse(&std::fs::read(&report).expect("report")).expect("report reads back");
+    assert_eq!(
+        saved.check_matches(&fixture.report.model, &fixture.report.dataset).map_err(|e| e.to_string()),
+        Err(format!("it is for dataset {}, not {}", saved.report.dataset, fixture.report.dataset))
+    );
+
+    let out = run(&other, &["--accept"]);
+    assert!(out.status.success(), "{}", err(&out));
+    assert!(err(&out).contains(&format!("note: it replaces a baseline for dataset {}", fixture.report.dataset)), "{}", err(&out));
+    assert_eq!(std::fs::read(&baseline).expect("baseline"), std::fs::read(&report).expect("report"));
+
+    std::fs::write(&baseline, "{\"format\": 9}").expect("corrupt the baseline");
+    let out = run(EVAL_DATASET, &["--save"]);
+    assert_eq!(out.status.code(), Some(1), "{}", err(&out));
+    assert!(err(&out).contains("report file format 9 is not one this tot reads (1); fix it, or replace it with --accept"), "{}", err(&out));
+    let out = run(EVAL_DATASET, &["--accept"]);
+    assert!(out.status.success(), "{}", err(&out));
+    assert!(err(&out).contains("note: it replaces an unreadable baseline"), "{}", err(&out));
+    assert_eq!(std::fs::read(&baseline).expect("baseline"), accepted, "the same report as the first accept");
+}
+
+/// `--commit` must be a full commit id, and only goes with `--save` or `--accept`.
+#[test]
+fn eval_refuses_a_bad_commit() {
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).into_owned();
+    let tmp = tot_testkit::Scratch::new("e2e-eval-commit");
+    let model = eval_model_in(&tmp.join("m"));
+    let out = tot_eval_at(0, &[&model, EVAL_DATASET, "--positive", "secret", "--save", "--commit", "HEAD"]);
+    assert_eq!(out.status.code(), Some(1), "{}", err(&out));
+    assert!(err(&out).contains("--commit \"HEAD\" is not a full commit id"), "{}", err(&out));
+    assert!(!tmp.join("m/model.eval").exists(), "nothing written");
+    let out = tot_eval_at(0, &[&model, EVAL_DATASET, "--positive", "secret", "--commit", EVAL_COMMIT]);
+    assert_eq!(out.status.code(), Some(2), "{}", err(&out));
+}
+
 /// README "Commands" names every `tot` subcommand and no other: a hand-kept table that mirrors the
 /// code drifts unless something checks it (AGENTS.md, "Layout").
 #[test]

@@ -6,14 +6,16 @@ calibration (a reliability table and the Brier score), and the cost of the error
 They are reported for one model on one dataset version, for all rows and per slice. The code is
 `tot_model::metrics` (`crates/tot-model/src/metrics.rs`); this page is the specification.
 
-Report files and baselines are [#7](https://github.com/tinkworks/tot/issues/7), the CI regression
-gate [#8](https://github.com/tinkworks/tot/issues/8).
+Report files and baselines ([#7](https://github.com/tinkworks/tot/issues/7)) are
+[below](#report-files-and-baselines); the CI regression gate that compares a report with its
+baseline is [#8](https://github.com/tinkworks/tot/issues/8).
 
 ## `tot eval`
 
 ```
 tot eval MODEL DATASET --positive LABEL [--threshold T] [--fp-cost C --fn-cost C]
          [--slice COLUMN]... [--format text|json] [--out FILE]
+         [--save | --accept] [--commit SHA]
 ```
 
 Loads a model file ([model-format.md](model-format.md)) and a dataset, its directory or its
@@ -32,6 +34,9 @@ features are `tot_model::features` ([features.md](features.md)), scored through 
   section.
 - `--slice` takes a `meta` column and can be repeated; the context keys are columns too.
 - `--format text` (the default) or `json`, to stdout or to `--out` (written atomically).
+- `--save` also writes the report file next to the model and reads it back; `--accept` does that
+  and records it as the baseline ([below](#report-files-and-baselines)). `--commit` names the
+  commit in the file and goes only with one of them.
 
 A malformed dataset line is refused naming its line; an empty dataset is reported (every rate
 `null`, see the degenerate cases below). Errors exit 1, usage errors 2. The output depends only on
@@ -181,3 +186,78 @@ The same rows give the same report, to the bit, on every run and platform, whate
 ```
 
 `costs` is `null` and each `cost` is absent when no costs are given.
+
+## Report files and baselines
+
+`tot eval --save` keeps the report in a file next to the model, `--accept` records it as the
+baseline: the last report accepted, which the regression gate (#8) compares new reports with. The
+code is `tot_model::metrics::file`.
+
+| File | What |
+| --- | --- |
+| `<model>.eval/` | The model's eval directory: the model file's path with its extension replaced by `.eval` (`models/secret.json` → `models/secret.eval/`). |
+| `<model>.eval/report.json` | The last report saved (`--save` or `--accept`). |
+| `<model>.eval/baseline.json` | The last report accepted (`--accept`): byte for byte the `report.json` written with it. Commit it with the model, so a review sees what an accept changed. |
+
+Both are written atomically. After writing `report.json`, `tot eval` reads it back, checks it and
+refuses to go on unless it reads back equal to what was written. Stdout is the same as without
+`--save`; `wrote` and `accepted` lines go to stderr.
+
+### The file
+
+```json
+{
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "date": "2025-12-15T12:00:00Z",
+  "format": 1,
+  "report": {
+    "all": {
+      "calibration": {…},
+      …
+    },
+    "costs": {…},
+    "dataset": "sha256:…",
+    "model": "sha256:…",
+    "positive_label": "secret",
+    "slices": […],
+    "threshold": 0.0,
+    "version": 1
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `format` | The file's format, now `1`. A file of another format is refused before anything else is read; a change a format-1 reader would misread is a new format. |
+| `date` | When the report was made, UTC, `YYYY-MM-DDTHH:MM:SSZ`: `SOURCE_DATE_EPOCH` (seconds since 1970) when set, else the clock. |
+| `commit` | The commit the model was evaluated at: `--commit`, else `git rev-parse HEAD` in the model file's directory; `null` when neither gives one. A full id, 40 or 64 lowercase hex digits. It names `HEAD`, not uncommitted changes. |
+| `report` | [The report](#the-report), the same values `--format json` prints: the model id, the dataset version, the positive label, the threshold, the costs and every metric. |
+
+The report is deterministic ([above](#determinism)); `date` and `commit` are the only fields that
+change from run to run, and they sit outside it, so the metrics can be compared, and goldens
+pinned, without them. `SOURCE_DATE_EPOCH` and `--commit` make the whole file reproducible.
+
+The file is laid out for diffs. Every object's keys are sorted (the report inside too, unlike
+`--format json`, which keeps the structs' order); each value has its own line (pretty JSON, two
+spaces); numbers are the shortest decimal that reads back to the same `f64`, the same on every
+platform. Changing one metric changes one line, and a new date or commit changes one line each.
+
+Reading a file checks the format, then the shape, the report's `version` (`1`), the model and
+dataset ids (`sha256:` and 64 lowercase hex), the date and the commit. Unknown fields are
+ignored.
+
+### Baselines
+
+A baseline holds for one model on one dataset version. `ReportFile::check_matches` refuses a
+baseline whose model id or dataset version differs from the report it is compared with, naming
+both; the gate (#8) uses it. `tot eval`:
+
+- `--save`, with a baseline for another model or dataset version (a retrained model, a new
+  dataset), writes the report, leaves the baseline and warns that the two can't be compared until
+  one is accepted. With an unreadable baseline it stops, saying why.
+- `--accept` writes the report and the baseline, and says when the baseline it replaced was for
+  another model or dataset version, or unreadable. Accepting is how a baseline moves to a new
+  model.
+
+The e2e tests pin the file of the fixture model, `apps/tot/tests/eval/report-file.json`, byte for
+byte, and check that it reads back equal to the report `--format json` prints.

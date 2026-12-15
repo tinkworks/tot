@@ -5,15 +5,20 @@
 //! `path` and `surrounding` are its context (docs/datasets.md), a missing key an empty one. The
 //! model must read tot's string features (`tot_model::features::fits`); the report is
 //! `tot_model::metrics`, deterministic to the bit.
+//!
+//! `--save` also writes the report file next to the model (`tot_model::metrics::file`) and reads
+//! it back; `--accept` makes it the baseline too.
 
 use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, bail};
+use tot_core::clock::Clock as _;
 use tot_core::dataset;
 use tot_model::Model as _;
 use tot_model::features::{self, Candidate, Context, StringModel};
+use tot_model::metrics::file::{self as report_file, BASELINE_FILE, FileError, REPORT_FILE, ReportFile};
 use tot_model::metrics::{self, Config, Costs, Report, Row};
 
 /// The `meta` keys read as the candidate's context, in `Context` field order.
@@ -54,6 +59,15 @@ pub(crate) struct Args {
     /// Write the report here instead of to stdout.
     #[arg(long)]
     out: Option<PathBuf>,
+    /// Also write the report file, `<model>.eval/report.json`, and read it back.
+    #[arg(long, group = "record")]
+    save: bool,
+    /// Save, and accept the report as the baseline, `<model>.eval/baseline.json`.
+    #[arg(long, group = "record")]
+    accept: bool,
+    /// The commit the report names [default: `git rev-parse HEAD` in the model's directory].
+    #[arg(long, requires = "record")]
+    commit: Option<String>,
 }
 
 pub(crate) fn run(a: Args) -> anyhow::Result<()> {
@@ -65,6 +79,9 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
         config = config.with_costs(Costs::new(fp, fn_));
     }
     let report = evaluate(&model, &ds, &config)?;
+    if a.save || a.accept {
+        record(&a.model, &report, a.commit, a.accept)?;
+    }
     let body = match a.format {
         Format::Text => report.to_text(),
         Format::Json => report.to_json(),
@@ -75,6 +92,102 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
             println!("wrote {}", path.display());
         }
         None => print!("{body}"),
+    }
+    Ok(())
+}
+
+/// The date and commit a saved report names.
+fn provenance(model: &Path, commit: Option<String>) -> anyhow::Result<(u64, Option<String>)> {
+    // `SOURCE_DATE_EPOCH` (reproducible-builds.org) pins the date, so a saved report can be
+    // reproduced byte for byte.
+    let date = match std::env::var("SOURCE_DATE_EPOCH") {
+        Ok(v) => v.trim().parse::<u64>().with_context(|| format!("SOURCE_DATE_EPOCH {v:?} is not whole seconds since 1970"))?,
+        Err(_) => tot_core::clock::System.unix().as_secs(),
+    };
+    let commit = match commit {
+        Some(c) if report_file::is_commit(&c) => Some(c),
+        Some(c) => bail!("--commit {c:?} is not a full commit id (40 or 64 lowercase hex digits)"),
+        None => head_commit(model),
+    };
+    Ok((date, commit))
+}
+
+/// The commit checked out where the model file is, if it is in a git repository.
+#[expect(clippy::disallowed_methods, reason = "git is where the commit comes from; one call per saved report")]
+fn head_commit(model: &Path) -> Option<String> {
+    let dir = model.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["rev-parse", "--verify", "--quiet", "HEAD"])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let id = String::from_utf8(out.stdout).ok()?.trim().to_owned();
+    (out.status.success() && report_file::is_commit(&id)).then_some(id)
+}
+
+/// Reads and checks the report file at `path`.
+fn read_report_file(path: &Path) -> anyhow::Result<ReportFile> {
+    let file = std::fs::File::open(path).with_context(|| format!("reading {}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.take(report_file::MAX_FILE_BYTES.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("reading {}", path.display()))?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > report_file::MAX_FILE_BYTES {
+        bail!("{}: larger than {} bytes", path.display(), report_file::MAX_FILE_BYTES);
+    }
+    ReportFile::parse(&bytes).with_context(|| format!("{}", path.display()))
+}
+
+/// Writes the report file next to the model and reads it back; with `accept`, writes it as the
+/// baseline too. Without `accept`, a baseline for another model or dataset version is flagged:
+/// the two can't be compared until a new baseline is accepted.
+fn record(model: &Path, report: &Report, commit: Option<String>, accept: bool) -> anyhow::Result<()> {
+    let dir = report_file::dir_for(model);
+    if dir == model {
+        bail!("model {}: its eval directory would be the model file itself; rename the model", model.display());
+    }
+    let (date, commit) = provenance(model, commit)?;
+    let file = ReportFile::new(report.clone(), date, commit)?;
+    let json = file.to_json();
+    let report_path = dir.join(REPORT_FILE);
+    let baseline_path = dir.join(BASELINE_FILE);
+    let old = if baseline_path.exists() { Some(read_report_file(&baseline_path)) } else { None };
+    if !accept && let Some(Err(e)) = &old {
+        bail!("{e:#}; fix it, or replace it with --accept");
+    }
+
+    super::write_atomic(&report_path, json.as_bytes()).with_context(|| format!("writing {}", report_path.display()))?;
+    let back = read_report_file(&report_path)?;
+    if back != file {
+        bail!("{}: read back a different report than was written", report_path.display());
+    }
+    eprintln!("wrote {}", report_path.display());
+
+    let mismatch = |b: &ReportFile| match b.check_matches(&report.model, &report.dataset) {
+        Err(FileError::Mismatch { which, found, .. }) => Some(format!("{which} {found}")),
+        _ => None,
+    };
+    if accept {
+        super::write_atomic(&baseline_path, json.as_bytes()).with_context(|| format!("writing {}", baseline_path.display()))?;
+        eprintln!("accepted {}", baseline_path.display());
+        match &old {
+            Some(Ok(b)) => {
+                if let Some(was) = mismatch(b) {
+                    eprintln!("note: it replaces a baseline for {was}");
+                }
+            }
+            Some(Err(e)) => eprintln!("note: it replaces an unreadable baseline ({e:#})"),
+            None => {}
+        }
+    } else if let Some(Ok(b)) = &old
+        && let Some(was) = mismatch(b)
+    {
+        eprintln!(
+            "warning: the baseline {} is for {was}, not this report's; they can't be compared until one is accepted (--accept)",
+            baseline_path.display()
+        );
     }
     Ok(())
 }
