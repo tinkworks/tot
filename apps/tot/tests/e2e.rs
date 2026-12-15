@@ -2322,6 +2322,191 @@ fn eval_refuses_a_bad_commit() {
     assert_eq!(out.status.code(), Some(2), "{}", err(&out));
 }
 
+// `tot gate`: the eval regression gate (docs/evals.md, "The regression gate"). Each test builds a
+// small repository in a scratch directory: the fixture model at `m/model.json`, the fixture
+// dataset at `ds/`, and a baseline accepted there with costs and a slice, as a person would. The
+// model's margins on the dataset are in the comment above `tot_eval`.
+
+/// `tot gate root`.
+fn tot_gate(root: &std::path::Path) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_tot")).arg("gate").arg(root).output().expect("tot gate")
+}
+
+/// A scratch repository with the fixture model, its dataset and an accepted baseline. Returns the
+/// model's path.
+fn gate_repo(tmp: &tot_testkit::Scratch) -> std::path::PathBuf {
+    let model = eval_model_in(&tmp.join("m"));
+    let ds = tmp.join("ds");
+    std::fs::create_dir_all(&ds).expect("mkdir dataset");
+    for file in ["manifest.json", "examples.jsonl"] {
+        std::fs::write(ds.join(file), repo_file(&format!("{EVAL_DATASET}/{file}"))).expect("copy dataset");
+    }
+    let ds = ds.to_str().expect("utf-8 path").to_owned();
+    let args =
+        [&model, &ds, "--positive", "secret", "--fp-cost", "1", "--fn-cost", "5", "--slice", "source", "--accept", "--commit", EVAL_COMMIT];
+    let out = tot_eval_at(1_765_800_000, &args);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    std::path::PathBuf::from(model)
+}
+
+/// Edits the model file's JSON in place.
+fn edit_json(path: &std::path::Path, edit: impl FnOnce(&mut Value)) {
+    let mut v: Value = serde_json::from_slice(&std::fs::read(path).expect("read json")).expect("json");
+    edit(&mut v);
+    std::fs::write(path, serde_json::to_string_pretty(&v).expect("json")).expect("write json");
+}
+
+/// Sets the model's weight on `feature`: a retrained model, in effect.
+fn set_weight(model: &std::path::Path, feature: &str, weight: f64) {
+    edit_json(model, |v| {
+        let names = v["feature_names"].as_array().expect("feature names");
+        let at = names.iter().position(|n| n == feature).unwrap_or_else(|| panic!("no feature {feature}"));
+        v["model"]["linear"]["weights"][at] = weight.into();
+    });
+}
+
+/// The gate's stdout and stderr, together, for messages.
+fn gate_output(out: &std::process::Output) -> String {
+    format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+}
+
+/// An unchanged model passes. A retrained model that is better passes too, saying what improved
+/// and how a person would accept it; nothing is written.
+#[test]
+fn gate_passes_an_unchanged_model_and_a_better_one() {
+    let tmp = tot_testkit::Scratch::new("e2e-gate-better");
+    let model = gate_repo(&tmp);
+    let baseline = std::fs::read(tmp.join("m/model.json.eval/baseline.json")).expect("baseline");
+
+    let out = tot_gate(tmp.path());
+    assert!(out.status.success(), "{}", gate_output(&out));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(stdout, format!("ok   {}\ngate: 1 model with a baseline, 0 failed, 0 without a baseline\n", model.display()));
+
+    // Without the weight on `surrounding_secret_word`, r10 (not a secret) scores -1: one false
+    // positive fewer. Precision 4/6 -> 4/5.
+    set_weight(&model, "surrounding_secret_word", 0.0);
+    let out = tot_gate(tmp.path());
+    let text = gate_output(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains(&format!("ok   {}\n  model changed since the baseline: sha256:", model.display())), "{text}");
+    assert!(text.contains(&format!("  better: precision (all): {} -> 0.8, better by ", 4.0 / 6.0)), "{text}");
+    assert!(text.contains("  a person may accept this report as the baseline: tot eval "), "{text}");
+    assert!(!text.contains("worse:"), "{text}");
+    assert_eq!(std::fs::read(tmp.join("m/model.json.eval/baseline.json")).expect("baseline"), baseline, "the gate writes nothing");
+    assert_eq!(std::fs::read(tmp.join("m/model.json.eval/report.json")).expect("report"), baseline, "nor the report");
+}
+
+/// A retrained model that is worse fails, naming each metric that fell, where, its old and new
+/// value and the tolerance.
+#[test]
+fn gate_fails_a_worse_model_naming_the_metric_and_both_values() {
+    let tmp = tot_testkit::Scratch::new("e2e-gate-worse");
+    let model = gate_repo(&tmp);
+    // Without the weight on `provider_prefix`, r03 (a secret) scores -1: a false negative more.
+    // Recall 0.8 -> 0.6, F1 8/11 -> 0.6.
+    set_weight(&model, "provider_prefix", 0.0);
+    let out = tot_gate(tmp.path());
+    let text = gate_output(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains(&format!("FAIL {}\n", model.display())), "{text}");
+    assert!(text.contains("  worse: recall (all): 0.8 -> 0.6, worse by 0.2 (tolerance 0.01)\n"), "{text}");
+    assert!(text.contains(&format!("  worse: f1 (all): {} -> 0.6, worse by ", 8.0 / 11.0)), "{text}");
+    assert!(text.contains("  worse: recall (slice source=\"code\"): "), "slices are compared too: {text}");
+    assert!(text.contains("(tolerance 0.01)\n"), "{text}");
+    assert!(text.contains("gate: 1 model with a baseline, 1 failed, 0 without a baseline\n"), "{text}");
+    assert!(text.contains("the eval regression gate failed for 1 of 1 model"), "{text}");
+}
+
+/// A drop within the tolerance passes; beyond it fails; a model's own tolerances file loosens it.
+#[test]
+fn gate_tolerances_decide_how_much_worse_passes() {
+    let tmp = tot_testkit::Scratch::new("e2e-gate-tolerance");
+    gate_repo(&tmp);
+    let baseline = tmp.join("m/model.json.eval/baseline.json");
+    let f1 = 8.0 / 11.0;
+    // The baseline claims a better F1 than the model has: the model is worse by the difference.
+    edit_json(&baseline, |v| v["report"]["all"]["f1"] = (f1 + 0.005).into());
+    let out = tot_gate(tmp.path());
+    assert!(out.status.success(), "within 0.01: {}", gate_output(&out));
+
+    edit_json(&baseline, |v| v["report"]["all"]["f1"] = (f1 + 0.05).into());
+    let out = tot_gate(tmp.path());
+    let text = gate_output(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains(&format!("  worse: f1 (all): {} -> {f1}, worse by ", f1 + 0.05)), "{text}");
+
+    let tolerances = tmp.join("m/model.json.eval/tolerances.json");
+    std::fs::write(&tolerances, r#"{"f1": 0.1}"#).expect("tolerances");
+    let out = tot_gate(tmp.path());
+    assert!(out.status.success(), "the model's own tolerance: {}", gate_output(&out));
+
+    std::fs::write(&tolerances, r#"{"accuracy": 0.1}"#).expect("tolerances");
+    let out = tot_gate(tmp.path());
+    let text = gate_output(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("\"accuracy\" is not a metric the gate compares"), "{text}");
+}
+
+/// A threshold changed without a new baseline fails: the report can't be compared with the
+/// baseline, whatever its metrics. So does a dataset changed without one.
+#[test]
+fn gate_fails_a_changed_threshold_or_dataset_without_a_new_baseline() {
+    let tmp = tot_testkit::Scratch::new("e2e-gate-mismatch");
+    let model = gate_repo(&tmp);
+    edit_json(&model, |v| v["margin_threshold"] = 0.5.into());
+    let out = tot_gate(tmp.path());
+    let text = gate_output(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("  not comparable with the baseline, threshold: the baseline's 0, this report's 0.5\n"), "{text}");
+    assert!(!text.contains("worse:"), "no metric compared: {text}");
+    assert!(text.contains("--fp-cost 1 --fn-cost 5 --slice \"source\" --accept"), "how to accept it: {text}");
+
+    // A person accepts the new threshold: the gate passes again.
+    let ds = tmp.join("ds");
+    let (m, d) = (model.to_str().expect("utf-8"), ds.to_str().expect("utf-8"));
+    let accept =
+        [m, d, "--positive", "secret", "--fp-cost", "1", "--fn-cost", "5", "--slice", "source", "--accept", "--commit", EVAL_COMMIT];
+    assert!(tot_eval_at(1_765_800_000, &accept).status.success());
+    let out = tot_gate(tmp.path());
+    assert!(out.status.success(), "{}", gate_output(&out));
+
+    // Another version of the dataset: the baseline's is gone.
+    eval_dataset(&ds, "{\"id\":\"a\",\"input\":\"hello world\",\"label\":\"not_secret\"}\n");
+    let out = tot_gate(tmp.path());
+    let text = gate_output(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains("its baseline's dataset sha256:a09649988c9df9e3356f8d70ea6497b566873d0f967be5c535a30c6555d269a9 is not under"),
+        "{text}"
+    );
+}
+
+/// A model without a baseline is not gated and does not fail the gate: it is listed as skipped.
+/// A baseline whose model is gone fails. No baseline at all passes, saying so.
+#[test]
+fn gate_skips_a_model_without_a_baseline() {
+    let tmp = tot_testkit::Scratch::new("e2e-gate-missing");
+    let out = tot_gate(tmp.path());
+    assert!(out.status.success(), "{}", gate_output(&out));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "gate: 0 models with a baseline, 0 failed, 0 without a baseline\n");
+
+    let model = gate_repo(&tmp);
+    std::fs::remove_file(tmp.join("m/model.json.eval/baseline.json")).expect("remove baseline");
+    let out = tot_gate(tmp.path());
+    let text = gate_output(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains(&format!("skip {}: no baseline.json, so not gated", model.display())), "{text}");
+    assert!(text.contains("gate: 0 models with a baseline, 0 failed, 1 without a baseline\n"), "{text}");
+
+    let model = gate_repo(&tmp);
+    std::fs::remove_file(&model).expect("remove model");
+    let out = tot_gate(tmp.path());
+    let text = gate_output(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains(&format!("no model file {} next to its baseline", model.display())), "{text}");
+}
+
 /// README "Commands" names every `tot` subcommand and no other: a hand-kept table that mirrors the
 /// code drifts unless something checks it (AGENTS.md, "Layout").
 #[test]

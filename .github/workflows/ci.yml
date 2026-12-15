@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       jobs:
-        description: "Comma-separated job ids (static,lint,cross,features,test,bit-exact,integration,coverage,build) or all"
+        description: "Comma-separated job ids (static,lint,cross,features,test,bit-exact,eval,integration,coverage,build) or all"
         required: false
         default: all
         type: string
@@ -540,6 +540,50 @@ jobs:
       - if: steps.changes.outputs.rust == 'true'
         run: cargo test --locked --profile ci -p tot-model bit_exact
 
+  # The eval regression gate (docs/evals.md, "The regression gate"): every model with a committed
+  # baseline (`<model>.eval/baseline.json`) is evaluated afresh on the dataset its baseline names
+  # and compared with it. A metric worse than the baseline's by more than its tolerance fails, and
+  # so does a threshold or dataset changed without a new baseline. The evals take a fraction of a
+  # second on the small datasets; the build is the rest. It writes nothing and never accepts a
+  # baseline: a person does that (`tot eval --accept`), and review of the diff is the decision.
+  eval:
+    if: contains(format(',{0},', inputs.jobs || github.event.client_payload.jobs || 'all'), ',eval,') || (inputs.jobs || github.event.client_payload.jobs || 'all') == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.event.client_payload.ref }}
+          fetch-depth: 2
+      # Docs-only PR: the steps below skip and the check stays green. A model, a baseline or a
+      # dataset is matched by no rule in ci/paths.txt, so it is Rust and runs the gate.
+      - id: changes
+        run: scripts/ci/changes.sh
+        env:
+          EVENT: ${{ github.event_name }}
+      - if: steps.changes.outputs.rust == 'true'
+        uses: ./.github/actions/toolchain
+      - if: steps.changes.outputs.rust == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: eval
+          save-if: ${{ github.event_name == 'push' }}
+      - if: steps.changes.outputs.rust == 'true'
+        run: cargo build --locked --profile ci -p tot
+      # One annotation per failed model, its reasons included, on the run's summary page.
+      - name: Gate
+        if: steps.changes.outputs.rust == 'true'
+        run: |
+          status=0
+          target/ci/tot gate >gate.txt || status=$?
+          cat gate.txt
+          awk '/^FAIL /{if(m)print m; m="::error title=Eval regression gate::" substr($0,6); next}
+               /^  / && m {m=m "%0A" substr($0,3); next}
+               {if(m)print m; m=""}
+               END{if(m)print m}' gate.txt
+          exit "$status"
+
   # The Postgres and Valkey backends against real servers, on every Postgres major still in
   # community support: the `*_on_test_backend` tests (which `test` runs on the fakes) on a
   # throwaway database each, PgStore's contract suite, TLS to Postgres (self-signed cert from
@@ -724,7 +768,7 @@ jobs:
   # the base it tested and whether main was red there too.
   ci:
     if: always()
-    needs: [static, lint, cross, features, semver, test, bit-exact, integration, coverage, build]
+    needs: [static, lint, cross, features, semver, test, bit-exact, eval, integration, coverage, build]
     runs-on: ${{ vars.LINUX_VM_POOL && vars.LINUX_VM_POOL == github.event.pull_request.user.login && vars.LINUX_VM_POOL == github.actor && vars.LINUX_VM_POOL == github.triggering_actor && github.event.pull_request.head.repo.full_name == github.repository && format('vm-{0}-{1}-ci', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
