@@ -16,10 +16,12 @@ doctest = false
 
 [dependencies]
 base64.workspace = true
+ring.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+tot-testkit.workspace = true
 tear-pbt.workspace = true
 
 # `quota`'s model tests: RUSTFLAGS="--cfg loom" cargo test -p tot-core --lib quota::
