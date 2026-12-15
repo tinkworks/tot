@@ -1778,6 +1778,192 @@ fn readme_table_keys(heading: &str) -> Vec<String> {
         .collect()
 }
 
+// `tot eval`: the fixture model and dataset in tests/eval/ (docs/evals.md). The model is
+// hand-written: bias -1, weight 2 on `name_secret_word`, `prefix_auth_scheme`,
+// `surrounding_secret_word` and `provider_prefix`, -2 on `file_test_path`, 0 elsewhere. Its margins
+// on the ten examples are 3 (r01), 1 (r02, r03, r07, r09, r10) and -1 (the rest).
+
+/// `tot eval` with `args`, from the repository root.
+fn tot_eval(args: &[&str]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_tot")).current_dir(repo_root()).arg("eval").args(args).output().expect("tot eval")
+}
+
+const EVAL_MODEL: &str = "apps/tot/tests/eval/model.json";
+const EVAL_DATASET: &str = "apps/tot/tests/eval/dataset";
+
+/// Writes a dataset in `dir`: the fixture's manifest over `lines`, with the count and id made to
+/// match when the lines parse (a malformed line is refused before the id is checked).
+fn eval_dataset(dir: &std::path::Path, lines: &str) -> String {
+    use tot_core::dataset::{Limits, Manifest, parse_examples, version_id};
+    let mut m = Manifest::parse(&repo_file(&format!("{EVAL_DATASET}/manifest.json")), &Limits::default()).expect("fixture manifest");
+    if let Ok(ex) = parse_examples(lines.as_bytes(), &m.labels, &Limits::default()) {
+        m.examples.count = ex.len() as u64;
+        m.examples.id = version_id(&m, &ex);
+    }
+    std::fs::create_dir_all(dir).expect("mkdir dataset");
+    std::fs::write(dir.join("manifest.json"), serde_json::to_string_pretty(&m).expect("manifest json")).expect("write manifest");
+    std::fs::write(dir.join("examples.jsonl"), lines).expect("write examples");
+    dir.to_str().expect("utf-8 path").to_owned()
+}
+
+/// The text and JSON reports of the fixture are the committed goldens, byte for byte, and the JSON
+/// holds the metrics worked out by hand. To change the goldens on purpose, run the two commands
+/// in each assertion's message from the repository root.
+#[test]
+fn eval_reports_match_the_goldens() {
+    let args = [EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--fp-cost", "1", "--fn-cost", "5", "--slice", "source"];
+    let text = tot_eval(&args);
+    assert!(text.status.success(), "{}", String::from_utf8_lossy(&text.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&text.stdout),
+        repo_file("apps/tot/tests/eval/report.txt"),
+        "tot eval {} > report.txt",
+        args.join(" ")
+    );
+
+    let manifest = format!("{EVAL_DATASET}/manifest.json");
+    let json_args =
+        [EVAL_MODEL, &manifest, "--positive", "secret", "--fp-cost", "1", "--fn-cost", "5", "--slice", "source", "--format", "json"];
+    let json = tot_eval(&json_args);
+    assert!(json.status.success(), "{}", String::from_utf8_lossy(&json.stderr));
+    let body = String::from_utf8_lossy(&json.stdout);
+    assert_eq!(body, repo_file("apps/tot/tests/eval/report.json"), "tot eval {} > report.json", json_args.join(" "));
+
+    // By hand: positives r01 (3), r02, r03, r09 (1), r04 (-1); negatives r07, r10 (1), r05, r06,
+    // r08 (-1). At threshold 0: TP 4, FP 2, TN 3, FN 1.
+    let v: Value = serde_json::from_str(&body).expect("json report");
+    assert_eq!(v["version"], 1);
+    assert_eq!(v["threshold"], 0.0, "the model's own threshold");
+    let all = &v["all"];
+    assert_eq!(all["confusion"], serde_json::json!({"true_positives": 4, "false_positives": 2, "true_negatives": 3, "false_negatives": 1}));
+    assert_eq!(all["precision"], 4.0 / 6.0);
+    assert_eq!(all["recall"], 0.8);
+    assert_eq!(all["f1"], 8.0 / 11.0);
+    // ROC (0,0) (0,0.2) (0.4,0.8) (1,1): 0.4·0.5 + 0.6·0.9 = 0.74. PR (0,1) (0.2,1) (0.8,2/3)
+    // (1,0.5): 0.2 + 0.6·5/6 + 0.2·7/12 = 49/60.
+    assert!((all["roc"]["auc"].as_f64().expect("roc auc") - 0.74).abs() < 1e-12);
+    assert!((all["pr"]["auc"].as_f64().expect("pr auc") - 49.0 / 60.0).abs() < 1e-12);
+    assert_eq!(all["roc"]["points"].as_array().map(Vec::len), Some(4), "the JSON keeps the curve points");
+    // Cost: 2 false positives at 1, 1 false negative at 5.
+    assert_eq!(all["cost"], serde_json::json!({"total": 7.0, "per_example": 0.7}));
+    let slices: Vec<(Value, u64)> = v["slices"]
+        .as_array()
+        .expect("slices")
+        .iter()
+        .map(|s| (s["value"].clone(), s["metrics"]["examples"].as_u64().expect("count")))
+        .collect();
+    assert_eq!(slices, [(Value::Null, 1), (Value::from("code"), 5), (Value::from("config"), 4)]);
+}
+
+/// Each reserved context key (`name`, `prefix`, `path`, `surrounding`) reaches the features: the
+/// same value scores differently with it than without, and so lands on the other side of 0.
+#[test]
+fn eval_reads_the_context_keys_from_meta() {
+    let tmp = tot_testkit::Scratch::new("e2e-eval-context");
+    let confusion = |case: &str, meta: &str| {
+        let line = format!("{{\"id\":\"x\",\"input\":\"some-example-value\",\"label\":\"secret\"{meta}}}\n");
+        let ds = eval_dataset(&tmp.join(case), &line);
+        let out = tot_eval(&[EVAL_MODEL, &ds, "--positive", "secret", "--format", "json"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+        v["all"]["confusion"].clone()
+    };
+    let tp = serde_json::json!({"true_positives": 1, "false_positives": 0, "true_negatives": 0, "false_negatives": 0});
+    let fn_ = serde_json::json!({"true_positives": 0, "false_positives": 0, "true_negatives": 0, "false_negatives": 1});
+    assert_eq!(confusion("none", ""), fn_, "no context: margin -1");
+    assert_eq!(confusion("name", r#","meta":{"name":"password"}"#), tp, "name");
+    assert_eq!(confusion("prefix", r#","meta":{"prefix":"Authorization: Bearer "}"#), tp, "prefix");
+    assert_eq!(confusion("surrounding", r#","meta":{"surrounding":"the api token is below"}"#), tp, "surrounding");
+    // A test path lowers the score: with a secret name it is 1 - 2 = -1 again.
+    assert_eq!(confusion("path", r#","meta":{"name":"password","path":"tests/fixtures/app.env"}"#), fn_, "path");
+    // Another meta key is not context.
+    assert_eq!(confusion("other", r#","meta":{"note":"password"}"#), fn_, "only the reserved keys");
+}
+
+/// `--slice` on a context key groups by it like any other column, a missing key first.
+#[test]
+fn eval_slices_by_a_context_key() {
+    let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--slice", "name"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let text = String::from_utf8_lossy(&out.stdout);
+    let heads: Vec<&str> = text.lines().filter(|l| l.starts_with("slice ")).collect();
+    assert_eq!(
+        heads,
+        [
+            "slice name missing: 7 examples, 3 positive, 4 negative",
+            "slice name=\"api_token\": 1 examples, 0 positive, 1 negative",
+            "slice name=\"db_password\": 1 examples, 1 positive, 0 negative",
+            "slice name=\"password\": 1 examples, 1 positive, 0 negative",
+        ]
+    );
+    assert!(!text.contains("cost:"), "no cost section without both costs");
+}
+
+/// What `tot eval` refuses, each with a clear error and a failing exit code: a missing
+/// `--positive` (a usage error, 2), and, exiting 1, a label the dataset doesn't have, a model that
+/// doesn't read the string features, a malformed line (named), and one cost without the other.
+#[test]
+fn eval_refuses_bad_input() {
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).into_owned();
+
+    let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET]);
+    assert_eq!(out.status.code(), Some(2), "{}", err(&out));
+    assert!(err(&out).contains("--positive"), "{}", err(&out));
+
+    let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "spam"]);
+    assert_eq!(out.status.code(), Some(1), "{}", err(&out));
+    assert!(err(&out).contains("--positive \"spam\" is not one of the dataset's labels: not_secret, secret"), "{}", err(&out));
+
+    let out = tot_eval(&["crates/tot-model/tests/golden/toy.json", EVAL_DATASET, "--positive", "secret"]);
+    assert_eq!(out.status.code(), Some(1), "{}", err(&out));
+    assert!(err(&out).contains("does not read tot's string features (tot-string-features-v1)"), "{}", err(&out));
+    assert!(err(&out).contains("the model takes 3 features; this feature set has"), "{}", err(&out));
+
+    let tmp = tot_testkit::Scratch::new("e2e-eval-refuses");
+    let lines = concat!(
+        "{\"id\":\"a\",\"input\":\"x\",\"label\":\"secret\"}\n",
+        "{\"id\":\"b\",\"input\":\"y\",\"label\":\"secret\",\"extra\":1}\n",
+    );
+    let ds = eval_dataset(&tmp.join("malformed"), lines);
+    let out = tot_eval(&[EVAL_MODEL, &ds, "--positive", "secret"]);
+    assert_eq!(out.status.code(), Some(1), "{}", err(&out));
+    assert!(err(&out).contains("dataset line 2:"), "{}", err(&out));
+
+    let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--fp-cost", "1"]);
+    assert_eq!(out.status.code(), Some(2), "{}", err(&out));
+    assert!(err(&out).contains("--fn-cost"), "{}", err(&out));
+}
+
+/// An empty dataset is reported, not refused: no rows, every rate undefined (docs/evals.md).
+#[test]
+fn eval_reports_an_empty_dataset() {
+    let tmp = tot_testkit::Scratch::new("e2e-eval-empty");
+    let ds = eval_dataset(&tmp.join("empty"), "");
+    let out = tot_eval(&[EVAL_MODEL, &ds, "--positive", "secret", "--format", "json", "--fp-cost", "1", "--fn-cost", "1"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+    let all = &v["all"];
+    assert_eq!(all["examples"], 0);
+    for metric in ["precision", "recall", "f1"] {
+        assert!(all[metric].is_null(), "{metric}: {all}");
+    }
+    assert!(all["roc"]["auc"].is_null() && all["pr"]["auc"].is_null() && all["calibration"]["brier"].is_null(), "{all}");
+    assert_eq!(all["cost"], serde_json::json!({"total": 0.0, "per_example": null}));
+}
+
+/// `--out` writes the report to a file and says so; the file is the same as stdout would be.
+#[test]
+fn eval_writes_the_report_with_out() {
+    let tmp = tot_testkit::Scratch::new("e2e-eval-out");
+    let path = tmp.join("report.json");
+    let p = path.to_str().expect("utf-8 path");
+    let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--format", "json", "--out", p]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), format!("wrote {p}\n"));
+    let stdout = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--format", "json"]);
+    assert_eq!(std::fs::read(&path).expect("report written"), stdout.stdout);
+}
+
 /// README "Commands" names every `tot` subcommand and no other: a hand-kept table that mirrors the
 /// code drifts unless something checks it (AGENTS.md, "Layout").
 #[test]

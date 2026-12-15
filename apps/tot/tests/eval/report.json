@@ -1,0 +1,535 @@
+{
+  "version": 1,
+  "model": "sha256:e1af88531200e15485ee514ba1c1192ba693932e194202289e5409ed36ffab7f",
+  "dataset": "sha256:a09649988c9df9e3356f8d70ea6497b566873d0f967be5c535a30c6555d269a9",
+  "positive_label": "secret",
+  "threshold": 0.0,
+  "costs": {
+    "false_positive": 1.0,
+    "false_negative": 5.0
+  },
+  "all": {
+    "examples": 10,
+    "positives": 5,
+    "negatives": 5,
+    "confusion": {
+      "true_positives": 4,
+      "false_positives": 2,
+      "true_negatives": 3,
+      "false_negatives": 1
+    },
+    "precision": 0.6666666666666666,
+    "recall": 0.8,
+    "f1": 0.7272727272727273,
+    "roc": {
+      "auc": 0.74,
+      "points": [
+        {
+          "threshold": null,
+          "false_positive_rate": 0.0,
+          "true_positive_rate": 0.0
+        },
+        {
+          "threshold": 3.0,
+          "false_positive_rate": 0.0,
+          "true_positive_rate": 0.2
+        },
+        {
+          "threshold": 1.0,
+          "false_positive_rate": 0.4,
+          "true_positive_rate": 0.8
+        },
+        {
+          "threshold": -1.0,
+          "false_positive_rate": 1.0,
+          "true_positive_rate": 1.0
+        }
+      ]
+    },
+    "pr": {
+      "auc": 0.8166666666666667,
+      "points": [
+        {
+          "threshold": null,
+          "recall": 0.0,
+          "precision": 1.0
+        },
+        {
+          "threshold": 3.0,
+          "recall": 0.2,
+          "precision": 1.0
+        },
+        {
+          "threshold": 1.0,
+          "recall": 0.8,
+          "precision": 0.6666666666666666
+        },
+        {
+          "threshold": -1.0,
+          "recall": 1.0,
+          "precision": 0.5
+        }
+      ]
+    },
+    "calibration": {
+      "brier": 0.2039566078383303,
+      "bins": [
+        {
+          "lower": 0.0,
+          "upper": 0.1,
+          "count": 0,
+          "mean_predicted": null,
+          "observed_rate": null
+        },
+        {
+          "lower": 0.1,
+          "upper": 0.2,
+          "count": 0,
+          "mean_predicted": null,
+          "observed_rate": null
+        },
+        {
+          "lower": 0.2,
+          "upper": 0.3,
+          "count": 4,
+          "mean_predicted": 0.2689414213699951,
+          "observed_rate": 0.25
+        },
+        {
+          "lower": 0.3,
+          "upper": 0.4,
+          "count": 0,
+          "mean_predicted": null,
+          "observed_rate": null
+        },
+        {
+          "lower": 0.4,
+          "upper": 0.5,
+          "count": 0,
+          "mean_predicted": null,
+          "observed_rate": null
+        },
+        {
+          "lower": 0.5,
+          "upper": 0.6,
+          "count": 0,
+          "mean_predicted": null,
+          "observed_rate": null
+        },
+        {
+          "lower": 0.6,
+          "upper": 0.7,
+          "count": 0,
+          "mean_predicted": null,
+          "observed_rate": null
+        },
+        {
+          "lower": 0.7,
+          "upper": 0.8,
+          "count": 5,
+          "mean_predicted": 0.7310585786300049,
+          "observed_rate": 0.6
+        },
+        {
+          "lower": 0.8,
+          "upper": 0.9,
+          "count": 0,
+          "mean_predicted": null,
+          "observed_rate": null
+        },
+        {
+          "lower": 0.9,
+          "upper": 1.0,
+          "count": 1,
+          "mean_predicted": 0.9525741268224334,
+          "observed_rate": 1.0
+        }
+      ]
+    },
+    "cost": {
+      "total": 7.0,
+      "per_example": 0.7
+    }
+  },
+  "slices": [
+    {
+      "column": "source",
+      "value": null,
+      "metrics": {
+        "examples": 1,
+        "positives": 0,
+        "negatives": 1,
+        "confusion": {
+          "true_positives": 0,
+          "false_positives": 0,
+          "true_negatives": 1,
+          "false_negatives": 0
+        },
+        "precision": null,
+        "recall": null,
+        "f1": null,
+        "roc": {
+          "auc": null,
+          "points": []
+        },
+        "pr": {
+          "auc": null,
+          "points": []
+        },
+        "calibration": {
+          "brier": 0.07232948812851325,
+          "bins": [
+            {
+              "lower": 0.0,
+              "upper": 0.1,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.1,
+              "upper": 0.2,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.2,
+              "upper": 0.3,
+              "count": 1,
+              "mean_predicted": 0.2689414213699951,
+              "observed_rate": 0.0
+            },
+            {
+              "lower": 0.3,
+              "upper": 0.4,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.4,
+              "upper": 0.5,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.5,
+              "upper": 0.6,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.6,
+              "upper": 0.7,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.7,
+              "upper": 0.8,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.8,
+              "upper": 0.9,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.9,
+              "upper": 1.0,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            }
+          ]
+        },
+        "cost": {
+          "total": 0.0,
+          "per_example": 0.0
+        }
+      }
+    },
+    {
+      "column": "source",
+      "value": "code",
+      "metrics": {
+        "examples": 5,
+        "positives": 3,
+        "negatives": 2,
+        "confusion": {
+          "true_positives": 2,
+          "false_positives": 0,
+          "true_negatives": 2,
+          "false_negatives": 1
+        },
+        "precision": 1.0,
+        "recall": 0.6666666666666666,
+        "f1": 0.8,
+        "roc": {
+          "auc": 0.8333333333333334,
+          "points": [
+            {
+              "threshold": null,
+              "false_positive_rate": 0.0,
+              "true_positive_rate": 0.0
+            },
+            {
+              "threshold": 1.0,
+              "false_positive_rate": 0.0,
+              "true_positive_rate": 0.6666666666666666
+            },
+            {
+              "threshold": -1.0,
+              "false_positive_rate": 1.0,
+              "true_positive_rate": 1.0
+            }
+          ]
+        },
+        "pr": {
+          "auc": 0.9333333333333332,
+          "points": [
+            {
+              "threshold": null,
+              "recall": 0.0,
+              "precision": 1.0
+            },
+            {
+              "threshold": 1.0,
+              "recall": 0.6666666666666666,
+              "precision": 1.0
+            },
+            {
+              "threshold": -1.0,
+              "recall": 1.0,
+              "precision": 0.6
+            }
+          ]
+        },
+        "calibration": {
+          "brier": 0.16475291958051522,
+          "bins": [
+            {
+              "lower": 0.0,
+              "upper": 0.1,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.1,
+              "upper": 0.2,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.2,
+              "upper": 0.3,
+              "count": 3,
+              "mean_predicted": 0.2689414213699951,
+              "observed_rate": 0.3333333333333333
+            },
+            {
+              "lower": 0.3,
+              "upper": 0.4,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.4,
+              "upper": 0.5,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.5,
+              "upper": 0.6,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.6,
+              "upper": 0.7,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.7,
+              "upper": 0.8,
+              "count": 2,
+              "mean_predicted": 0.7310585786300049,
+              "observed_rate": 1.0
+            },
+            {
+              "lower": 0.8,
+              "upper": 0.9,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.9,
+              "upper": 1.0,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            }
+          ]
+        },
+        "cost": {
+          "total": 5.0,
+          "per_example": 1.0
+        }
+      }
+    },
+    {
+      "column": "source",
+      "value": "config",
+      "metrics": {
+        "examples": 4,
+        "positives": 2,
+        "negatives": 2,
+        "confusion": {
+          "true_positives": 2,
+          "false_positives": 2,
+          "true_negatives": 0,
+          "false_negatives": 0
+        },
+        "precision": 0.5,
+        "recall": 1.0,
+        "f1": 0.6666666666666666,
+        "roc": {
+          "auc": 0.75,
+          "points": [
+            {
+              "threshold": null,
+              "false_positive_rate": 0.0,
+              "true_positive_rate": 0.0
+            },
+            {
+              "threshold": 3.0,
+              "false_positive_rate": 0.0,
+              "true_positive_rate": 0.5
+            },
+            {
+              "threshold": 1.0,
+              "false_positive_rate": 1.0,
+              "true_positive_rate": 1.0
+            }
+          ]
+        },
+        "pr": {
+          "auc": 0.875,
+          "points": [
+            {
+              "threshold": null,
+              "recall": 0.0,
+              "precision": 1.0
+            },
+            {
+              "threshold": 3.0,
+              "recall": 0.5,
+              "precision": 1.0
+            },
+            {
+              "threshold": 1.0,
+              "recall": 1.0,
+              "precision": 0.5
+            }
+          ]
+        },
+        "calibration": {
+          "brier": 0.28586799808805347,
+          "bins": [
+            {
+              "lower": 0.0,
+              "upper": 0.1,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.1,
+              "upper": 0.2,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.2,
+              "upper": 0.3,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.3,
+              "upper": 0.4,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.4,
+              "upper": 0.5,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.5,
+              "upper": 0.6,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.6,
+              "upper": 0.7,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.7,
+              "upper": 0.8,
+              "count": 3,
+              "mean_predicted": 0.7310585786300049,
+              "observed_rate": 0.3333333333333333
+            },
+            {
+              "lower": 0.8,
+              "upper": 0.9,
+              "count": 0,
+              "mean_predicted": null,
+              "observed_rate": null
+            },
+            {
+              "lower": 0.9,
+              "upper": 1.0,
+              "count": 1,
+              "mean_predicted": 0.9525741268224334,
+              "observed_rate": 1.0
+            }
+          ]
+        },
+        "cost": {
+          "total": 2.0,
+          "per_example": 0.5
+        }
+      }
+    }
+  ]
+}

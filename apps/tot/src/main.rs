@@ -40,6 +40,8 @@ enum Command {
     Token(cmd::token::Command),
     /// Write a `.env` for the server from a preset (headless onboarding).
     Env(cmd::env::Args),
+    /// Score a dataset with a string model and report precision, recall, curves and cost.
+    Eval(cmd::eval::Args),
     /// Schema migrations (golang-migrate compatible; `--fake` needs no database).
     Migrate(cmd::migrate::Args),
     /// Background jobs: enqueue, counts, run workers.
@@ -69,12 +71,16 @@ fn main() -> anyhow::Result<()> {
     };
 
     // Synchronous commands skip building a runtime entirely (and never export traces).
-    if matches!(cli.command, Command::Cert(_) | Command::Token(_) | Command::Env(_) | Command::Devup(_) | Command::Scaffold(_)) {
+    if matches!(
+        cli.command,
+        Command::Cert(_) | Command::Token(_) | Command::Env(_) | Command::Eval(_) | Command::Devup(_) | Command::Scaffold(_)
+    ) {
         let _guard = tot_telemetry::init(&tot_telemetry::Config { otlp_endpoint: None, ..telemetry })?;
         return match cli.command {
             Command::Cert(a) => cmd::cert::run(a),
             Command::Token(c) => cmd::token::run(c),
             Command::Env(a) => cmd::env::run(a),
+            Command::Eval(a) => cmd::eval::run(a),
             Command::Devup(a) => cmd::devup::run(a),
             Command::Scaffold(a) => cmd::scaffold::run(a),
             _ => unreachable!("matched above"),
@@ -96,7 +102,7 @@ fn main() -> anyhow::Result<()> {
             Command::Call(a) => cmd::call::run(a).await,
             Command::Mcp(a) => cmd::mcp::run(a).await,
             Command::Inspect(a) => cmd::inspect::run(a).await,
-            Command::Cert(_) | Command::Token(_) | Command::Env(_) | Command::Devup(_) | Command::Scaffold(_) => {
+            Command::Cert(_) | Command::Token(_) | Command::Env(_) | Command::Eval(_) | Command::Devup(_) | Command::Scaffold(_) => {
                 unreachable!("handled above")
             }
         }

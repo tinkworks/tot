@@ -9,14 +9,35 @@ They are reported for one model on one dataset version, for all rows and per sli
 Report files and baselines are [#7](https://github.com/tinkworks/tot/issues/7), the CI regression
 gate [#8](https://github.com/tinkworks/tot/issues/8).
 
-## No `tot eval` command yet
+## `tot eval`
 
-A dataset example's `input` is text ([datasets.md](datasets.md)) and a model takes numbers
-([model-format.md](model-format.md)). Turning one into the other is feature extraction,
-[#10](https://github.com/tinkworks/tot/issues/10), now `tot_model::features`
-([features.md](features.md)). There is no `tot eval` command yet (owner's decision on #6): the
-library takes rows already scored by the caller, and the command that loads a model and a
-dataset, scores every example and prints this report is the follow-up to #10.
+```
+tot eval MODEL DATASET --positive LABEL [--threshold T] [--fp-cost C --fn-cost C]
+         [--slice COLUMN]... [--format text|json] [--out FILE]
+```
+
+Loads a model file ([model-format.md](model-format.md)) and a dataset, its directory or its
+`manifest.json` ([datasets.md](datasets.md)), scores every example and prints the report below.
+Each example's `input` is the candidate value and the reserved `meta` keys `name`, `prefix`,
+`path` and `surrounding` are its context ([datasets.md](datasets.md#feature-context)); the
+features are `tot_model::features` ([features.md](features.md)), scored through a
+`StringModel`.
+
+- The model must read tot's string features (`features::fits`): any other is refused, saying why
+  (another feature count, another name, no `features` tag). It is pinned to its own id, which the
+  report names; the dataset is verified against the id in its manifest.
+- `--positive` is required and must be one of the dataset's labels.
+- `--threshold` is on the margin scale; without it, the model's `margin_threshold`.
+- `--fp-cost` and `--fn-cost` come together or not at all; with them the report has its cost
+  section.
+- `--slice` takes a `meta` column and can be repeated; the context keys are columns too.
+- `--format text` (the default) or `json`, to stdout or to `--out` (written atomically).
+
+A malformed dataset line is refused naming its line; an empty dataset is reported (every rate
+`null`, see the degenerate cases below). Errors exit 1, usage errors 2. The output depends only on
+the files and the flags. The e2e tests pin the text and JSON reports of a hand-written model over
+all the string features on a ten-example dataset, `apps/tot/tests/eval/`, whose metrics are worked
+out by hand in the test.
 
 ## Input
 

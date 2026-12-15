@@ -42,6 +42,7 @@ tot-client.workspace = true
 tot-core.workspace = true
 tot-db.workspace = true
 tot-jobs.workspace = true
+tot-model.workspace = true
 tot-server.workspace = true
 tot-tls.workspace = true
 tot-tokens.workspace = true

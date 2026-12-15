@@ -1,0 +1,10 @@
+{"id":"r01","input":"AKIAZZZZEXAMPLE00001","label":"secret","meta":{"name":"password","source":"config"}}
+{"id":"r02","input":"hunter2-example","label":"secret","meta":{"name":"db_password","source":"config"}}
+{"id":"r03","input":"AKIAZZZZEXAMPLE00002","label":"secret","meta":{"source":"code"}}
+{"id":"r04","input":"correct-horse-example","label":"secret","meta":{"source":"code"}}
+{"id":"r05","input":"hello world","label":"not_secret","meta":{"source":"code"}}
+{"id":"r06","input":"AKIAZZZZEXAMPLE00003","label":"not_secret","meta":{"path":"tests/fixtures/keys.txt","source":"code"}}
+{"id":"r07","input":"example-value","label":"not_secret","meta":{"name":"api_token","source":"config"}}
+{"id":"r08","input":"lorem ipsum","label":"not_secret"}
+{"id":"r09","input":"opaque-example-value","label":"secret","meta":{"prefix":"Authorization: Bearer ","source":"code"}}
+{"id":"r10","input":"plain-example-text","label":"not_secret","meta":{"source":"config","surrounding":"the password is rotated elsewhere"}}

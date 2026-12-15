@@ -48,7 +48,7 @@ tot's own are ready.
 The template's server, database, jobs and client crates are still here and may go. `apps/tot` is
 the CLI and `fuzz/` holds the fuzz targets. See `AGENTS.md` for the map. Until the parts are cut,
 the CLI and the server still have the template's commands and routes, and a test keeps these
-tables in step with the code. None of it is tot's own.
+tables in step with the code. Apart from `tot eval`, none of it is tot's own.
 
 ### Commands
 
@@ -59,6 +59,7 @@ tables in step with the code. None of it is tot's own.
 | `tot serve` | the API server (`--database-url`, `--valkey-url`, `--migrate`, `--jobs`) |
 | `tot get`, `tot ws`, `tot loadgen` | HTTP/1.1 + HTTP/2 client, WebSocket client, load generator |
 | `tot call`, `tot mcp` | the capability table from the command line, or as an MCP server over stdio |
+| `tot eval <model> <dataset> --positive <label>` | score a dataset with a string model and report precision, recall, ROC and PR curves, calibration and cost, per `--slice` ([docs/evals.md](docs/evals.md)) |
 | `tot token`, `tot cert`, `tot env` | HS256 tokens, self-signed certificates, `.env` presets |
 | `tot migrate status\|up\|up-one\|down\|force\|list` | schema migrations (`--fake` needs no database) |
 | `tot jobs ping\|counts\|work` | enqueue, count and run background jobs |

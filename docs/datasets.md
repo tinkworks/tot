@@ -72,6 +72,28 @@ One JSON object per line, UTF-8, each line ending in `\n`:
 `label` is one of the manifest's labels; `meta` is an optional map of strings. Blank lines,
 unknown fields, non-string values and duplicate ids are errors that name the line.
 
+### Feature context
+
+For a dataset of candidate strings (the secret classifier, [features.md](features.md)), four
+`meta` keys are reserved for where the value was found (owner's decision on
+[#6](https://github.com/tinkworks/tot/issues/6)):
+
+| Key | Context field ([features.md](features.md#input-and-caps)) |
+| --- | --- |
+| `name` | the key or variable name the value is assigned to |
+| `prefix` | the text on its line just before the value |
+| `path` | the file's path |
+| `surrounding` | the text around it |
+
+```json
+{"id":"c1","input":"AKIAZZZZEXAMPLE00001","label":"secret","meta":{"name":"aws_access_key_id","path":"config/.env"}}
+```
+
+A missing key is an empty context field. Use these keys for nothing else; any other `meta` key is
+free. They are ordinary `meta` entries: the format, the canonical form and the version id are
+unchanged, and they can be slice columns like any other ([evals.md](evals.md#slices)). `tot eval`
+reads them ([evals.md](evals.md#tot-eval)).
+
 ## Version id
 
 The id is the SHA-256 of three things, in order:
