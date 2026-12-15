@@ -1916,7 +1916,7 @@ fn eval_refuses_bad_input() {
 
     let out = tot_eval(&["crates/tot-model/tests/golden/toy.json", EVAL_DATASET, "--positive", "secret"]);
     assert_eq!(out.status.code(), Some(1), "{}", err(&out));
-    assert!(err(&out).contains("does not read tot's string features (tot-string-features-v1)"), "{}", err(&out));
+    assert!(err(&out).contains("does not read tot's string features (tot-string-features-v2)"), "{}", err(&out));
     assert!(err(&out).contains("the model takes 3 features; this feature set has"), "{}", err(&out));
 
     let tmp = tot_testkit::Scratch::new("e2e-eval-refuses");

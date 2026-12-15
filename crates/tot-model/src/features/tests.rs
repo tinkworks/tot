@@ -18,19 +18,22 @@ fn on(x: &Features, start: &str) -> Vec<&'static str> {
 }
 
 /// The SHA-256 of [`spec`].
-const SPEC_SHA256: &str = "dfa61f1a024b24caa98bc91e3c1b547522f985eb4a0319a280eb4150a3b99387";
+const SPEC_SHA256: &str = "27a0fb40b1510ea9efcefed35f3d1b5a07c5eb16f5ec35f9ff1168385a516284";
 
 /// The word, file and prefix lists, by name.
-fn lists() -> [(&'static str, &'static [&'static str]); 18] {
+fn lists() -> [(&'static str, &'static [&'static str]); 21] {
     [
         ("secret_words", SECRET_WORDS),
         ("secret_qualifiers", SECRET_QUALIFIERS),
         ("key_words", KEY_WORDS),
         ("benign_words", BENIGN_WORDS),
+        ("not_secret_before", NOT_SECRET_BEFORE),
+        ("not_secret_after", NOT_SECRET_AFTER),
         ("auth_schemes", AUTH_SCHEMES),
         ("assignments", ASSIGNMENTS),
         ("env_names", ENV_NAMES),
         ("env_name_starts", ENV_NAME_STARTS),
+        ("env_name_ends", ENV_NAME_ENDS),
         ("env_extensions", ENV_EXTENSIONS),
         ("env_paths", ENV_PATHS),
         ("lock_names", LOCK_NAMES),
@@ -92,11 +95,16 @@ fn spec() -> String {
     out
 }
 
-/// A model trained on `tot-string-features-v1` reads each value with the meaning the lists, caps,
+/// The SHA-256 of [`spec`], as hex.
+fn spec_sha256() -> String {
+    digest::digest(&digest::SHA256, spec().as_bytes()).as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A model trained on these features reads each value with the meaning the lists, caps,
 /// alphabets and thresholds gave it, so changing any of them, not only a name, is a new version.
 #[test]
 fn the_spec_is_pinned() {
-    let got: String = digest::digest(&digest::SHA256, spec().as_bytes()).as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    let got = spec_sha256();
     assert_eq!(
         got,
         SPEC_SHA256,
@@ -106,6 +114,12 @@ fn the_spec_is_pinned() {
         spec()
     );
     assert_eq!(TAG, format!("tot-string-features-v{VERSION}"));
+}
+
+#[test]
+#[ignore = "prints SPEC_SHA256 for a deliberate change; see the_spec_is_pinned"]
+fn print_the_spec_sha256() {
+    println!("{}", spec_sha256());
 }
 
 #[test]
@@ -328,6 +342,15 @@ fn names_split_into_words() {
         ("author", [1.0, 0.0, 0.0, 0.0]),
         ("compass", [1.0, 0.0, 0.0, 0.0]),
         ("md5", [1.0, 0.0, 0.0, 1.0]),
+        // Counters and settings are not secrets, however secret their words sound.
+        ("max_tokens", [1.0, 0.0, 0.0, 0.0]),
+        ("TOKEN_TTL", [1.0, 0.0, 0.0, 0.0]),
+        ("token_count", [1.0, 0.0, 0.0, 0.0]),
+        ("token_limit", [1.0, 0.0, 0.0, 0.0]),
+        ("token_ttl_seconds", [1.0, 0.0, 0.0, 0.0]),
+        // The exclusion is the exact neighboring word, not a word starting with it.
+        ("maximum_token", [1.0, 1.0, 0.0, 0.0]),
+        ("api_token", [1.0, 1.0, 0.0, 0.0]),
         ("", [0.0, 0.0, 0.0, 0.0]),
     ];
     for (n, want) in cases {
@@ -345,6 +368,8 @@ fn prefixes() {
     let x = pre("  password = \"");
     assert_eq!(on(&x, "prefix_"), ["prefix_secret_word", "prefix_assignment", "prefix_quote"]);
     assert_eq!(on(&pre("level: "), "prefix_"), ["prefix_assignment"]);
+    // A setting's name in the prefix is not a secret either.
+    assert_eq!(on(&pre("max_tokens = "), "prefix_"), ["prefix_assignment"]);
     assert_eq!(on(&pre("'api_key' => '"), "prefix_"), ["prefix_secret_word", "prefix_assignment", "prefix_quote"]);
     // A scheme word must be the last word, followed by a blank.
     assert_eq!(on(&pre("token"), "prefix_"), ["prefix_secret_word"]);
@@ -394,6 +419,11 @@ fn file_kinds() {
         ("docs/credentials", &[]),
         ("my.aws/credentials", &[]),
         ("infra/terraform.tfstate", &["file_env"]),
+        ("/home/u/.pgpass", &["file_env"]),
+        ("/home/u/.kube/config", &["file_env"]),
+        (".kube/config", &["file_env"]),
+        ("infra/terraform.tfstate.backup", &["file_env"]),
+        ("notes.backup", &[]),
         ("config/app.yaml", &["file_config"]),
         ("C:\\repo\\settings.json", &["file_config"]),
         ("src/main.rs", &["file_code"]),
@@ -429,13 +459,22 @@ fn provider_prefixes() {
     assert_eq!(p("AKIA"), 0.0);
     assert_eq!(p("akiaiosfodnn7example"), 0.0);
     assert_eq!(p("example"), 0.0);
-    // `sk-` starts ordinary words: it needs a key-shaped body of 32 bytes or more, with a digit.
+    // `sk-` starts ordinary words: it needs a key-shaped body of 32 bytes or more — base64url,
+    // with a digit, an upper-case and a lower-case letter, and no hyphen runs.
     assert_eq!(p("sk-learn"), 0.0);
     assert_eq!(p("sk-learn-contributors-and-maintainers"), 0.0, "no digit");
     assert_eq!(p("sk-learn==1.5.2"), 0.0);
-    assert_eq!(p("sk-0000example0000example0000example00"), 1.0);
-    assert_eq!(p("sk-proj-0000example0000example0000example"), 1.0);
-    assert_eq!(p("sk-0000example0000 example0000example"), 0.0, "a blank");
+    assert_eq!(p("sk-9fK2xQ8mZp4Rt7Yw3Nb6Vc1Xa5Sd8Fg0Hj2"), 1.0);
+    assert_eq!(p("sk-proj-9fK2xQ8mZp4Rt7Yw3Nb6Vc1Xa5Sd8Fg0Hj2"), 1.0);
+    assert_eq!(p("sk-9fK2xQ8mZp4Rt7Yw3Nb6Vc1Xa5Sd8Fg0Hj--2"), 0.0, "a hyphen run");
+    assert_eq!(p("sk-scikit-learn-2024-04-01-release-notes"), 0.0, "a slug: no upper-case letter");
+    assert_eq!(p("sk-9fk2xq8mzp4rt7yw3nb6vc1xa5sd8fg0hj2"), 0.0, "no upper-case letter");
+    assert_eq!(p("sk-9FK2XQ8MZP4RT7YW3NB6VC1XA5SD8FG0HJ2"), 0.0, "no lower-case letter");
+    assert_eq!(p("sk-9fK2xQ8mZp4Rt7Yw3Nb6Vc1Xa5Sd8Fg0Hj 2"), 0.0, "a blank");
+    // Stripe's test-key and Slack's and Google's prefixes.
+    assert_eq!(p("rk_test_9fK2xQ8m"), 1.0);
+    assert_eq!(p("xoxs-9fK2xQ8m"), 1.0);
+    assert_eq!(p("ya29.a0AfH6SMx"), 1.0);
     // Other prefixes need only one byte after them.
     assert_eq!(p("sk_live_x"), 1.0);
 }
