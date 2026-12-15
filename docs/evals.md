@@ -13,9 +13,10 @@ gate [#8](https://github.com/tinkworks/tot/issues/8).
 
 A dataset example's `input` is text ([datasets.md](datasets.md)) and a model takes numbers
 ([model-format.md](model-format.md)). Turning one into the other is feature extraction,
-[#10](https://github.com/tinkworks/tot/issues/10). Until it exists there is no `tot eval` command
-(owner's decision on #6): the library takes rows already scored by the caller, and the command
-that loads a model and a dataset, scores every example and prints this report comes with #10.
+[#10](https://github.com/tinkworks/tot/issues/10), now `tot_model::features`
+([features.md](features.md)). There is no `tot eval` command yet (owner's decision on #6): the
+library takes rows already scored by the caller, and the command that loads a model and a
+dataset, scores every example and prints this report is the follow-up to #10.
 
 ## Input
 

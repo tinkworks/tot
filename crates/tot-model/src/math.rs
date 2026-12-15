@@ -1,5 +1,5 @@
-//! tot's own `exp` and the logistic function, built from basic operations only (docs/evals.md,
-//! "Probabilities").
+//! tot's own `exp`, `ln` and the logistic function, built from basic operations only (docs/evals.md,
+//! "Probabilities"; docs/features.md, "Entropy").
 //!
 //! `f64::exp` calls the platform's math library, and libraries differ in the last bit, so the
 //! format computes no probability (docs/model-format.md). Metrics that need one (the Brier score
@@ -9,7 +9,8 @@
 //! fdlibm's, written as their bits. It uses only `+`,
 //! `-`, `*`, `/`, comparisons and a truncating cast, each of which IEEE 754 rounds exactly one way,
 //! and Rust never fuses a multiply and an add, so the result is the same bits on every platform.
-//! Its error is under 1 ulp.
+//! Its error is under 1 ulp. [`ln`] is fdlibm's `e_log.c` the same way, for the entropy features
+//! ([`crate::features`]).
 
 /// `ln 2`, high part: its low 32 bits are zero, so `k * LN2_HI` is exact for `|k| < 2^20`.
 const LN2_HI: f64 = f64::from_bits(0x3fe6_2e42_fee0_0000);
@@ -89,6 +90,64 @@ fn scale(mut y: f64, mut n: i32) -> f64 {
     y * pow2(n)
 }
 
+/// `ln x`, high part of `ln 2` and the rest, for [`ln`] (fdlibm `e_log.c`).
+const LN_LN2_HI: f64 = f64::from_bits(0x3fe6_2e42_fee0_0000);
+const LN_LN2_LO: f64 = f64::from_bits(0x3dea_39ef_3579_3c76);
+const LG1: f64 = f64::from_bits(0x3fe5_5555_5555_5593);
+const LG2: f64 = f64::from_bits(0x3fd9_9999_9997_fa04);
+const LG3: f64 = f64::from_bits(0x3fd2_4924_9422_9359);
+const LG4: f64 = f64::from_bits(0x3fcc_71c5_1d8e_78af);
+const LG5: f64 = f64::from_bits(0x3fc7_4664_96cb_03de);
+const LG6: f64 = f64::from_bits(0x3fc3_9a09_d078_c69f);
+const LG7: f64 = f64::from_bits(0x3fc2_f112_df3e_5244);
+
+/// The natural logarithm, the same bits on every platform, within 1 ulp of the exact value.
+///
+/// fdlibm's `e_log.c` (as musl shipped it): `x = 2^k * m` with `m` in `[sqrt(2)/2, sqrt(2)]`, read
+/// from the exponent bits; `ln m` from `s = (m - 1) / (m + 1)` and a degree-14 polynomial in `s`
+/// (evaluated as two degree-7 halves); and `k * ln 2` added in two parts. Only `+`, `-`, `*`, `/`
+/// and bit operations. `ln(0)` is `-inf`, `ln` of a negative number or NaN is NaN, `ln(+inf)` is
+/// `+inf`, and `ln(1)` is exactly `0`.
+pub fn ln(x: f64) -> f64 {
+    let mut bits = x.to_bits();
+    let mut hx = (bits >> 32) as u32;
+    let mut k: i32 = 0;
+    if hx < 0x0010_0000 || hx >> 31 != 0 {
+        if bits << 1 == 0 {
+            return f64::NEG_INFINITY;
+        }
+        if hx >> 31 != 0 {
+            return f64::NAN;
+        }
+        // Subnormal: scale up by 2^54 (exact) so the exponent bits hold the whole magnitude.
+        k -= 54;
+        bits = (x * f64::from_bits(0x4350_0000_0000_0000)).to_bits();
+        hx = (bits >> 32) as u32;
+    } else if hx >= 0x7ff0_0000 {
+        return x;
+    } else if hx == 0x3ff0_0000 && bits << 32 == 0 {
+        return 0.0;
+    }
+    // Reduce into [sqrt(2)/2, sqrt(2)]: move the mantissa's high word so `m` lands there, and
+    // count the powers of two moved into `k`.
+    hx = hx.wrapping_add(0x3ff0_0000 - 0x3fe6_a09e);
+    #[expect(clippy::cast_possible_wrap, reason = "an 11-bit exponent fits an i32")]
+    let e = (hx >> 20) as i32;
+    k += e - 0x3ff;
+    hx = (hx & 0x000f_ffff) + 0x3fe6_a09e;
+    let m = f64::from_bits(u64::from(hx) << 32 | (bits & 0xffff_ffff));
+    let f = m - 1.0;
+    let hfsq = 0.5 * f * f;
+    let s = f / (2.0 + f);
+    let z = s * s;
+    let w = z * z;
+    let t1 = w * (LG2 + w * (LG4 + w * LG6));
+    let t2 = z * (LG1 + w * (LG3 + w * (LG5 + w * LG7)));
+    let r = t2 + t1;
+    let dk = f64::from(k);
+    s * (hfsq + r) + dk * LN_LN2_LO - hfsq + f + dk * LN_LN2_HI
+}
+
 /// The logistic function `1 / (1 + e^-m)`: a margin read as log-odds, as a probability in
 /// `[0, 1]`. One formula serves every margin the exponential can take, so it is monotone: a larger
 /// margin never gives a smaller probability (`e^m / (1 + e^m)` is not, below zero, by 1 ulp in
@@ -159,6 +218,59 @@ mod tests {
             let (ours, theirs) = (exp(x), x.exp());
             assert!(ulps(ours, theirs) <= 2, "exp({x}): ours {ours:e}, platform {theirs:e}");
             x += 0.137;
+        }
+    }
+
+    /// `ln(x)` correctly rounded, from Python's `decimal` at 60 digits (`float(Decimal(x).ln())`).
+    const KNOWN_LN: &[(f64, u64)] = &[
+        (2.0, 0x3fe6_2e42_fefa_39ef),
+        (10.0, 0x4002_6bb1_bbb5_5516),
+        (0.5, 0xbfe6_2e42_fefa_39ef),
+        (3.0, 0x3ff1_93ea_7aad_030b),
+        (256.0, 0x4016_2e42_fefa_39ef),
+    ];
+
+    #[test]
+    fn ln_is_within_one_ulp_of_known_values() {
+        for &(x, want) in KNOWN_LN {
+            let got = ln(x);
+            assert!(ulps(got, f64::from_bits(want)) <= 1, "ln({x}) = {got:e} ({:016x}), want {want:016x}", got.to_bits());
+        }
+        assert_eq!(ln(1.0).to_bits(), 0);
+        assert!(ulps(ln(std::f64::consts::E), 1.0) <= 1);
+    }
+
+    #[test]
+    fn ln_handles_the_edges() {
+        assert_eq!(ln(0.0), f64::NEG_INFINITY);
+        assert_eq!(ln(-0.0), f64::NEG_INFINITY);
+        assert!(ln(-1.0).is_nan());
+        assert!(ln(f64::NAN).is_nan());
+        assert!(ln(f64::NEG_INFINITY).is_nan());
+        assert_eq!(ln(f64::INFINITY), f64::INFINITY);
+        assert!(ulps(ln(f64::MAX), 709.782_712_893_384) <= 1);
+        // The smallest subnormal, 2^-1074.
+        assert!(ulps(ln(f64::from_bits(1)), -744.440_071_921_381_2) <= 1);
+        assert!(ulps(ln(f64::MIN_POSITIVE), -708.396_418_532_264_1) <= 1);
+    }
+
+    /// The platform's `ln` is a second opinion, within 1 ulp too: the two may differ by at most 2.
+    #[test]
+    fn ln_agrees_with_the_platform_to_two_ulps() {
+        // Every integer a feature takes the log of (counts up to the 4096-byte cap), then a sweep.
+        for n in 1..=5000u32 {
+            let x = f64::from(n);
+            assert!(ulps(ln(x), x.ln()) <= 2, "ln({x}): ours {:e}, platform {:e}", ln(x), x.ln());
+        }
+        let mut x = 1e-300;
+        while x < 1e300 {
+            assert!(ulps(ln(x), x.ln()) <= 2, "ln({x:e}): ours {:e}, platform {:e}", ln(x), x.ln());
+            x *= 1.37;
+        }
+        let mut x = 0.5;
+        while x < 2.0 {
+            assert!(ulps(ln(x), x.ln()) <= 2, "ln({x}): ours {:e}, platform {:e}", ln(x), x.ln());
+            x += 0.000_37;
         }
     }
 

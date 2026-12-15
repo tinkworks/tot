@@ -19,6 +19,8 @@ on:
       - .github/workflows/fuzz.yml
       - crates/tot-tokens/src/**
       - crates/tot-core/src/paginator.rs
+      - crates/tot-model/src/features.rs
+      - crates/tot-model/src/features/**
 
 concurrency:
   group: fuzz-${{ github.ref }}
@@ -44,6 +46,7 @@ jobs:
         target:
           - token_verify
           - cursor_decode
+          - string_features
           - dataset_parse
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
