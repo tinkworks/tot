@@ -2005,7 +2005,7 @@ fn eval_saves_a_report_file_and_reads_it_back() {
     let save = [&args[..], &["--save", "--commit", EVAL_COMMIT]].concat();
     let out = tot_eval_at(1_765_800_000, &save);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let path = tmp.join("m/model.json.eval/report.json");
+    let path = tmp.join("m").join("model.json.eval").join("report.json");
     assert_eq!(String::from_utf8_lossy(&out.stderr), format!("wrote {}\n", path.display()));
     assert!(!tmp.join("m/model.json.eval/baseline.json").exists(), "--save accepts nothing");
     let written = std::fs::read_to_string(&path).expect("report file");
@@ -2036,8 +2036,8 @@ fn eval_accept_records_a_baseline() {
     let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).into_owned();
     let tmp = tot_testkit::Scratch::new("e2e-eval-accept");
     let model = eval_model_in(&tmp.join("m"));
-    let report = tmp.join("m/model.json.eval/report.json");
-    let baseline = tmp.join("m/model.json.eval/baseline.json");
+    let report = tmp.join("m").join("model.json.eval").join("report.json");
+    let baseline = tmp.join("m").join("model.json.eval").join("baseline.json");
     let run = |dataset: &str, flags: &[&str]| {
         tot_eval_at(1_765_800_000, &[&[model.as_str(), dataset, "--positive", "secret", "--commit", EVAL_COMMIT], flags].concat())
     };
