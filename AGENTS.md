@@ -3,7 +3,8 @@
 This or that: small, fast decision models in Rust that classify, score and detect. No LLMs.
 
 Small decision models: datasets, model files, recipes, evals. It owns the secret-vs-not
-dataset and models erk uses (#33). Thresholds: open (#13). Nothing works yet.
+dataset and models erk uses (#33). Thresholds: open (#13). The eval harness, datasets and the
+first secret model work; more models, the template cut (#27) and the trust milestones are open.
 
 Never break:
 
@@ -154,7 +155,10 @@ Keep them thin: logic stays in safe crates. None yet; to add one, follow `docs/u
 - `crates/tot-jobs` — background jobs: `Store` trait with `MemStore` (`mem.rs`) and `PgStore` (`pg.rs`, feature `postgres`), `Runner` (`runner.rs`), `/metrics` families (`metrics.rs`), the `Store` contract suite (`conformance.rs`, feature `conformance`; e2e runs it against Postgres).
 - `crates/tot-client` — `HttpClient` (custom TCP+TLS connector, ALPN h2), `ws`, `loadgen`.
 - `tools/export` — offline Python exporters from XGBoost and LightGBM to the model format, and the parity goldens (docs/exporters.md); never needed at run time.
-- `apps/tot` — CLI; one module per subcommand under `src/cmd/`.
+- `tools/train` — offline Python training scripts and the recipe that produces the committed models (docs/recipes/secret.md); never needed at run time.
+- `datasets/` — committed synthetic datasets in the format of docs/datasets.md, each with a datasheet (`datasets/secret-vs-not/`).
+- `models/` — committed models with their `.eval/` report and baseline directories, pinned by the CI regression gate (`models/secret.json`; docs/recipes/secret.md).
+- `apps/tot` — CLI; one module per subcommand under `src/cmd/`; `examples/extract_features.rs` feeds training recipes the exact string features.
 - `scripts/template/strip.py` — drops optional components (`--list`); their lines carry `strip:<component>` markers or are edits in `strip.py`, and `strip-check.sh` fails on a leftover (docs/strip.md).
 - `scripts/prepush.sh` — the pre-push gate: CI's commands for what changed (hook: `make hooks`).
 - `fuzz/` — cargo-fuzz targets for the network parsers: own workspace, pinned nightly (docs/fuzzing.md).

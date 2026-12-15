@@ -32,6 +32,7 @@ filegroup(
             "deny.toml",
             "docker-compose.yml",
             "docs/**",
+            "models/**",
             "rust-toolchain.toml",
             "rustfmt.toml",
             "scripts/**",
