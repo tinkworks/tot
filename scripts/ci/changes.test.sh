@@ -15,7 +15,7 @@ check() {
   fi
 }
 check rust=false docs/ci.md
-check rust=false CHANGELOG.md LICENSE-MIT
+check rust=false CHANGELOG.md LICENSE-FSL.md
 check rust=true CONTRIBUTING.md
 check rust=false .github/workflows/audit.yml .github/workflows/new.yml
 check rust=true .github/workflows/release.yml
