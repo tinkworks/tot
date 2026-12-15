@@ -4,7 +4,7 @@ A tot model is one JSON file holding a linear model or a tree ensemble, read by 
 (`crates/tot-model`). The format was chosen in [decision 0001](decisions/0001-model-format.md)
 (answers 1, 3 and 5): canonical JSON, tot's own evaluator, bit-for-bit results everywhere, and a
 file pinned by hash like a dataset ([#5](https://github.com/tinkworks/tot/issues/5)). Exporters from XGBoost and
-LightGBM are [#44](https://github.com/tinkworks/tot/issues/44); the `Model` trait that wraps a
+LightGBM are [exporters.md](exporters.md); the `Model` trait that wraps a
 loaded model is [#4](https://github.com/tinkworks/tot/issues/4).
 
 ## An example
@@ -107,10 +107,11 @@ widens from an `f32` exactly), as XGBoost stores them; the loader refuses any ot
 that mangled a threshold fails loudly instead of routing differently. With `"f64"`, any finite
 threshold is accepted.
 
-Converters: XGBoost goes left on `x < threshold` and its `default_left` is `missing`; its exporter
-writes `"input_precision": "f32"` and widens each threshold to `f64` exactly. LightGBM goes left on
-`x <= threshold`, so its exporter writes the next `f64` above each threshold, keeping `<`, and
-`"f64"`. A model tot trains may use either.
+Converters ([exporters.md](exporters.md)): XGBoost goes left on `x < threshold` and its
+`default_left` is `missing`; its exporter writes `"input_precision": "f32"` and widens each
+threshold to `f64` exactly. LightGBM goes left on `x <= threshold` in doubles, so its exporter writes
+`"f64"` and the next `f64` above each threshold, keeping `<` (or an edge of LightGBM's zero band,
+where it reads tiny inputs as 0). A model tot trains may use either.
 
 ## What the loader refuses
 
