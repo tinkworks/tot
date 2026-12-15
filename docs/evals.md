@@ -200,7 +200,7 @@ code is `tot_model::metrics::file`.
 | `<model>.eval/` | The model's eval directory: `.eval` appended to the model file's whole name, so a dot in the name is part of it (`models/secret.json` → `models/secret.json.eval/`; `models/v1.2` and `models/v1.3` → `models/v1.2.eval/` and `models/v1.3.eval/`, never one directory for both). |
 | `<model>.eval/report.json` | The last report saved (`--save` or `--accept`). |
 | `<model>.eval/baseline.json` | The last report accepted (`--accept`): byte for byte the `report.json` written with it. Commit it with the model, so a review sees what an accept changed. |
-| `<model>.eval/.lock` | An empty file `tot eval` locks while it writes. Don't commit it (`.gitignore` skips it). |
+| `<model>.eval/.lock` | An empty file `tot eval` locks while it writes. Don't commit it: add `*.eval/.lock` to the model repository's `.gitignore`. |
 
 Both are written atomically. After writing `report.json`, `tot eval` reads it back, checks it and
 refuses to go on unless it reads back equal to what was written. Stdout is the same as without
@@ -246,11 +246,11 @@ protection.
 | --- | --- |
 | `format` | The file's format, now `1`. A file of another format is refused before anything else is read; a change a format-1 reader would misread is a new format. |
 | `date` | When the report was made, UTC, `YYYY-MM-DDTHH:MM:SSZ`: `SOURCE_DATE_EPOCH` (seconds since 1970) when set, else the clock. |
-| `commit` | The commit the model was evaluated at: `--commit`, else `git rev-parse HEAD` run with `-C` the model file's directory; `null` when neither gives one. A full id, 40 or 64 lowercase hex digits. It names `HEAD`, not uncommitted changes: `dirty` says whether there were any. |
-| `dirty` | Whether the model file had changes that `commit` does not contain: `true` when `git status --porcelain`, limited to the model file, prints anything (edited, staged, or not yet tracked), `false` when it prints nothing, `null` when it was not asked: with `--commit` (a named commit says nothing of the working tree), with no commit, or when git can't say. Other files in the repository do not count. A report made with `dirty: true` names a commit that does not contain the model it measured. |
+| `commit` | The commit the model was evaluated at: `--commit`, else `git rev-parse HEAD` run with `-C` the model file's directory (a symlinked model's real directory, so its own repository); `null` when neither gives one. A full id, 40 or 64 lowercase hex digits. It names `HEAD`, not uncommitted changes: `dirty` says whether there were any. |
+| `dirty` | Whether the model file had changes that `commit` does not contain: `true` when `git status --porcelain`, limited to the model file, prints anything (edited, staged, not yet tracked, or ignored and so never committed), `false` when it prints nothing, `null` when it was not asked: with `--commit` (a named commit says nothing of the working tree), with no commit, or when git can't say. Other files in the repository do not count. A report made with `dirty: true` names a commit that does not contain the model it measured. |
 | `report` | [The report](#the-report), the same values `--format json` prints: the model id, the dataset version, the positive label, the threshold, the costs and every metric. |
 
-The report is deterministic ([above](#determinism)); `date` and `commit` are the only fields that
+The report is deterministic ([above](#determinism)); `date`, `commit` and `dirty` are the only fields that
 change from run to run, and they sit outside it, so the metrics can be compared, and goldens
 pinned, without them. `SOURCE_DATE_EPOCH` and `--commit` make the whole file reproducible.
 

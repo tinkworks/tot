@@ -2241,6 +2241,26 @@ fn eval_records_the_commit_and_whether_the_model_is_dirty() {
     std::fs::write(repo.join("models/other.txt"), "not the model").expect("other file");
     assert_eq!(save(&[]), (format!("\"{head}\""), "false".to_owned()), "other files do not count");
     assert_eq!(save(&["--commit", EVAL_COMMIT]), (format!("\"{EVAL_COMMIT}\""), "null".to_owned()), "a named commit: unknown");
+    // A model ignored and never committed is not in the commit either.
+    git(&repo, &["rm", "-q", "--cached", "models/model.json"]);
+    std::fs::write(repo.join(".gitignore"), "models/model.json\n").expect("gitignore");
+    git(&repo, &["add", ".gitignore"]);
+    git(&repo, &["commit", "-q", "-m", "ignore the model"]);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    assert_eq!(save(&[]), (format!("\"{head}\""), "true".to_owned()), "an ignored model is dirty");
+    // A symlinked model is judged where it really is: in another repository it takes that one's
+    // commit, and an edit to it is seen through the link.
+    let real = tmp.join("real");
+    let target = eval_model_in(&real.join("models"));
+    git(&real, &["init", "-q"]);
+    git(&real, &["add", "models/model.json"]);
+    git(&real, &["commit", "-q", "-m", "model"]);
+    let real_head = git(&real, &["rev-parse", "HEAD"]);
+    std::fs::remove_file(repo.join("models/model.json")).expect("remove model");
+    std::os::unix::fs::symlink(&target, repo.join("models/model.json")).expect("symlink");
+    assert_eq!(save(&[]), (format!("\"{real_head}\""), "false".to_owned()), "the link's target, clean");
+    std::fs::write(&target, format!("{} ", repo_file(EVAL_MODEL))).expect("edit target");
+    assert_eq!(save(&[]), (format!("\"{real_head}\""), "true".to_owned()), "an edited target is dirty");
 }
 
 /// Runs on one model take turns: every one of several at once succeeds, and the file is one of

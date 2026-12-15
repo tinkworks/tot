@@ -117,8 +117,9 @@ fn provenance(model: &Path, commit: Option<String>) -> anyhow::Result<(u64, Opti
         // A commit that is named is not `HEAD`: git's view of the working tree says nothing of it.
         Some(c) if report_file::is_commit(&c) => (Some(c), None),
         Some(c) => bail!("--commit {c:?} is not a full commit id (40 or 64 lowercase hex digits)"),
-        None => match head_commit(model) {
-            Some(c) => (Some(c), is_dirty(model)),
+        // A symlinked model is judged where it really is: its own repository, its own changes.
+        None => match std::fs::canonicalize(model).ok().and_then(|real| Some((head_commit(&real)?, real))) {
+            Some((c, real)) => (Some(c), is_dirty(&real)),
             None => (None, None),
         },
     };
@@ -170,11 +171,12 @@ fn head_commit(model: &Path) -> Option<String> {
     (out.status.success() && report_file::is_commit(&id)).then_some(id)
 }
 
-/// Whether the model file differs from `HEAD` (changed, staged or not tracked): `git status
-/// --porcelain` limited to that file. `None` when git can't say.
+/// Whether the model file differs from `HEAD` (changed, staged, not tracked, or ignored and so never
+/// committed): `git status --porcelain --ignored` limited to that file. `None` when git can't say.
 fn is_dirty(model: &Path) -> Option<bool> {
     let name = model.file_name()?;
-    let out = git_in(model_dir(model)).args(["status", "--porcelain", "--untracked-files=all", "--"]).arg(name).output().ok()?;
+    let out =
+        git_in(model_dir(model)).args(["status", "--porcelain", "--untracked-files=all", "--ignored", "--"]).arg(name).output().ok()?;
     out.status.success().then_some(!out.stdout.is_empty())
 }
 
@@ -206,7 +208,8 @@ impl DirLock {
     /// `tot` runs, not against other programs.
     fn acquire(dir: &Path) -> std::io::Result<Self> {
         std::fs::create_dir_all(dir)?;
-        let file = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(LOCK_FILE))?;
+        let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join(LOCK_FILE))?;
+        // Not append-only: Windows refuses `File::lock` on a file opened for appending.
         file.lock()?;
         Ok(Self { _file: file })
     }
@@ -342,7 +345,7 @@ mod tests {
         let tmp = tot_testkit::Scratch::new("eval-dir-lock");
         let dir = tmp.join("m.eval");
         let held = DirLock::acquire(&dir).expect("lock");
-        let other = std::fs::OpenOptions::new().append(true).open(dir.join(LOCK_FILE)).expect("open");
+        let other = std::fs::OpenOptions::new().read(true).write(true).open(dir.join(LOCK_FILE)).expect("open");
         assert!(matches!(other.try_lock(), Err(std::fs::TryLockError::WouldBlock)), "held");
         drop(held);
         assert!(other.try_lock().is_ok(), "released on drop");
