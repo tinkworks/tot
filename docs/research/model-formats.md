@@ -68,7 +68,10 @@ the decision #3 makes:
 
 `candle` is the alternative to `tract` if #2 finds tract's small-model overhead too high.
 
-## Open questions for the owner
+## Open questions for the owner (answered)
+
+Answered by the owner on 2026-12-15; the answers are in
+[the ADR](../decisions/0001-model-format.md#decision). The questions stay as asked.
 
 - Does "CPU inference in Rust" rule out a C++ engine behind a Rust API (`ort`, `lightgbm3`,
   `xgb`), or only Python?
