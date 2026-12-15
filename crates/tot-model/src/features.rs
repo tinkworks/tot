@@ -13,7 +13,8 @@
 //!   records [`TAG`] in its `meta` under [`META_KEY`]. Any change to a name, the order, a list, a
 //!   cap, an alphabet, a threshold or a computation is a new version. A test pins the hash of a
 //!   description of every name, list, cap, alphabet and threshold below, and the golden feature
-//!   bits pin the computations.
+//!   bits pin the computations on the inputs they cover; the branches they cannot reach are pinned
+//!   by unit tests (`features::tests`).
 //! - **Deterministic.** Counts are integers; every other value is a ratio of counts or an entropy
 //!   computed with [`math::ln`](crate::math::ln), tot's own logarithm, summed in one fixed order. The
 //!   same input gives the same bits on every platform (the `bit_exact` test pins a few).
@@ -647,6 +648,13 @@ impl<'a> Words<'a> {
         w
     }
 
+    /// One word against every list.
+    fn scan(&mut self, w: &[u8]) {
+        self.secret |= secret_word(w);
+        self.key |= key_word(w);
+        self.benign |= in_list(BENIGN_WORDS, w);
+    }
+
     /// A word is looked up as it is and without trailing digits (`Key2` is `Key`). It is a secret
     /// word if it is one, or a qualifier or a secret word run together with a secret or key word
     /// (`SECRETKEY`, `accesstoken`, `privkey`), and so is a pair of adjacent words joined
@@ -657,10 +665,9 @@ impl<'a> Words<'a> {
         }
         let bare = trim_end(word, |b| b.is_ascii_digit());
         let bare = if bare.is_empty() { word } else { bare };
-        for w in [word, bare] {
-            self.secret |= secret_word(w);
-            self.key |= key_word(w);
-            self.benign |= in_list(BENIGN_WORDS, w);
+        self.scan(word);
+        if bare.len() != word.len() {
+            self.scan(bare);
         }
         let mut buf = [0u8; MAX_WORD];
         if !prev.is_empty()
@@ -690,6 +697,26 @@ fn for_each_word<'a>(text: &'a [u8], mut f: impl FnMut(&'a [u8])) {
     }
 }
 
+/// The longest entry of a word list, for bounding the splits in [`run_together`].
+const fn longest(list: &[&str]) -> usize {
+    let mut n = 0;
+    let mut i = 0;
+    while i < list.len() {
+        if list[i].len() > n {
+            n = list[i].len();
+        }
+        i += 1;
+    }
+    n
+}
+
+/// The longest start a run-together word can match: a qualifier or a secret word.
+const RUN_FIRST: usize =
+    if longest(SECRET_QUALIFIERS) > longest(SECRET_WORDS) { longest(SECRET_QUALIFIERS) } else { longest(SECRET_WORDS) };
+
+/// The longest rest a run-together secret word can match: a secret or a key word.
+const RUN_SECOND_SECRET: usize = if longest(SECRET_WORDS) > longest(KEY_WORDS) { longest(SECRET_WORDS) } else { longest(KEY_WORDS) };
+
 /// `w` is a secret word, or a qualifier or secret word followed by a secret or key word.
 fn secret_word(w: &[u8]) -> bool {
     in_list(SECRET_WORDS, w)
@@ -697,17 +724,30 @@ fn secret_word(w: &[u8]) -> bool {
             w,
             |a| in_list(SECRET_QUALIFIERS, a) || in_list(SECRET_WORDS, a),
             |b| in_list(SECRET_WORDS, b) || in_list(KEY_WORDS, b),
+            RUN_FIRST,
+            RUN_SECOND_SECRET,
         )
 }
 
 /// `w` is a key word, or a qualifier or secret word followed by one (`privkey`).
 fn key_word(w: &[u8]) -> bool {
-    in_list(KEY_WORDS, w) || run_together(w, |a| in_list(SECRET_QUALIFIERS, a) || in_list(SECRET_WORDS, a), |b| in_list(KEY_WORDS, b))
+    in_list(KEY_WORDS, w)
+        || run_together(
+            w,
+            |a| in_list(SECRET_QUALIFIERS, a) || in_list(SECRET_WORDS, a),
+            |b| in_list(KEY_WORDS, b),
+            RUN_FIRST,
+            longest(KEY_WORDS),
+        )
 }
 
-/// `w` splits into a non-empty start that is `first` and a non-empty rest that is `second`.
-fn run_together(w: &[u8], first: impl Fn(&[u8]) -> bool, second: impl Fn(&[u8]) -> bool) -> bool {
-    (1..w.len()).any(|i| first(&w[..i]) && second(&w[i..]))
+/// `w` splits into a non-empty start that is `first`, at most `max_first` bytes, and a non-empty
+/// rest that is `second`, at most `max_second` bytes. The bounds are the lists' longest entries,
+/// so a split outside them cannot match either side.
+fn run_together(w: &[u8], first: impl Fn(&[u8]) -> bool, second: impl Fn(&[u8]) -> bool, max_first: usize, max_second: usize) -> bool {
+    let lo = w.len().saturating_sub(max_second);
+    let hi = w.len().min(max_first);
+    (lo..=hi).any(|i| i > 0 && i < w.len() && first(&w[..i]) && second(&w[i..]))
 }
 
 /// `a` then `b` in `buf`, if they fit.
@@ -817,8 +857,21 @@ const DOC_EXTENSIONS: &[&str] = &["adoc", "htm", "html", "log", "md", "mdx", "rs
 const TEST_WORDS: &[&str] =
     &["example", "examples", "fixture", "fixtures", "mock", "mocks", "sample", "samples", "spec", "specs", "test", "testdata", "tests"];
 
+/// ASCII case-insensitive comparison, for the binary search in [`in_list`].
+fn cmp_no_case(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
+    for (x, y) in a.iter().zip(b.iter()) {
+        match x.to_ascii_lowercase().cmp(&y.to_ascii_lowercase()) {
+            std::cmp::Ordering::Equal => {}
+            other => return other,
+        }
+    }
+    a.len().cmp(&b.len())
+}
+
+/// Whether `b` is in `list`, ignoring ASCII case. The lists are sorted lower-case words, so the
+/// case-insensitive order is their byte order and a binary search finds them.
 fn in_list(list: &[&str], b: &[u8]) -> bool {
-    list.iter().any(|e| b.eq_ignore_ascii_case(e.as_bytes()))
+    list.binary_search_by(|e| cmp_no_case(e.as_bytes(), b)).is_ok()
 }
 
 /// The file's name: the path after its last `/` or `\`.

@@ -136,6 +136,36 @@ fn the_lists_are_sorted() {
     }
 }
 
+/// `in_list` binary-searches its (sorted, lower-case) lists; it must agree with a linear scan,
+/// in any case, on every list it searches.
+#[test]
+fn in_list_agrees_with_a_linear_scan() {
+    for (name, list) in lists().into_iter().chain([("test_words", TEST_WORDS)]) {
+        assert!(
+            list.windows(2).all(|w| cmp_no_case(w[0].as_bytes(), w[1].as_bytes()) == std::cmp::Ordering::Less),
+            "{name} sorted ignoring case"
+        );
+        let mut probes: Vec<Vec<u8>> = list.iter().map(|e| e.as_bytes().to_vec()).collect();
+        probes.extend(list.iter().map(|e| e.to_ascii_uppercase().into_bytes()));
+        probes.extend([Vec::new(), b"zzzz".to_vec(), b"a".to_vec(), b"tokenn".to_vec(), b"TOKENS".to_vec(), b"Token".to_vec()]);
+        for probe in &probes {
+            let want = list.iter().any(|e| probe.eq_ignore_ascii_case(e.as_bytes()));
+            assert_eq!(in_list(list, probe), want, "{name} {probe:?}");
+        }
+    }
+}
+
+/// A JWT header must decode to a JSON object: an array or a string, even a valid one, is not one.
+/// (No golden input can tell this apart — the `eyJ` start decodes to `{"`, so through `jwt_shape`
+/// the decoded bytes begin with an object either way — so the function itself is pinned here.)
+#[test]
+fn a_jwt_header_decoding_to_a_non_object_is_no_object() {
+    assert!(json_object(b"eyJhbGciOiJub25lIn0")); // {"alg":"none"}
+    assert!(!json_object(b"WzEsMl0")); // [1,2]
+    assert!(!json_object(b"ImFiIg")); // "ab"
+    assert!(!json_object(b"eyJh")); // {"a (truncated)
+}
+
 #[test]
 fn the_empty_value_is_all_zero() {
     let x = f(b"", &Context::new());
