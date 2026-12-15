@@ -1,0 +1,32 @@
+[package]
+name = "tot-model"
+description = "tot's model format: canonical JSON for linear models and tree ensembles, pinned by hash, and its evaluator."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dev-dependencies]
+tear-pbt.workspace = true
+tot-testkit.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+# docs.rs: document every feature, with feature badges on gated items.
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

@@ -27,6 +27,7 @@ crate.from_cargo(
         "//crates/tot-core:Cargo.toml",
         "//crates/tot-db:Cargo.toml",
         "//crates/tot-jobs:Cargo.toml",
+        "//crates/tot-model:Cargo.toml",
         "//crates/tot-server:Cargo.toml",
         "//crates/tot-telemetry:Cargo.toml",
         "//crates/tot-testkit:Cargo.toml",

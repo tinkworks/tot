@@ -1,0 +1,465 @@
+//! The model file: its JSON shape, the limits a loader enforces, and the rules a parsed file must
+//! meet. docs/model-format.md is the specification; this module is its code.
+//!
+//! Everything here reads untrusted bytes, so it never panics and uses checked arithmetic.
+#![deny(clippy::arithmetic_side_effects)]
+
+use std::collections::{BTreeMap, HashSet};
+use std::fmt;
+
+use serde::Deserialize;
+use serde::de::{Deserializer, MapAccess, Visitor};
+
+use crate::error::LoadError;
+
+/// The `format` version this code reads and writes.
+pub const FORMAT: u32 = 1;
+
+/// Bounds on what a loader accepts, so a hostile or corrupt file can't exhaust memory or time.
+/// Every bound is checked before the model can be evaluated; evaluation then costs at most
+/// `max_depth` steps a tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// Largest file, in bytes. Parsing holds at most a small multiple of this in memory.
+    pub max_bytes: usize,
+    /// Most input features.
+    pub max_features: u32,
+    /// Most trees in an ensemble.
+    pub max_trees: usize,
+    /// Most nodes, summed over every tree of an ensemble.
+    pub max_nodes: usize,
+    /// Deepest leaf: the most splits on any path from a root.
+    pub max_depth: u32,
+    /// Most `meta` entries.
+    pub max_meta: usize,
+    /// Longest feature name, `meta` key or `meta` value, in bytes.
+    pub max_string_bytes: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits {
+            max_bytes: 32 << 20,
+            max_features: 65_536,
+            max_trees: 10_000,
+            max_nodes: 1_000_000,
+            max_depth: 64,
+            max_meta: 64,
+            max_string_bytes: 1024,
+        }
+    }
+}
+
+/// A model file, as parsed. Field order is the canonical order (`id::canonical` writes it).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct File {
+    pub(crate) format: u32,
+    pub(crate) features: u32,
+    #[serde(default)]
+    pub(crate) feature_names: Option<Vec<String>>,
+    pub(crate) margin_threshold: f64,
+    #[serde(default, deserialize_with = "unique_keys")]
+    pub(crate) meta: BTreeMap<String, String>,
+    pub(crate) model: Body,
+}
+
+/// The model itself: one key, `linear` or `trees`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum Body {
+    Linear(Linear),
+    Trees(Trees),
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Linear {
+    pub(crate) bias: f64,
+    pub(crate) weights: Vec<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Trees {
+    pub(crate) base_score: f64,
+    pub(crate) trees: Vec<Tree>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Tree {
+    pub(crate) nodes: Vec<Node>,
+}
+
+/// One node: `{"split": {...}}` or `{"leaf": value}`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum Node {
+    Split(Split),
+    Leaf(f64),
+}
+
+/// Go to `left` when `x[feature] < threshold`, to `right` when not, and to the `missing` side
+/// when `x[feature]` is NaN.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Split {
+    pub(crate) feature: u32,
+    pub(crate) threshold: f64,
+    pub(crate) left: u32,
+    pub(crate) right: u32,
+    pub(crate) missing: Side,
+}
+
+/// Which child a split sends a value to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// Just the version, read before the rest so a newer file says so instead of failing on a field
+/// this code does not know. Other fields are skipped unread.
+#[derive(Deserialize)]
+struct Version {
+    format: Option<u64>,
+}
+
+/// Parses `bytes` as a model file and checks every rule of the format and every bound of
+/// `limits`.
+pub(crate) fn parse(bytes: &[u8], limits: &Limits) -> Result<File, LoadError> {
+    if bytes.len() > limits.max_bytes {
+        return Err(LoadError::TooLarge { what: "file", limit: as_u64(limits.max_bytes) });
+    }
+    let json = |e: serde_json::Error| LoadError::Json(e.to_string());
+    let version: Version = serde_json::from_slice(bytes).map_err(json)?;
+    match version.format {
+        Some(f) if f == u64::from(FORMAT) => {}
+        Some(found) => return Err(LoadError::UnsupportedFormat { found }),
+        None => return Err(LoadError::Json("missing field `format`".to_owned())),
+    }
+    let file: File = serde_json::from_slice(bytes).map_err(json)?;
+    check(&file, limits)?;
+    Ok(file)
+}
+
+fn as_u64(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+fn invalid(at: impl Into<String>, reason: impl Into<String>) -> LoadError {
+    LoadError::Invalid { at: at.into(), reason: reason.into() }
+}
+
+fn finite(at: impl FnOnce() -> String, v: f64) -> Result<(), LoadError> {
+    if v.is_finite() { Ok(()) } else { Err(invalid(at(), "must be a finite number")) }
+}
+
+fn check(file: &File, limits: &Limits) -> Result<(), LoadError> {
+    if file.features == 0 {
+        return Err(invalid("features", "must be at least 1"));
+    }
+    if file.features > limits.max_features {
+        return Err(LoadError::TooLarge { what: "feature count", limit: u64::from(limits.max_features) });
+    }
+    finite(|| "margin_threshold".to_owned(), file.margin_threshold)?;
+    if let Some(names) = &file.feature_names {
+        check_names(names, file.features, limits)?;
+    }
+    check_meta(&file.meta, limits)?;
+    match &file.model {
+        Body::Linear(linear) => check_linear(linear, file.features),
+        Body::Trees(trees) => check_trees(trees, file.features, limits),
+    }
+}
+
+fn check_string(at: impl FnOnce() -> String, s: &str, limits: &Limits) -> Result<(), LoadError> {
+    if s.is_empty() {
+        return Err(invalid(at(), "must not be empty"));
+    }
+    if s.len() > limits.max_string_bytes {
+        return Err(LoadError::TooLarge { what: "string", limit: as_u64(limits.max_string_bytes) });
+    }
+    Ok(())
+}
+
+fn check_names(names: &[String], features: u32, limits: &Limits) -> Result<(), LoadError> {
+    if u32::try_from(names.len()).ok() != Some(features) {
+        return Err(invalid("feature_names", format!("has {} names for {features} features", names.len())));
+    }
+    let mut seen = HashSet::with_capacity(names.len());
+    for (i, name) in names.iter().enumerate() {
+        check_string(|| format!("feature_names[{i}]"), name, limits)?;
+        if !seen.insert(name.as_str()) {
+            return Err(invalid(format!("feature_names[{i}]"), format!("{name:?} appears twice")));
+        }
+    }
+    Ok(())
+}
+
+fn check_meta(meta: &BTreeMap<String, String>, limits: &Limits) -> Result<(), LoadError> {
+    if meta.len() > limits.max_meta {
+        return Err(LoadError::TooLarge { what: "meta entry count", limit: as_u64(limits.max_meta) });
+    }
+    for (key, value) in meta {
+        check_string(|| "meta".to_owned(), key, limits)?;
+        if value.len() > limits.max_string_bytes {
+            return Err(LoadError::TooLarge { what: "string", limit: as_u64(limits.max_string_bytes) });
+        }
+    }
+    Ok(())
+}
+
+fn check_linear(linear: &Linear, features: u32) -> Result<(), LoadError> {
+    finite(|| "model.linear.bias".to_owned(), linear.bias)?;
+    if u32::try_from(linear.weights.len()).ok() != Some(features) {
+        return Err(invalid("model.linear.weights", format!("has {} weights for {features} features", linear.weights.len())));
+    }
+    for (i, w) in linear.weights.iter().enumerate() {
+        finite(|| format!("model.linear.weights[{i}]"), *w)?;
+    }
+    Ok(())
+}
+
+fn check_trees(trees: &Trees, features: u32, limits: &Limits) -> Result<(), LoadError> {
+    finite(|| "model.trees.base_score".to_owned(), trees.base_score)?;
+    if trees.trees.is_empty() {
+        return Err(invalid("model.trees.trees", "must hold at least one tree"));
+    }
+    if trees.trees.len() > limits.max_trees {
+        return Err(LoadError::TooLarge { what: "tree count", limit: as_u64(limits.max_trees) });
+    }
+    let mut nodes = 0usize;
+    for (t, tree) in trees.trees.iter().enumerate() {
+        nodes = nodes.saturating_add(tree.nodes.len());
+        if nodes > limits.max_nodes {
+            return Err(LoadError::TooLarge { what: "node count", limit: as_u64(limits.max_nodes) });
+        }
+        check_tree(t, &tree.nodes, features, limits)?;
+    }
+    Ok(())
+}
+
+/// A tree is node 0 and the nodes it reaches. Every child comes after its parent and has exactly
+/// one parent, so there is no cycle, no shared subtree and no unreachable node, and a walk from
+/// the root ends at a leaf in at most `max_depth` steps.
+fn check_tree(t: usize, nodes: &[Node], features: u32, limits: &Limits) -> Result<(), LoadError> {
+    let at = |i: usize| format!("model.trees.trees[{t}].nodes[{i}]");
+    if nodes.is_empty() {
+        return Err(invalid(format!("model.trees.trees[{t}].nodes"), "must hold at least one node"));
+    }
+    let mut has_parent = vec![false; nodes.len()];
+    let mut depth = vec![0u32; nodes.len()];
+    for (i, node) in nodes.iter().enumerate() {
+        let split = match node {
+            Node::Leaf(v) => {
+                finite(|| at(i), *v)?;
+                continue;
+            }
+            Node::Split(split) => split,
+        };
+        if split.feature >= features {
+            return Err(invalid(at(i), format!("feature {} is out of range: the model has {features}", split.feature)));
+        }
+        finite(|| format!("{}.threshold", at(i)), split.threshold)?;
+        let here = depth.get(i).copied().unwrap_or(0);
+        let below = here.checked_add(1).filter(|d| *d <= limits.max_depth);
+        let Some(below) = below else {
+            return Err(LoadError::TooLarge { what: "tree depth", limit: u64::from(limits.max_depth) });
+        };
+        for child in [split.left, split.right] {
+            let c = usize::try_from(child).unwrap_or(usize::MAX);
+            if c <= i {
+                return Err(invalid(at(i), format!("child {child} does not come after its parent: a cycle or a back edge")));
+            }
+            let Some(seen) = has_parent.get_mut(c) else {
+                return Err(invalid(at(i), format!("child {child} is out of range: the tree has {} nodes", nodes.len())));
+            };
+            if *seen {
+                return Err(invalid(at(c), "has two parents"));
+            }
+            *seen = true;
+            if let Some(d) = depth.get_mut(c) {
+                *d = below;
+            }
+        }
+    }
+    if let Some(orphan) = has_parent.iter().skip(1).position(|p| !p) {
+        return Err(invalid(at(orphan.saturating_add(1)), "is not reachable from the root"));
+    }
+    Ok(())
+}
+
+/// A string map that refuses a key given twice, where serde's map would keep the last one: the
+/// canonical form would then hide what the file said.
+fn unique_keys<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, String>, D::Error> {
+    struct Unique;
+    impl<'de> Visitor<'de> for Unique {
+        type Value = BTreeMap<String, String>;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("an object of strings")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut out = BTreeMap::new();
+            while let Some((k, v)) = map.next_entry::<String, String>()? {
+                if out.contains_key(&k) {
+                    return Err(serde::de::Error::custom(format_args!("duplicate key {k:?}")));
+                }
+                out.insert(k, v);
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_map(Unique)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LINEAR: &str = r#"{"format":1,"features":2,"margin_threshold":0.0,"model":{"linear":{"bias":0.5,"weights":[1.0,-2.0]}}}"#;
+
+    fn trees(nodes: &str) -> String {
+        format!(
+            r#"{{"format":1,"features":2,"margin_threshold":0.0,"model":{{"trees":{{"base_score":0.0,"trees":[{{"nodes":{nodes}}}]}}}}}}"#
+        )
+    }
+
+    fn split(feature: u32, left: u32, right: u32) -> String {
+        format!(r#"{{"split":{{"feature":{feature},"threshold":0.5,"left":{left},"right":{right},"missing":"left"}}}}"#)
+    }
+
+    fn err(text: &str) -> LoadError {
+        parse(text.as_bytes(), &Limits::default()).expect_err(text)
+    }
+
+    fn invalid_reason(text: &str) -> String {
+        match err(text) {
+            LoadError::Invalid { at, reason } => format!("{at}: {reason}"),
+            other => panic!("{text}: {other}"),
+        }
+    }
+
+    #[test]
+    fn a_small_linear_model_and_tree_parse() {
+        parse(LINEAR.as_bytes(), &Limits::default()).expect("linear");
+        let t = trees(&format!(r#"[{},{{"leaf":1.0}},{{"leaf":-1.0}}]"#, split(1, 1, 2)));
+        parse(t.as_bytes(), &Limits::default()).expect("trees");
+    }
+
+    #[test]
+    fn unknown_versions_are_refused_before_the_shape_is_read() {
+        let v2 = r#"{"format":2,"something_new":true}"#;
+        assert_eq!(err(v2), LoadError::UnsupportedFormat { found: 2 });
+        assert_eq!(err(&LINEAR.replace("\"format\":1", "\"format\":0")), LoadError::UnsupportedFormat { found: 0 });
+        assert!(matches!(err(r#"{"features":2}"#), LoadError::Json(_)));
+        assert!(matches!(err(r#"{"format":-1}"#), LoadError::Json(_)));
+    }
+
+    #[test]
+    fn unknown_and_duplicate_fields_are_refused() {
+        assert!(matches!(err(&LINEAR.replace("\"bias\"", "\"extra\":1,\"bias\"")), LoadError::Json(_)));
+        assert!(matches!(err(&LINEAR.replace("\"features\"", "\"extra\":1,\"features\"")), LoadError::Json(_)));
+        assert!(matches!(err(&LINEAR.replace("\"bias\":0.5", "\"bias\":0.5,\"bias\":0.5")), LoadError::Json(_)));
+        let dup = LINEAR.replace("\"model\"", r#""meta":{"a":"1","a":"2"},"model""#);
+        assert!(err(&dup).to_string().contains("duplicate key"), "{}", err(&dup));
+        assert!(matches!(err(&LINEAR.replace("\"linear\"", "\"logistic\"")), LoadError::Json(_)));
+        assert!(matches!(err(&trees(r#"[{"leaf":1.0,"split":{}}]"#)), LoadError::Json(_)));
+        let routed = trees(&format!(r#"[{},{{"leaf":1.0}},{{"leaf":-1.0}}]"#, split(1, 1, 2)));
+        assert!(matches!(err(&routed.replace(r#""missing":"left""#, r#""missing":"up""#)), LoadError::Json(_)));
+        assert!(matches!(err(&format!("{LINEAR} {{}}")), LoadError::Json(_)));
+    }
+
+    #[test]
+    fn counts_must_agree() {
+        assert!(invalid_reason(&LINEAR.replace("[1.0,-2.0]", "[1.0]")).contains("1 weights for 2 features"));
+        assert!(invalid_reason(&LINEAR.replace("\"features\":2", "\"features\":0")).starts_with("features"));
+        let names = LINEAR.replace("\"model\"", r#""feature_names":["a"],"model""#);
+        assert!(invalid_reason(&names).contains("1 names for 2 features"));
+        let twice = LINEAR.replace("\"model\"", r#""feature_names":["a","a"],"model""#);
+        assert!(invalid_reason(&twice).contains("appears twice"));
+        let empty = LINEAR.replace("\"model\"", r#""feature_names":["a",""],"model""#);
+        assert!(invalid_reason(&empty).contains("must not be empty"));
+    }
+
+    #[test]
+    fn non_finite_numbers_are_refused() {
+        // JSON has no NaN or infinity; a number too large for f64 is refused by the parser.
+        assert!(matches!(err(&LINEAR.replace("0.5", "NaN")), LoadError::Json(_)));
+        assert!(matches!(err(&LINEAR.replace("0.5", "1e400")), LoadError::Json(_)));
+        assert!(matches!(err(&LINEAR.replace("0.5", "Infinity")), LoadError::Json(_)));
+    }
+
+    #[test]
+    fn feature_indexes_must_be_in_range() {
+        let t = trees(&format!(r#"[{},{{"leaf":1.0}},{{"leaf":-1.0}}]"#, split(2, 1, 2)));
+        assert!(invalid_reason(&t).contains("feature 2 is out of range"));
+    }
+
+    #[test]
+    fn trees_must_be_trees() {
+        let leaf = r#"{"leaf":0.0}"#;
+        let cases = [
+            (format!("[{},{leaf},{leaf}]", split(0, 0, 1)), "does not come after its parent"),
+            (format!("[{},{},{leaf},{leaf}]", split(0, 1, 2), split(0, 3, 1)), "does not come after its parent"),
+            (format!("[{},{leaf},{leaf}]", split(0, 1, 3)), "out of range"),
+            (format!("[{},{leaf},{leaf}]", split(0, 1, 1)), "two parents"),
+            (format!("[{},{},{leaf},{leaf}]", split(0, 1, 2), split(0, 2, 3)), "two parents"),
+            (format!("[{},{leaf},{leaf},{leaf}]", split(0, 1, 2)), "not reachable"),
+            (format!("[{leaf},{leaf}]"), "not reachable"),
+            ("[]".to_owned(), "at least one node"),
+        ];
+        for (nodes, want) in cases {
+            let got = invalid_reason(&trees(&nodes));
+            assert!(got.contains(want), "{nodes}: {got}");
+        }
+        let none = trees("[]").replace(r#"[{"nodes":[]}]"#, "[]");
+        assert!(invalid_reason(&none).contains("at least one tree"));
+    }
+
+    /// A chain of `depth` splits, each with a leaf on its right.
+    fn chain(depth: u32) -> String {
+        let mut nodes = Vec::new();
+        for d in 0..depth {
+            let i = d.saturating_mul(2);
+            nodes.push(split(0, i.saturating_add(2), i.saturating_add(1)));
+            nodes.push(r#"{"leaf":1.0}"#.to_owned());
+        }
+        nodes.push(r#"{"leaf":0.0}"#.to_owned());
+        trees(&format!("[{}]", nodes.join(",")))
+    }
+
+    #[test]
+    fn limits_hold() {
+        let limits = Limits { max_depth: 3, ..Limits::default() };
+        parse(chain(3).as_bytes(), &limits).expect("depth 3");
+        assert_eq!(parse(chain(4).as_bytes(), &limits), Err(LoadError::TooLarge { what: "tree depth", limit: 3 }));
+
+        let small = |l: Limits| parse(chain(3).as_bytes(), &l).expect_err("over a limit");
+        assert!(matches!(small(Limits { max_nodes: 6, ..Limits::default() }), LoadError::TooLarge { what: "node count", .. }));
+        assert!(matches!(small(Limits { max_features: 1, ..Limits::default() }), LoadError::TooLarge { what: "feature count", .. }));
+        assert!(matches!(small(Limits { max_bytes: 10, ..Limits::default() }), LoadError::TooLarge { what: "file", .. }));
+        let two = chain(1).replace(r#"[{"nodes""#, r#"[{"nodes":[{"leaf":1.0}]},{"nodes""#);
+        assert!(matches!(
+            parse(two.as_bytes(), &Limits { max_trees: 1, ..Limits::default() }),
+            Err(LoadError::TooLarge { what: "tree count", .. })
+        ));
+        let meta = LINEAR.replace("\"model\"", r#""meta":{"a":"1","b":"2"},"model""#);
+        parse(meta.as_bytes(), &Limits::default()).expect("meta");
+        let limits = Limits { max_meta: 1, ..Limits::default() };
+        assert!(matches!(parse(meta.as_bytes(), &limits), Err(LoadError::TooLarge { what: "meta entry count", .. })));
+        let limits = Limits { max_string_bytes: 1, ..Limits::default() };
+        let long = meta.replace("\"2\"", "\"22\"");
+        assert!(matches!(parse(long.as_bytes(), &limits), Err(LoadError::TooLarge { what: "string", .. })));
+    }
+
+    /// The deepest tree the default limits allow: evaluation walks it in a loop, so the stack
+    /// never grows with depth.
+    #[test]
+    fn the_deepest_default_tree_loads() {
+        parse(chain(64).as_bytes(), &Limits::default()).expect("depth 64");
+        assert!(parse(chain(65).as_bytes(), &Limits::default()).is_err());
+    }
+}

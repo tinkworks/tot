@@ -2285,6 +2285,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tot-model"
+version = "0.1.0"
+dependencies = [
+ "ring",
+ "serde",
+ "serde_json",
+ "tear-pbt",
+ "thiserror",
+ "tot-testkit",
+]
+
+[[package]]
 name = "tot-server"
 version = "0.1.0"
 dependencies = [

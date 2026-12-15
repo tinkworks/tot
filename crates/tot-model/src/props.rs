@@ -1,0 +1,202 @@
+//! Property tests (tear-pbt). A failure prints a `PBT_REPLAY=tpbt2_...` line that replays it.
+//!
+//! The loader never panics on random bytes or on a valid file with bytes changed, cut or
+//! spliced; whatever it accepts evaluates without panicking; and a generated model's canonical
+//! form is a fixed point whose margin matches its explanation bit for bit.
+
+use tear_pbt::prelude::*;
+use tear_pbt::property;
+
+use crate::{Explanation, Limits, Model, id_of, load};
+
+/// splitmix64, so a seed draws the same model everywhere.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n.max(1)
+    }
+
+    /// A value with a fractional part and a spread of magnitudes, sometimes an edge.
+    fn value(&mut self) -> f64 {
+        match self.below(8) {
+            0 => 0.0,
+            1 => -0.0,
+            2 => f64::from(u32::try_from(self.below(1 << 20)).unwrap_or(0)) * 1e-300,
+            _ => (self.next() >> 11) as f64 / (1u64 << 53) as f64 * 8.0 - 4.0,
+        }
+    }
+}
+
+/// A random valid model file: a linear model or 1 to 4 trees, each grown to depth at most 5 with
+/// children numbered after their parents.
+fn model_text(seed: u64) -> String {
+    let mut r = Rng(seed);
+    let features = r.below(6) + 1;
+    let names = if r.below(2) == 0 {
+        String::new()
+    } else {
+        let names: Vec<String> = (0..features).map(|i| format!("\"f{i}\"")).collect();
+        format!(r#""feature_names":[{}],"#, names.join(","))
+    };
+    let body = if r.below(3) == 0 {
+        let weights: Vec<String> = (0..features).map(|_| format!("{:?}", r.value())).collect();
+        format!(r#"{{"linear":{{"bias":{:?},"weights":[{}]}}}}"#, r.value(), weights.join(","))
+    } else {
+        let trees: Vec<String> = (0..=r.below(4)).map(|_| tree(&mut r, features)).collect();
+        format!(r#"{{"trees":{{"base_score":{:?},"trees":[{}]}}}}"#, r.value(), trees.join(","))
+    };
+    format!(r#"{{"format":1,"features":{features},{names}"margin_threshold":{:?},"model":{body}}}"#, r.value())
+}
+
+fn tree(r: &mut Rng, features: u64) -> String {
+    // Breadth first: a node's children are pushed at the end, so they come after it.
+    let mut nodes: Vec<String> = Vec::new();
+    let mut queue = vec![0u32];
+    let mut at = 0;
+    while let Some(&depth) = queue.get(at) {
+        let i = queue.len();
+        if depth < 5 && r.below(3) != 0 {
+            let missing = if r.below(2) == 0 { "left" } else { "right" };
+            nodes.push(format!(
+                r#"{{"split":{{"feature":{},"threshold":{:?},"left":{i},"right":{},"missing":"{missing}"}}}}"#,
+                r.below(features),
+                r.value(),
+                i + 1
+            ));
+            queue.push(depth + 1);
+            queue.push(depth + 1);
+        } else {
+            nodes.push(format!(r#"{{"leaf":{:?}}}"#, r.value()));
+        }
+        at += 1;
+    }
+    format!(r#"{{"nodes":[{}]}}"#, nodes.join(","))
+}
+
+/// Loads `bytes` under its own id, if it is a valid file.
+fn try_load(bytes: &[u8]) -> Option<Model> {
+    let id = id_of(bytes, &Limits::default()).ok()?;
+    load(bytes, &id, &Limits::default()).ok()
+}
+
+/// An input with a value, a missing value or an infinity in each place.
+fn input(r: &mut Rng, n: usize) -> Vec<f64> {
+    (0..n)
+        .map(|_| match r.below(10) {
+            0 => f64::NAN,
+            1 => f64::INFINITY,
+            _ => r.value(),
+        })
+        .collect()
+}
+
+#[test]
+fn generated_models_load_round_trip_and_explain_their_margin() {
+    property((gens::u64_range(0..=u64::MAX), gens::u64_range(0..=u64::MAX)), |cx, (seed, x_seed): (u64, u64)| {
+        let text = model_text(seed);
+        let m = try_load(text.as_bytes());
+        prop_assert!(m.is_some(), "{text}");
+        let Some(m) = m else { return };
+        // The canonical form loads under the same id, to the same model.
+        let again = load(&m.canonical(), m.id(), &Limits::default());
+        prop_assert_eq!(again.as_ref(), Ok(&m));
+        let mut r = Rng(x_seed);
+        for _ in 0..4 {
+            let x = input(&mut r, m.features());
+            let margin = m.margin(&x);
+            let eval = m.evaluate(&x);
+            prop_assert_eq!(margin.clone().map(f64::to_bits), eval.as_ref().map(|e| e.margin.to_bits()).map_err(Clone::clone));
+            let Ok(eval) = eval else {
+                cx.collect("refused input");
+                continue;
+            };
+            cx.collect("evaluated");
+            // Summing the explanation in its order gives the margin, bit for bit.
+            let sum = match &eval.explanation {
+                Explanation::Linear { bias, contributions } => contributions.iter().fold(*bias, |m, c| m + c),
+                Explanation::Trees { base_score, paths } => paths.iter().fold(*base_score, |m, p| m + p.value),
+            };
+            prop_assert_eq!(sum.to_bits(), eval.margin.to_bits());
+            prop_assert_eq!(eval.positive, eval.margin >= m.margin_threshold());
+        }
+    })
+    .check();
+}
+
+#[test]
+fn random_bytes_never_panic() {
+    property(gens::bytes().max_len(256), |_cx, bytes: Vec<u8>| {
+        let _ = try_load(&bytes);
+    })
+    .check();
+}
+
+/// A valid file with bytes changed, cut or spliced in is refused or loads; whatever loads
+/// evaluates without panicking.
+#[test]
+fn mutated_files_never_panic() {
+    let edit = (gens::usize_range(0..=4096), gens::u8_range(0..=255), gens::u8_range(0..=3));
+    property((gens::u64_range(0..=u64::MAX), gens::vec(gens::tuple(edit), 1..=4)), |cx, (seed, edits): (u64, Vec<(usize, u8, u8)>)| {
+        let mut bytes = model_text(seed).into_bytes();
+        for (at, byte, how) in edits {
+            let i = at % bytes.len().max(1);
+            match how {
+                0 => bytes.insert(i, byte),
+                1 if !bytes.is_empty() => {
+                    bytes.remove(i);
+                }
+                2 => bytes.truncate(i),
+                // Splice a token that is valid JSON somewhere: a big index, a deep nesting.
+                _ => {
+                    let token: &[u8] = match byte % 6 {
+                        0 => b"4294967295",
+                        1 => b"-1",
+                        2 => b"1e308",
+                        3 => b"[[[[[[[[[[[[[[[[",
+                        4 => b"\"missing\":\"left\"",
+                        _ => b"{\"leaf\":0},",
+                    };
+                    let i = i.min(bytes.len());
+                    bytes.splice(i..i, token.iter().copied());
+                }
+            }
+        }
+        if let Some(m) = try_load(&bytes) {
+            cx.collect("still loads");
+            let mut r = Rng(seed);
+            let _ = m.evaluate(&input(&mut r, m.features()));
+        } else {
+            cx.collect("refused");
+        }
+    })
+    .check();
+}
+
+/// Every finite `f64` is spelled as its exact decimal, which reads back to the same bits, with no
+/// trailing zero in the mantissa.
+#[test]
+fn canonical_numbers_read_back_exactly() {
+    property(gens::u64_range(0..=u64::MAX), |cx, bits: u64| {
+        let v = f64::from_bits(bits);
+        if !v.is_finite() {
+            cx.collect("not finite");
+            return;
+        }
+        let mut w = String::new();
+        crate::id::number(&mut w, v);
+        let back: Result<f64, _> = serde_json::from_str(&w);
+        prop_assert_eq!(back.map(f64::to_bits).ok(), Some(bits), "{w}");
+        let mantissa = w.split('e').next().unwrap_or_default();
+        prop_assert!(!mantissa.contains('.') || !mantissa.ends_with('0'), "{w}");
+    })
+    .check();
+}

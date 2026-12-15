@@ -86,6 +86,7 @@ COMPONENTS = {
             "crates/tot-core/BUILD.bazel",
             "crates/tot-db/BUILD.bazel",
             "crates/tot-jobs/BUILD.bazel",
+            "crates/tot-model/BUILD.bazel",
             "crates/tot-server/BUILD.bazel",
             "crates/tot-telemetry/BUILD.bazel",
             "crates/tot-testkit/BUILD.bazel",

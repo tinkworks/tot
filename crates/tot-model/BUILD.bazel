@@ -1,0 +1,12 @@
+load("//bazel:crate.bzl", "tot_library")
+
+exports_files(["Cargo.toml"])
+
+tot_library(
+    name = "tot-model",
+    # The golden models and rows the unit tests embed (`include_str!`).
+    compile_data = glob(["tests/golden/**"]),
+    dev_deps = [
+        "//crates/tot-testkit",
+    ],
+)
