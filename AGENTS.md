@@ -2,8 +2,9 @@
 
 This or that: small, fast decision models in Rust that classify, score and detect. No LLMs.
 
-tot: home of small decision models: datasets, model files, recipes, eval reports. erk,
-mek and maybe waaagh load them and keep their own thresholds (#33). Nothing works yet.
+tot: home of small decision models: datasets, model files, recipes, eval reports. tot owns
+the secret-vs-not dataset and its models; erk uses them (#33). Thresholds: open (#13).
+Nothing works yet.
 
 Never break:
 
