@@ -72,6 +72,7 @@ gh() { return 1; }
 # A release ref is ineligible even when the diff is large: ineligible() returns on the ref
 # before reading any paths, and a pipe from git would make it fail with SIGPIPE (141) under
 # pipefail (#89).
+scratch_git_env
 git checkout -q --detach "$HEAD_SHA"
 long="$(printf 'x%.0s' $(seq 1 200))"
 mkdir -p "many/$long"
