@@ -171,7 +171,7 @@ jobs:
           # Static CRT: no VC++ redistributable needed on the user's machine.
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
           MACOSX_DEPLOYMENT_TARGET: "11.0"
-        run: cargo build --locked --profile dist -p tot --features full --target "$TARGET"
+        run: cargo build --locked --profile dist -p tot --target "$TARGET"
       # install-action unpacks the Windows build with unzip, which windows-2025 images stopped
       # shipping (image 20261207); Chocolatey is on the image.
       - name: unzip for install-action
@@ -187,7 +187,7 @@ jobs:
       - name: SBOM (CycloneDX, this target's dependency graph)
         run: |
           set -euo pipefail
-          cargo cyclonedx --manifest-path apps/tot/Cargo.toml --format json --target "$TARGET" --features full --override-filename sbom -q
+          cargo cyclonedx --manifest-path apps/tot/Cargo.toml --format json --target "$TARGET" --override-filename sbom -q
           mkdir -p dist
           cp apps/tot/sbom.json "dist/tot-${LABEL}-${TARGET}.cdx.json"
       - name: Package
@@ -534,7 +534,7 @@ jobs:
           for f in digests/*; do sources+=("$IMAGE@$(cat "$f")"); done
           docker buildx imagetools create "${tags[@]}" \
             --annotation "index:org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
-            --annotation "index:org.opencontainers.image.description=tot server (tot serve): HTTP/1.1 + HTTP/2, TLS, WebSockets" \
+            --annotation "index:org.opencontainers.image.description=tot: eval and regression gate for small decision models" \
             --annotation "index:org.opencontainers.image.version=${VERSION}" \
             --annotation "index:org.opencontainers.image.revision=${SHA}" \
             --annotation "index:org.opencontainers.image.licenses=${SPDX_LICENSE}" \

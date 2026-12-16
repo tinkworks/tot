@@ -1,6 +1,6 @@
 [package]
 name = "tot-core"
-description = "Dependency-light building blocks: clock, ids, retry, circuit breaker, rate limit, kv, event bus, pagination."
+description = "Dependency-light building blocks: clock, ids, retry, circuit breaker, rate limit, kv, event bus, pagination, datasets."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

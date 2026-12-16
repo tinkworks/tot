@@ -57,12 +57,12 @@ So Cargo stays the required check, and Bazel runs beside it.
 
 ## What it covers
 
-Every workspace crate with its default features (plus `conformance` in `tot-jobs`): libraries, the
-`tot` binary, unit tests, clippy and the e2e suite. Cargo is still the only one that covers:
+Every workspace crate: libraries, the `tot` binary, unit tests, clippy and the e2e suite. Cargo is
+still the only one that covers:
 
 - the release scripts' and license e2e tests, which need the host's `cargo`, `python3` or a git
   checkout;
-- optional features, macOS and Windows;
+- macOS and Windows;
 - releases. A Bazel-built `tot` reports version 0.0.0.
 
 ## Changing things

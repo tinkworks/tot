@@ -2,7 +2,7 @@
 # every CI job), crates/tot-classify (src/rules.rs) and scripts/prepush.sh (`plan_steps`) all read.
 #
 # One rule a line: a pattern, then the checks a path it matches needs, separated by spaces. `-`
-# alone means none. `#` starts a comment, also after a rule (strip markers go there: docs/strip.md).
+# alone means none. `#` starts a comment, also after a rule (template strip markers go there).
 # A pattern is a path, or a path with `*`, which matches any run of characters, `/` included (a
 # shell `case` pattern; no other wildcard). The first rule that matches a path decides all of its
 # checks, so a narrower pattern goes above a wider one. A path no rule matches needs `rust`: when
@@ -45,18 +45,14 @@ scripts/verify.sh               rust tla loom kani
 Cargo.toml                      rust release loom cargo deny types
 Cargo.lock                      rust release loom cargo deny types
 crates/tot-core/Cargo.toml       rust release cargo deny types
-crates/tot-server/Cargo.toml     rust release cargo deny types
-crates/tot-tokens/Cargo.toml     rust release cargo deny types
 crates/*/Cargo.toml             rust release cargo deny
 apps/*/Cargo.toml               rust release cargo deny
 */Cargo.toml                    rust release
 
-# The workspace's code. tot-core, tot-server and tot-tokens hold the types TypeScript is generated from.
+# The workspace's code. tot-core holds the types TypeScript is generated from.
 crates/tot-testkit/*             rust release cargo
 apps/tot/tests/*                 rust release cargo
 crates/tot-core/*                rust cargo types
-crates/tot-server/*              rust cargo types
-crates/tot-tokens/*              rust cargo types
 crates/*                        rust cargo
 apps/*                          rust cargo
 rust-toolchain.toml             rust release cargo desktop

@@ -31,7 +31,7 @@ clippy test"
 # workflow, so a check added to one side alone fails it.
 # shellcheck disable=SC2034 # read by prepush.test.sh
 CI_ONLY_STATIC="tla" # needs Java and a pinned tla2tools.jar; only when a spec changed (scripts/verify.sh)
-# The words of a step list, without the strip markers (docs/strip.md).
+# The words of a step list, without template strip markers.
 steps_of() { printf '%s\n' "$1" | sed 's/#.*//' | xargs; }
 ALL_STEPS="$(steps_of "$ALL_STEPS")"
 QUICK_STEPS="$(steps_of "$QUICK_STEPS")"
@@ -114,7 +114,7 @@ changed_files() {
 
 # The steps to run, one per line, for MODE (normal|quick|all) and the changed paths on stdin. Which
 # path needs which check is in ci/paths.txt, which changes.sh reads (`--needs`).
-# shellcheck disable=SC2034 # stripping a component (docs/strip.md) removes its flag's only reader
+# shellcheck disable=SC2034 # a component strip removes its flag's only reader
 plan_steps() {
   local mode="$1" path needs check any=0 rust=0 desktop=0 unsafe=0 deny=0 types=0 web=0 self=0 test=0 all=0 steps step out
   # Read the answer whole first: a process substitution would drop changes.sh's exit status. If it

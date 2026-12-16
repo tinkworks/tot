@@ -1,20 +1,5 @@
-pub(crate) mod admin;
-pub(crate) mod call;
-pub(crate) mod cert;
-pub(crate) mod devup;
-pub(crate) mod env;
 pub(crate) mod eval;
 pub(crate) mod gate;
-pub(crate) mod get;
-pub(crate) mod inspect;
-pub(crate) mod jobs;
-pub(crate) mod loadgen;
-pub(crate) mod mcp;
-pub(crate) mod migrate;
-pub(crate) mod scaffold;
-pub(crate) mod serve;
-pub(crate) mod token;
-pub(crate) mod ws;
 
 use std::path::Path;
 
@@ -29,9 +14,4 @@ pub(crate) fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> 
         let _ = std::fs::remove_file(&tmp);
     }
     written
-}
-
-/// Parses `5s`, `250ms`, `2m` for clap.
-pub(crate) fn duration(s: &str) -> Result<std::time::Duration, String> {
-    tot_core::stats::parse_duration(s).ok_or_else(|| format!("invalid duration {s:?} (try 5s, 250ms, 2m)"))
 }

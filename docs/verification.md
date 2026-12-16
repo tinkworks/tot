@@ -11,9 +11,9 @@ either don't finish or need a proof project nobody maintains.
 | --- | --- | --- | --- | --- |
 | Unit, property and model tests (tear) | every parser, codec and state machine | `props`/`model` modules ([development.md](development.md#property-and-model-tests)) | every Rust change, fixed seed | 50,000 cases, random seed |
 | Fuzzing (`cargo fuzz`) | parsers of network input | `fuzz/` ([fuzzing.md](fuzzing.md)) | 30 s per target, when a fuzzed parser changes | 10 min per target <!-- strip:fuzz --> |
-| TLA+ (TLC) | a design with several actors and crash exits, before its code | [`JobLease.tla`](verification/JobLease.tla): tot-jobs' claim, rescue and finish; [`ModelSwap.tla`](verification/ModelSwap.tla): proposed model load/swap | safety config, when a spec changes | every config, liveness included |
+| TLA+ (TLC) | a design with several actors and crash exits, before its code | [`ModelSwap.tla`](verification/ModelSwap.tla): proposed model load/swap | safety config, when a spec changes | every config, liveness included |
 | Lean 4 | two invariants on the current decision path | [`Decision.lean`](verification/Decision.lean): a decision carries a non-empty explanation; the verdict is `margin >= threshold` | documented command (`scripts/verify.sh lean`); Lean is not installed on CI runners | — |
-| loom | a lock-free protocol's atomic steps, in one dependency-free module | `tot_core::quota`: `tot loadgen`'s request budget | when that module changes | every loom test |
+| loom | a lock-free protocol's atomic steps, in one dependency-free module | `tot_core::quota`: a request budget | when that module changes | every loom test |
 
 Climb only as far as the bug needs. Tests and fuzzing cover what can be run; TLC covers a design
 that has no code yet; Lean covers the small invariants on the decision path that are stated over an
@@ -70,7 +70,6 @@ nightly), by area:
 | Model (`tot_model::props`, `features::props`) | generated models load, round-trip through the canonical form and explain their margin; decisions are deterministic; an `f32` model reads inputs rounded to `f32`; random and mutated bytes never panic the loader; canonical numbers read back exactly; on arbitrary bytes and assembled pieces every feature is finite and non-negative, ratios and shares at most 1, the same bits twice, a `Candidate` agreeing with `extract`, and bytes past the caps changing only `len_truncated` and `utf8_valid` |
 | Report (`tot_model::metrics::props`) | finite rows report deterministically and in any row order; confusion counts, ratios, calibration bins and costs keep their identities exactly; each slice column partitions the rows; non-finite margins, thresholds and costs, negative costs and duplicate slices are refused; a report file round-trips through its JSON and matches itself |
 | Dataset (`tot_core::dataset::props`) | arbitrary bytes and assembled JSON lines never panic either parser; parsed examples keep unique non-empty ids, known labels and the configured bounds; the canonical form re-parses to the same examples under the same version id; the id is deterministic and covers the header, the inputs and the meta |
-| Tokens (`tot_tokens`) | a signed token verifies, and any one-byte change rejects |
 | Paginator, retry (`tot_core`) | a cursor round-trips and garbage never panics; walking the pages visits every item once; the base delay is total over its input range and capped |
 | Attestations (`tot_attest`) | any change to the tree moves the key and order does not; a statement round-trips and a changed byte never reads back the same |
 | CI classification (`tot_classify`) | a path set needs Rust iff any of its paths does; trace parsing never panics and keeps only repository paths; the reads scan never panics and stays inside the repository |
@@ -79,54 +78,27 @@ nightly), by area:
 
 A design with several actors that can crash, retry or time out has interleavings no test run
 covers. Write a small spec of the design before the code, let TLC check every interleaving of a
-small model in seconds, and settle the design while it is
-still cheap to change.
-
-[`docs/verification/JobLease.tla`](verification/JobLease.tla) models tot-jobs: one job row,
-competing workers that claim it (`fetch`), finish it (`complete`, `fail`, `snooze`) or crash, and
-the rescuer that makes a running row available again. It models the code as it is; time is left
-out, because without a heartbeat a live worker can always be slower than `rescue_after`. The specs
-sit under `docs/` because they are design documents: a spec change runs TLC and none of the Rust
-jobs.
-
-| Config | Checks | Runs |
-| --- | --- | --- |
-| [`JobLease.cfg`](verification/JobLease.cfg) | a runnable row has an attempt left, a running row was claimed, `completed` and `discarded` are final | PRs |
-| [`JobLease.liveness.cfg`](verification/JobLease.liveness.cfg) | every job finishes when handlers complete or fail (one that snoozes forever may) | nightly |
-| [`JobLease.fenced.cfg`](verification/JobLease.fenced.cfg) | the fix for the known gap below | nightly |
-| [`ModelSwap.cfg`](verification/ModelSwap.cfg) | the published model is loaded, never loading or failed; every decision read a loaded active model (or none); a new model can load and publish while the old one keeps serving | PRs |
+small model in seconds, and settle the design while it is still cheap to change.
 
 [`docs/verification/ModelSwap.tla`](verification/ModelSwap.tla) is a design spec, not a model of
 shipped code: tot loads one model per command today and has no live swap. It writes down the
 proposed runtime state machine — each model version has a slot that moves `absent -> loading ->
 loaded` (or back to `absent` on a failed load), only a `loaded` slot can be published as the
 active model, and a decision reads only the complete active model — so the implementation has a
-checked design to follow. `ModelSwap.cfg` has three model versions and checks `TypeOK`,
-`PublishedModelIsLoaded`, `DecisionModelIsLoaded` and `NeverDecidesWithLoading`.
+checked design to follow. The specs sit under `docs/` because they are design documents: a spec
+change runs TLC and none of the Rust jobs.
+
+| Config | Checks | Runs |
+| --- | --- | --- |
+| [`ModelSwap.cfg`](verification/ModelSwap.cfg) | the published model is loaded, never loading or failed; every decision read a loaded active model (or none); a new model can load and publish while the old one keeps serving | PRs |
 
 Conventions: `<Spec>.cfg` is the safety config PRs run and stays at seconds; `<Spec>.<name>.cfg`
-runs nightly. Bound an unbounded model with a `CONSTRAINT`, and spell out the final state (`Quiet`
-in `JobLease.tla`) so that TLC's deadlock check still flags any other stuck state. Check that a
-property has teeth: drop the fairness it relies on, or the guard it protects, and watch it fail
-(without `WF_vars(Rescue)`, a crashed worker's job never finishes).
+runs nightly. Bound an unbounded model with a `CONSTRAINT`, and leave deadlock checking on so a
+stuck state is flagged. Check that a property has teeth: drop the guard it protects and watch it
+fail.
 
 TLC is pinned to the 1.7.4 release (`ci/tools.txt`, checksum in `ci/tools.sha256`): the TLA+
 project's `v1.8.0` download is a pre-release rebuilt every day, so it can't be checksummed.
-
-### The known gap
-
-`complete`, `fail` and `snooze` update a row `WHERE id = $1 AND state = 'running'`. After a
-rescue and a new claim, the row is running again, so a worker still holding the old run decides
-the new one. TLC finds it in four steps: worker A claims the job, the rescuer makes it available,
-worker B claims it, and A's `complete` marks it completed while B still runs it. A stale `fail`
-can discard B's run or make the job available beside it, and a stale `snooze` refunds B's attempt.
-
-`OnlyTheCurrentRunDecides` states the rule; uncomment it in `JobLease.cfg` to see the trace.
-`JobLease.fenced.cfg` checks the fix before it is written: with the guard also matching the attempt
-the worker was handed (`Fence = "attempt"`, `AND attempt = $2`), TLC finds no stale outcome in its
-model (three workers, up to ten claims), though `snooze` makes attempt numbers repeat; no new
-column would be needed. tot-jobs does not have that fence yet; the spec records the gap rather than
-failing a check on it.
 
 ## Lean: decision invariants
 
@@ -148,8 +120,8 @@ interleaving and every reordering the memory model allows. loom runs a test unde
 The pattern avoids a workspace-wide shim:
 
 - The protocol's few atomic steps live in one module with no other dependencies, in a crate with
-  few dependencies. `tot_core::quota` holds `tot loadgen`'s request budget: a stop flag and a ticket
-  counter that hands out exactly `--requests` tickets across all workers.
+  few dependencies. `tot_core::quota` holds a request budget: a stop flag and a ticket counter
+  that hands out exactly the configured number of tickets across all workers.
 - The module takes its atomics from `loom` under `cfg(all(loom, test))` and from `std` otherwise.
   loom is a `[target.'cfg(loom)'.dev-dependencies]` entry, so ordinary builds never compile it.
 - Its tests sit in a `loom_tests` module under `#[cfg(all(test, loom))]`.

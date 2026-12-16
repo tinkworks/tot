@@ -7,7 +7,7 @@
 #   scripts/ci/dispatch.sh <workflow> <jobs> [ref]
 #
 #   workflow  the event type the workflow listens for, then its job ids:
-#               ci      static,lint,cross,features,test,bit-exact,eval,integration,coverage,build
+#               ci      static,lint,cross,test,bit-exact,eval,coverage,build
 #               reads   reads
 #               hosts   macos,windows
 #   jobs      comma-separated job ids without spaces, or "all"

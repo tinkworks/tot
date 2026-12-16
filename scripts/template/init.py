@@ -33,7 +33,7 @@ OLD_OWNER, OLD_REPO, OLD_PREFIX, OLD_BIN = "kaeawc", "rust-build", "rb", "rb"
 LOCKFILES = ("Cargo.lock", "bun.lock")
 # The template machinery itself: it names the template on purpose and is never rewritten.
 TEMPLATE_FILE = ".template.toml"
-# strip.py and its tests are not among them: they name the tree's paths and get renamed with it.
+# init.py and its tests keep their names; the update tool reads this file.
 OWN = (
     "scripts/template/init.py",
     "scripts/template/check.sh",

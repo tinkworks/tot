@@ -1,5 +1,5 @@
 # Fast paths for the inner loop. Everything is plain cargo underneath.
-.PHONY: check test stress coverage props lint lint-scripts fmt deny unsafe ci hooks watch worktree run serve serve-tls dist docker docker-dev tools release
+.PHONY: check test stress coverage props lint lint-scripts fmt deny unsafe ci hooks watch worktree dist tools release
 
 check:            ## type-check everything (no codegen, no link): the inner loop
 	cargo check --all-targets
@@ -48,24 +48,12 @@ worktree:         ## new worktree NAME beside this checkout (REUSE=old reuses a 
 	@test -n "$(NAME)" || { echo "usage: make worktree NAME=branch [REUSE=finished-worktree]" >&2; exit 2; }
 	scripts/worktree.sh $(if $(REUSE),--reuse $(REUSE)) $(NAME)
 
-serve:
-	cargo run -p tot -- serve
-
-serve-tls:
-	cargo run -p tot -- serve --addr 127.0.0.1:8443 --self-signed
-
 release:          ## open the release PR for VERSION; merging it publishes (manual tag: scripts/release/bump.sh)
 	@test -n "$(VERSION)" || { echo "usage: make release VERSION=x.y.z" >&2; exit 2; }
 	scripts/release/release.sh $(VERSION)
 
 dist:             ## smallest, fastest binary (thin LTO, 1 CGU)
 	cargo build --profile dist -p tot
-
-docker:           ## shipping image (thin LTO)
-	docker build -f ci/Dockerfile -t tot:latest .
-
-docker-dev:       ## quick local image (release profile, incremental)
-	docker build -f ci/Dockerfile --build-arg PROFILE=release -t tot:dev .
 
 tools:            ## dev tools as prebuilt binaries, at CI's versions (ci/tools.txt)
 	@command -v cargo-binstall >/dev/null || cargo install --locked $$(scripts/ci/tools.sh binstall cargo-binstall)

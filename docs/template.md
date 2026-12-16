@@ -54,12 +54,9 @@ git add -A && git commit -m "Rename from the template"
 
 ## 3. Delete what you won't use
 
-`scripts/template/strip.py --drop <components>` removes the optional parts (the desktop app,
-the web UI, the TLS tunnel, fuzzing, the `unsafe` boundary example) and everything that refers
-to them; `--list` names them and [docs/strip.md](strip.md) says what each removes. Run it on a
-clean tree, then `cargo c && cargo t` and commit. The server's database and job parts can't be
-stripped yet: delete `crates/rb-jobs` or `crates/rb-db` by hand if you must, and `cargo c` names
-what still refers to them.
+The optional template components (desktop app, web UI, TLS tunnel, fuzzing, unsafe boundary
+example) and the server, database and job crates have been cut from this copy. Delete any
+workflow that does not fit the project.
 
 `app-broker.yml` and `ci-tick.yml` only work with the waaagh GitHub App (secrets `GH_APP_ID`,
 `GH_APP_PRIVATE_KEY`); delete both unless you install it.

@@ -1,2 +1,0 @@
-DROP TABLE IF EXISTS tot_periodic;
-DROP TABLE IF EXISTS tot_job;

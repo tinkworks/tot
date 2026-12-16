@@ -14,15 +14,8 @@ rust_binary(
     proc_macro_deps = all_crate_deps(proc_macro = True),
     visibility = ["//visibility:public"],
     deps = all_crate_deps(normal = True) + [
-        "//crates/tot-client",
         "//crates/tot-core",
-        "//crates/tot-db",
-        "//crates/tot-jobs",
         "//crates/tot-model",
-        "//crates/tot-server",
-        "//crates/tot-telemetry",
-        "//crates/tot-tls",
-        "//crates/tot-tokens",
     ],
 )
 
@@ -64,15 +57,8 @@ rust_test(
         "CARGO_TARGET_TMPDIR": "/tmp",
     },
     deps = all_crate_deps(normal = True, normal_dev = True) + [
-        "//crates/tot-client",
         "//crates/tot-core",
-        "//crates/tot-db",
-        "//crates/tot-jobs",
         "//crates/tot-model",
-        "//crates/tot-server",
-        "//crates/tot-telemetry",
-        "//crates/tot-tls",
-        "//crates/tot-tokens",
         "//crates/tot-testkit",
     ],
 )
