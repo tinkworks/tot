@@ -1673,7 +1673,7 @@ fn secret_model_eval_reproduces_the_baseline() {
     assert!(String::from_utf8_lossy(&out.stdout).contains("models/secret.json"), "the gate includes the classifier");
 }
 
-/// The published secret-model numbers (docs/benchmarks.md S1: p50 2.42 µs, 386 k/s on
+/// The published secret-model numbers (docs/benchmarks.md S1: p50 2.29 µs, 406 k/s on
 /// m3max-shared) must not silently rot by an order of magnitude. This test runs in the
 /// unoptimized test profile (local debug p50 about 33 µs), and CI runners are shared and slower
 /// than m3max-shared, so the tolerance is deliberately loose: p50 under 250 µs (about 7x the
@@ -1711,13 +1711,51 @@ fn secret_model_decision_latency_stays_within_the_published_tolerance() {
     }
     ns.sort_unstable();
     let p50 = ns[ns.len() / 2];
-    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is 2.42 µs)");
+    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is 2.29 µs)");
     let t = std::time::Instant::now();
     for i in 0..20_000 {
         let _ = std::hint::black_box(model.decide(std::hint::black_box(&candidates[i % candidates.len()])).expect("decision"));
     }
     let per_sec = 20_000.0 / t.elapsed().as_secs_f64();
-    assert!(per_sec >= 4_000.0, "throughput {per_sec:.0}/s is under the 4k/s debug-profile tolerance (published release S1 is 386 k/s)");
+    assert!(per_sec >= 4_000.0, "throughput {per_sec:.0}/s is under the 4k/s debug-profile tolerance (published release S1 is 406 k/s)");
+}
+
+/// The library classify seam erk#27 agreed to: an entropy candidate with bounded context gets a
+/// decision with score/confidence in 0..=1 and an explanation of static feature terms summing to
+/// the raw margin; an ordinary phrase is not secret; a non-string model is refused statically.
+#[test]
+fn erk_expected_inputs_get_explained_decisions() {
+    use tot_model::Limits;
+    use tot_model::classify::{CONTEXT_BYTES, Classifier, ClassifyError, Context};
+    let bytes = std::fs::read(repo_root().join("models/secret.json")).expect("model");
+    let limits = Limits::default();
+    let pin = tot_model::id_of(&bytes, &limits).expect("model id");
+    let classifier = Classifier::load(&bytes, &pin, &limits).expect("classifier");
+    assert_eq!(classifier.model_id(), pin.as_str());
+    assert_eq!(classifier.model_version(), tot_model::features::TAG);
+
+    let secret_input = b"api_key = \"AKIAexample00\"";
+    let secret = b"AKIAexample00";
+    let context = Context::around(secret_input, 11..11 + secret.len(), "high-entropy", CONTEXT_BYTES);
+    let decision = classifier.classify(secret, &context).expect("decision");
+    assert!(decision.score > 0.5 && decision.score < 1.0, "{}", decision.score);
+    assert!((0.0..=1.0).contains(&decision.confidence));
+    assert!(decision.explanation.iter().any(|term| term.feature == "provider_prefix" && term.contribution > 0.0));
+    assert!(decision.explanation.iter().all(|term| term.contribution.is_finite()));
+    let sum: f64 = decision.explanation.iter().map(|term| term.contribution).sum();
+    let margin = tot_model::math::ln(decision.score / (1.0 - decision.score));
+    assert!((sum - margin).abs() < 1e-9, "explanation sums to the margin: {sum} vs {margin}");
+    assert_eq!(classifier.classify(secret, &context).expect("again"), decision);
+
+    let text_input = b"message = \"hello world\"";
+    let text = b"hello world";
+    let text_context = Context::around(text_input, 12..12 + text.len(), "high-entropy", CONTEXT_BYTES);
+    let ordinary = classifier.classify(text, &text_context).expect("decision");
+    assert!(ordinary.score < 0.5, "an ordinary phrase is not secret: {}", ordinary.score);
+
+    let toy = std::fs::read(repo_root().join("crates/tot-model/tests/golden/toy.json")).expect("toy model");
+    let toy_pin = tot_model::id_of(&toy, &limits).expect("toy pin");
+    assert!(matches!(Classifier::load(&toy, &toy_pin, &limits), Err(ClassifyError::ModelUnavailable)));
 }
 
 /// README "Commands" names every `tot` subcommand and no other: a hand-kept table that mirrors the

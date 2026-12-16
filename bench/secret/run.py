@@ -4,8 +4,9 @@
     python3 -I bench/secret/run.py [ROUNDS=5] [MACHINE=m3max-shared]
 
 Builds the release `bench_secret` example, then runs ROUNDS warm rounds under `/usr/bin/time -l`
-(macOS; peak RSS and warm per-decision latency/throughput) and ROUNDS cold-start runs (process
-launch, model load, one decision, wall time). Prints the two Markdown rows; raw results go to
+(macOS; peak RSS and warm per-decision latency/throughput), ROUNDS classify rounds through the
+erk-seam `Classifier::classify` API, and ROUNDS cold-start runs (process launch, model load, one
+decision, wall time). Prints the three Markdown rows; raw results go to
 `target/bench-secret/results.json`.
 """
 
@@ -74,18 +75,21 @@ def main():
         check=True,
     )
     OUT.mkdir(parents=True, exist_ok=True)
-    warm, cold = [], []
+    warm, cold, classify = [], [], []
     for _ in range(args.rounds):
         load = os.getloadavg()[0]
         row, rss = measured([str(BIN), MODEL, DATASET], OUT / "time-warm.txt")
         warm.append({**row, "rss": rss, "load1": load})
+        load = os.getloadavg()[0]
+        row, rss = measured([str(BIN), MODEL, DATASET, "--classify"], OUT / "time-classify.txt")
+        classify.append({**row, "rss": rss, "load1": load})
         t = time.perf_counter_ns()
         proc = subprocess.run([str(BIN), MODEL, "--cold"], cwd=ROOT, capture_output=True, text=True, check=True)
         wall_ns = time.perf_counter_ns() - t
         load = os.getloadavg()[0]
         _, rss = measured([str(BIN), MODEL, "--cold"], OUT / "time-cold.txt")
         cold.append({"mode": "cold", "wall_ns": wall_ns, "rss": rss, "load1": load, "inner": json.loads(proc.stdout.strip())})
-    (OUT / "results.json").write_text(json.dumps({"warm": warm, "cold": cold}, indent=2) + "\n")
+    (OUT / "results.json").write_text(json.dumps({"warm": warm, "cold": cold, "classify": classify}, indent=2) + "\n")
 
     def med(rows, key, fmt):
         return fmt(statistics.median(r[key] for r in rows))
@@ -97,6 +101,7 @@ def main():
     date = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     w_loads = [r["load1"] for r in warm]
     c_loads = [r["load1"] for r in cold]
+    k_loads = [r["load1"] for r in classify]
     command = "`python3 -I bench/secret/run.py 5`"
     print(
         "| Row | Measure | Value | p99 | 1 row a call | Peak RSS | Runs (range) | Load | Date | Machine | Command |\n"
@@ -113,6 +118,13 @@ def main():
         f"| S2 | `secret.json`: cold start (process launch, model load, one decision) "
         f"| {med(cold, 'wall_ns', ms)} | — | — | {med(cold, 'rss', mib)} "
         f"| {len(cold)} ({rng(cold, 'wall_ns', ms)}) | {min(c_loads):.1f}–{max(c_loads):.1f} "
+        f"| {date} | `{args.machine}` | {command} |"
+    )
+    print(
+        f"| S3 | `secret.json`: p50 latency of `classify(candidate, context)` (erk seam: context map + features + linear model, warm) "
+        f"| {med(classify, 'p50_ns', ns)} | {med(classify, 'p99_ns', ns)} "
+        f"| {med(classify, 'per_sec', rate)} ({rng(classify, 'per_sec', rate)}) | {med(classify, 'rss', mib)} "
+        f"| {len(classify)} ({rng(classify, 'p50_ns', ns)}) | {min(k_loads):.1f}–{max(k_loads):.1f} "
         f"| {date} | `{args.machine}` | {command} |"
     )
 

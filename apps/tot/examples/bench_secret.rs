@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use tot_core::dataset::{Limits, load as load_dataset};
+use tot_model::classify::{Classifier, Context as ClassifyContext};
 use tot_model::features::{self, Candidate, Context, StringModel};
 use tot_model::{Limits as ModelLimits, Model as _, id_of, load as load_model};
 
@@ -41,11 +42,69 @@ fn load_string_model(path: &Path) -> anyhow::Result<StringModel> {
     features::fits(loaded).with_context(|| format!("model {} does not read the string features", path.display()))
 }
 
+fn bench_classify(model_path: &str, dataset_path: &str, start: Instant) -> anyhow::Result<()> {
+    let bytes = std::fs::read(Path::new(model_path)).with_context(|| format!("reading {model_path}"))?;
+    let limits = ModelLimits::default();
+    let pin = id_of(&bytes, &limits).with_context(|| format!("model {model_path}"))?;
+    let classifier = Classifier::load(&bytes, &pin, &limits).with_context(|| format!("model {model_path}"))?;
+    let ds = load_dataset(Path::new(dataset_path), None, &Limits::default()).with_context(|| format!("dataset {dataset_path}"))?;
+    let cases: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> = ds
+        .examples()
+        .iter()
+        .map(|ex| {
+            let before = ex.meta.get("prefix").map_or_else(Vec::new, |v| v.as_bytes().to_vec());
+            let after = ex.meta.get("surrounding").map_or_else(Vec::new, |v| v.as_bytes().to_vec());
+            (ex.input.as_bytes().to_vec(), before, after)
+        })
+        .collect();
+    anyhow::ensure!(!cases.is_empty(), "dataset has no examples");
+    let load_us = start.elapsed().as_micros();
+    let classify_one = |i: usize| -> anyhow::Result<()> {
+        let (candidate, before, after) = &cases[i % cases.len()];
+        let ctx = ClassifyContext { before, after, kind: "high-entropy", truncated_before: false, truncated_after: false };
+        black_box(classifier.classify(black_box(candidate), black_box(&ctx))?);
+        Ok(())
+    };
+    let warm = Instant::now();
+    let mut i = 0_usize;
+    while warm.elapsed() < Duration::from_millis(300) || i < cases.len() {
+        classify_one(i)?;
+        i = i.saturating_add(1);
+    }
+    let rate = i as f64 / warm.elapsed().as_secs_f64();
+    let timed = ((rate * 2.0) as usize).clamp(5_000, 200_000);
+    let mut ns = Vec::with_capacity(timed);
+    for i in 0..timed {
+        let t = Instant::now();
+        classify_one(i)?;
+        ns.push(t.elapsed().as_nanos() as u64);
+    }
+    ns.sort_unstable();
+    let pct = |q: f64| ns[((ns.len() as f64 * q) as usize).min(ns.len().saturating_sub(1))];
+    let t = Instant::now();
+    for i in 0..timed {
+        classify_one(i)?;
+    }
+    let per_sec = timed as f64 / t.elapsed().as_secs_f64();
+    println!(
+        "{{\"mode\":\"classify\",\"load_us\":{load_us},\"p50_ns\":{},\"p99_ns\":{},\"per_sec\":{per_sec:.0},\"timed\":{timed},\"examples\":{}}}",
+        pct(0.50),
+        pct(0.99),
+        cases.len()
+    );
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let model_path = args.first().map_or("models/secret.json", String::as_str);
     let cold = args.iter().any(|a| a == "--cold");
+    let classify_mode = args.iter().any(|a| a == "--classify");
     let start = Instant::now();
+    if classify_mode {
+        let dataset_path = args.get(1).map_or("datasets/secret-vs-not", String::as_str);
+        return bench_classify(model_path, dataset_path, start);
+    }
     let model = load_string_model(Path::new(model_path))?;
     if cold {
         let candidate = Candidate::new(b"ZZZZ-example-key", &Context::new().name(b"api_key"));
