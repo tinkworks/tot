@@ -1668,7 +1668,7 @@ fn secret_model_eval_reproduces_the_baseline() {
     assert_eq!(printed, baseline["report"], "tot eval reproduces the committed baseline report");
 }
 
-/// The published secret-model numbers (docs/benchmarks.md S1: p50 2.29 µs, 406 k/s on
+/// The published secret-model numbers (docs/benchmarks.md S1: p50 2.33 µs, 402 k/s on
 /// m3max-shared) must not silently rot by an order of magnitude. This test runs in the
 /// unoptimized test profile (local debug p50 about 33 µs), and CI runners are shared and slower
 /// than m3max-shared, so the tolerance is deliberately loose: p50 under 250 µs (about 7x the
@@ -1706,13 +1706,13 @@ fn secret_model_decision_latency_stays_within_the_published_tolerance() {
     }
     ns.sort_unstable();
     let p50 = ns[ns.len() / 2];
-    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is 2.29 µs)");
+    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is 2.33 µs)");
     let t = std::time::Instant::now();
     for i in 0..20_000 {
         let _ = std::hint::black_box(model.decide(std::hint::black_box(&candidates[i % candidates.len()])).expect("decision"));
     }
     let per_sec = 20_000.0 / t.elapsed().as_secs_f64();
-    assert!(per_sec >= 4_000.0, "throughput {per_sec:.0}/s is under the 4k/s debug-profile tolerance (published release S1 is 406 k/s)");
+    assert!(per_sec >= 4_000.0, "throughput {per_sec:.0}/s is under the 4k/s debug-profile tolerance (published release S1 is 402 k/s)");
 }
 
 /// The library classify seam erk#27 agreed to: an entropy candidate with bounded context gets a
