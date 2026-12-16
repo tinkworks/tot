@@ -27,6 +27,20 @@ expect_plan() {
   [[ "$got" == "$want" ]] || fail "plan $*: want [$want], got [$got]"
 }
 
+# CI's `rust` check decides the tests (ci-verdict.toml, tested by tot-classify). This fake says
+# docs/ and the prepush hook need no tests, and has no rule for `norule`.
+fake_verdict="$(mktemp)"
+trap 'rm -f "$fake_verdict"' EXIT
+cat >"$fake_verdict" <<'EOF'
+#!/usr/bin/env bash
+paths="$(cat)"
+if grep -qx norule <<<"$paths"; then echo "no rule for norule" >&2; exit 2; fi
+if grep -q '^docs/benchmarks\.md$' <<<"$paths"; then echo rust=true; exit 0; fi
+if grep -qvE '^(docs/|changelog\.d/|repo-rules\.toml$|scripts/check-unsafe\.sh$|scripts/prepush\.sh$|scripts/prepush\.test\.sh$|scripts/install-hooks\.sh$|\.githooks/)' <<<"$paths"; then echo rust=true; else echo rust=false; fi
+EOF
+chmod +x "$fake_verdict"
+export PREPUSH_CI_VERDICT="$fake_verdict"
+
 # Prose plans nothing, or the tests when a test reads the file.
 expect_plan "" normal ""
 # repo-rules reads any file, so a change to prose still plans it.
@@ -61,15 +75,9 @@ out="$(PATH="$intel:$PATH" step_missing unsafe)"
 rm -rf "$intel"
 [[ "$out" == *"no prebuilt binary"* || "$out" == *"needs python"* ]] || fail "unsafe isn't skipped on an Intel Mac: $out"
 
-# When changes.sh can't answer (ci/paths.txt missing or broken), the plan is everything, never
-# nothing.
-broken=$(mktemp -d)
-mkdir "$broken/ci"
-printf '#!/bin/sh\necho "changes.sh: no ci/paths.txt" >&2\nexit 1\n' >"$broken/ci/changes.sh"
-chmod +x "$broken/ci/changes.sh"
-got="$(PREPUSH_DIR="$broken" plan normal crates/tot-core/src/lib.rs 2>/dev/null)"
-rm -rf "$broken"
-[[ "$got" == "$(echo "$ALL_STEPS" | tr '\n' ' ' | sed 's/ $//')" ]] || fail "a failing changes.sh plans [$got], not every step"
+# When ci-verdict can't answer (a file without a rule, a missing binary), the tests run; the
+# local steps still map the path.
+expect_plan "repo-rules test" normal norule 2>/dev/null
 
 # The gate tests itself when it changes.
 expect_plan "script-tests repo-rules" normal scripts/prepush.sh

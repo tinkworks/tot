@@ -1,148 +1,38 @@
-//! Which CI jobs a change to a path needs: the rules of `scripts/ci/changes.sh`, in Rust.
+//! Which CI jobs a change to a path needs: the rules of `ci-verdict.toml`, which CI's jobs plan
+//! from (with the pinned ci-verdict action), read here with ci-verdict as a library. One file
+//! holds them, so CI and this crate can't disagree.
 //!
-//! The path rules are data, `ci/paths.txt` ([`Rules`]), which `changes.sh` and `scripts/prepush.sh`
-//! read too; its header says how to read it. `changes.sh` still runs as each CI job's first step (it needs no
-//! toolchain); a test runs both over every tracked file and fails when they disagree, so the two
-//! matchers and the rules that read a file's contents stay in step.
+//! Kani is the exception: CI runs it only for the harness crates the checkout has (docs/verification.md),
+//! so a crate's Kani harnesses are found from its sources here.
 
+use ci_verdict::Config;
 use std::path::Path;
+use std::sync::LazyLock;
 
-/// The path rules, from the repository root. Read at run time: a crate embeds only its own files.
-pub const PATHS_TXT: &str = "ci/paths.txt";
+/// The repository's `ci-verdict.toml`, as CI reads it.
+pub const CONFIG: &str = include_str!("../ci-verdict.toml");
 
-/// Every check a rule may name (the header of `ci/paths.txt` says what each runs).
-pub const CHECKS: &[&str] = &["cargo", "deny", "desktop", "kani", "loom", "prepush", "release", "rust", "tla", "types", "unsafe", "web"];
+static RULES: LazyLock<Result<Config, String>> = LazyLock::new(|| Config::parse(CONFIG).map_err(|e| e.to_string()));
 
-/// One line of `ci/paths.txt`: a pattern and the checks a path it matches needs.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Rule {
-    pub pattern: String,
-    pub needs: Vec<String>,
+/// What CI plans for a change of `paths`, Kani aside. In doubt, as in ci-verdict, everything runs:
+/// for a path no rule covers, for an empty change, and if the config can't be read.
+pub fn plan(paths: &[String]) -> Outcome {
+    let Ok(config) = &*RULES else { return Outcome::everything(Vec::new()) };
+    let plan = config.plan(paths);
+    let runs = |name: &str| plan.checks.get(name).is_none_or(|c| c.run);
+    Outcome { rust: runs("rust"), tla: runs("tla"), loom: runs("loom"), release: runs("release"), kani: Vec::new() }
 }
 
-/// The rules of `ci/paths.txt`, in order: the first that matches a path decides its checks.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Rules {
-    pub rules: Vec<Rule>,
-    /// `rust` alone: what a path no rule matches needs.
-    default: Vec<String>,
+/// Whether a pattern of `ci-verdict.toml` covers `path`. The config is strict: CI fails a change
+/// to a file without a rule, and names it.
+pub fn has_rule(path: &str) -> bool {
+    RULES.as_ref().is_ok_and(|config| config.covers(path))
 }
 
-impl Rules {
-    /// The rules of `text`: `#` starts a comment, a line's first word is its pattern and the rest
-    /// its checks, `-` meaning none.
-    pub fn parse(text: &str) -> Rules {
-        let rules = text
-            .lines()
-            .filter_map(|line| {
-                let mut words = line.split('#').next().unwrap_or("").split_whitespace();
-                let pattern = words.next()?.to_owned();
-                Some(Rule { pattern, needs: words.filter(|w| *w != "-").map(str::to_owned).collect() })
-            })
-            .collect();
-        Rules { rules, default: vec!["rust".to_owned()] }
-    }
-
-    /// The rules of the checkout at `root`.
-    pub fn load(root: &Path) -> Result<Rules, String> {
-        let path = root.join(PATHS_TXT);
-        std::fs::read_to_string(&path).map(|t| Rules::parse(&t)).map_err(|e| format!("{}: {e}", path.display()))
-    }
-
-    /// The checks a change to `path` needs: those of the first rule that matches it, or `rust`.
-    pub fn needs(&self, path: &str) -> &[String] {
-        self.rules.iter().find(|r| glob(&r.pattern, path)).map_or(self.default.as_slice(), |r| r.needs.as_slice())
-    }
-
-    fn has(&self, path: &str, check: &str) -> bool {
-        self.needs(path).iter().any(|c| c == check)
-    }
-
-    /// Whether a change to `path` can skip the Rust jobs a PR runs (lint, cross, test).
-    pub fn not_rust(&self, path: &str) -> bool {
-        !self.has(path, "rust")
-    }
-
-    /// Whether a change to `path` reruns the e2e release-script tests on a pull request.
-    pub fn release_tests(&self, path: &str) -> bool {
-        self.has(path, "release")
-    }
-
-    /// The formal checks a change to `path` reruns: those its rule names, then those its contents
-    /// call for ([`read_formal`]).
-    pub fn formal(&self, root: &Path, path: &str) -> Vec<Formal> {
-        let mut out = Vec::new();
-        if self.has(path, "tla") {
-            out.push(Formal::Tla);
-        }
-        if self.has(path, "loom") {
-            out.push(Formal::Loom);
-        }
-        if self.has(path, "kani") {
-            out.extend(kani_crates(root).into_iter().map(Formal::Kani));
-        }
-        out.extend(read_formal(root, path));
-        out
-    }
-
-    /// Classifies changed `paths` against the checkout at `root`. Empty paths are ignored.
-    pub fn classify<'a>(&self, root: &Path, paths: impl IntoIterator<Item = &'a str>) -> Outcome {
-        let mut out = Outcome::default();
-        for path in paths.into_iter().filter(|p| !p.is_empty()) {
-            out.rust |= !self.not_rust(path);
-            out.release |= self.release_tests(path);
-            for f in self.formal(root, path) {
-                match f {
-                    Formal::Tla => out.tla = true,
-                    Formal::Loom => out.loom = true,
-                    Formal::Kani(name) => {
-                        if !out.kani.contains(&name) {
-                            out.kani.push(name);
-                        }
-                    }
-                }
-            }
-        }
-        out
-    }
-}
-
-/// Classifies changed `paths` with the rules of the checkout at `root`.
-pub fn classify<'a>(root: &Path, paths: impl IntoIterator<Item = &'a str>) -> Result<Outcome, String> {
-    Ok(Rules::load(root)?.classify(root, paths))
-}
-
-/// The rules of this checkout, for tests.
-#[cfg(test)]
-pub(crate) fn checkout_rules() -> Rules {
-    // Run time, not `env!`: see docs/development.md, "Baked paths".
-    let dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
-    Rules::load(&Path::new(&dir).join("../..")).unwrap_or_else(|e| panic!("{e}"))
-}
-
-/// Whether `pattern` matches all of `path`: `*` matches any run of characters, `/` included (a
-/// shell `case` pattern with no other wildcard).
-pub fn glob(pattern: &str, path: &str) -> bool {
-    let (p, s) = (pattern.as_bytes(), path.as_bytes());
-    let (mut pi, mut si) = (0, 0);
-    // The last `*` seen and the path index it was tried at, to backtrack to.
-    let mut star: Option<(usize, usize)> = None;
-    while si < s.len() {
-        if p.get(pi) == Some(&b'*') {
-            star = Some((pi, si));
-            pi += 1;
-        } else if p.get(pi) == Some(&s[si]) {
-            pi += 1;
-            si += 1;
-        } else if let Some((sp, ss)) = star {
-            pi = sp + 1;
-            si = ss + 1;
-            star = Some((sp, ss + 1));
-        } else {
-            return false;
-        }
-    }
-    p[pi..].iter().all(|&c| c == b'*')
+/// Whether a change to `path` can skip the Rust jobs. When unsure, a path is Rust. Every
+/// Cargo.toml is: e2e's license test reads them all, a separate workspace's too.
+pub fn not_rust(path: &str) -> bool {
+    !plan(&[path.to_owned()]).rust
 }
 
 /// A formal check a path change reruns (docs/verification.md).
@@ -196,32 +86,40 @@ pub fn kani_crates(root: &Path) -> Vec<String> {
     out
 }
 
-/// The formal checks the checkout at `root` calls for when `path` changes (`formal` in changes.sh):
-/// a file with loom tests reruns loom, any source of a crate with Kani harnesses its Kani.
-#[expect(clippy::case_sensitive_file_extension_comparisons, reason = "changes.sh matches `*.rs` case-sensitively; the port must agree")]
-pub fn read_formal(root: &Path, path: &str) -> Vec<Formal> {
+/// Whether the config's `kani` check asks for every harness crate on a change to `path` (the
+/// check's own paths: the tool, its runner or the CI wiring). A source file is handled by its
+/// crate's harnesses instead.
+fn kani_trigger(path: &str) -> bool {
+    if source_crate(path).is_some() {
+        return false;
+    }
+    let Ok(config) = &*RULES else { return false };
+    config.plan(std::slice::from_ref(&path.to_owned())).checks.get("kani").is_some_and(|check| check.run)
+}
+
+/// The formal checks a change to `path` reruns: TLC and loom as `ci-verdict.toml` says, and the
+/// Kani harnesses of its crate (or every harness crate for the tool's own paths), read from the
+/// checkout at `root`.
+pub fn formal(root: &Path, path: &str) -> Vec<Formal> {
+    let planned = plan(&[path.to_owned()]);
     let mut out = Vec::new();
-    if path.ends_with(".rs") && file_has(&root.join(path), "loom") {
+    if planned.tla {
+        out.push(Formal::Tla);
+    }
+    if planned.loom {
         out.push(Formal::Loom);
     }
-    // The loom dev-dependency, not the workspace-wide `check-cfg` line a crate may repeat.
-    if path.ends_with("/Cargo.toml")
-        && std::fs::read(root.join(path)).is_ok_and(|b| String::from_utf8_lossy(&b).lines().any(|l| l.starts_with(LOOM_DEV_DEPENDENCIES)))
-    {
-        out.push(Formal::Loom);
-    }
-    if let Some(name) = source_crate(path)
-        && let Some((dir, _)) = path.split_once("/src/")
-        && dir_has_kani(&root.join(dir).join("src"))
-    {
-        out.push(Formal::Kani(name.to_owned()));
+    if let Some(name) = source_crate(path) {
+        if let Some((dir, _)) = path.split_once("/src/")
+            && dir_has_kani(&root.join(dir).join("src"))
+        {
+            out.push(Formal::Kani(name.to_owned()));
+        }
+    } else if kani_trigger(path) {
+        out.extend(kani_crates(root).into_iter().map(Formal::Kani));
     }
     out
 }
-
-/// Split, here and in the tests: a line with the whole `cfg` and `loom` or `kani` would make this
-/// file a loom test or a Kani source to the rules it holds.
-const LOOM_DEV_DEPENDENCIES: &str = concat!("[target.'cf", "g(loom)'.dev-dependencies]");
 
 /// The crate name of a path under `crates/<name>/src/` or `apps/<name>/src/`.
 fn source_crate(path: &str) -> Option<&str> {
@@ -230,7 +128,7 @@ fn source_crate(path: &str) -> Option<&str> {
     (!name.is_empty() && after.starts_with("src/")).then_some(name)
 }
 
-/// What a set of changed paths needs, in the order and format `changes.sh` prints.
+/// What a set of changed paths needs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Outcome {
     pub rust: bool,
@@ -248,10 +146,33 @@ impl Outcome {
         Outcome { rust: true, tla: true, loom: true, kani, release: true }
     }
 
-    /// `rust=…`, `tla=…`, `loom=…`, `kani=…`, `release=…` lines, as `changes.sh` prints them.
+    /// `rust=…`, `tla=…`, `loom=…`, `kani=…`, `release=…` lines.
     pub fn render(&self) -> String {
         format!("rust={}\ntla={}\nloom={}\nkani={}\nrelease={}\n", self.rust, self.tla, self.loom, self.kani.join(" "), self.release)
     }
+}
+
+/// Classifies changed `paths` against the checkout at `root`: what each path needs, together. Empty
+/// paths are ignored.
+pub fn classify<'a>(root: &Path, paths: impl IntoIterator<Item = &'a str>) -> Outcome {
+    let mut out = Outcome::default();
+    for path in paths.into_iter().filter(|p| !p.is_empty()) {
+        out.rust |= !not_rust(path);
+        let planned = plan(&[path.to_owned()]);
+        out.release |= planned.release;
+        for f in formal(root, path) {
+            match f {
+                Formal::Tla => out.tla = true,
+                Formal::Loom => out.loom = true,
+                Formal::Kani(name) => {
+                    if !out.kani.contains(&name) {
+                        out.kani.push(name);
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -264,22 +185,17 @@ mod tests {
         Path::new(&dir).join("../..")
     }
 
-    /// The rules of this checkout.
-    fn rules() -> Vec<Rule> {
-        Rules::load(&root()).unwrap_or_else(|e| panic!("{e}")).rules
-    }
-
-    /// One `changes.sh` row: the expected `key=value` line, then the changed paths. The formal
-    /// rows read the checkout: tot-core's quota.rs has loom tests.
+    /// One row: the expected `key=value` line, then the changed paths. The rows were the old changes.sh's,
+    /// whose rules ci-verdict.toml took over.
     fn check(want: &str, paths: &[&str]) {
-        let got = classify(&root(), paths.iter().copied()).unwrap_or_else(|e| panic!("{e}")).render();
+        let got = classify(&root(), paths.iter().copied()).render();
         let key = want.split_once('=').expect("key=value").0;
         let line = got.lines().find(|l| l.starts_with(&format!("{key}="))).expect("a line per key");
         assert_eq!(line, want, "{paths:?}");
     }
 
     #[test]
-    fn the_rows_of_changes_test_sh() {
+    fn the_rows_of_ci_verdict_toml() {
         check("rust=false", &["docs/ci.md"]);
         check("rust=false", &["CHANGELOG.md", "LICENSE-MIT"]);
         check("rust=true", &["CONTRIBUTING.md"]);
@@ -307,7 +223,7 @@ mod tests {
         check("rust=true", &["rust-toolchain.toml"]);
         check("rust=true", &[".cargo/config.toml"]);
         check("rust=true", &[".github/workflows/ci.yml"]);
-        check("rust=true", &["scripts/ci/changes.sh"]);
+        check("rust=true", &["ci-verdict.toml"]);
         check("rust=true", &["docs/ci.md", "crates/tot-core/src/lib.rs"]);
         check("rust=false", &[]);
         check("tla=true", &["docs/verification/ModelSwap.cfg"]);
@@ -332,7 +248,7 @@ mod tests {
         check("release=true", &["crates/tot-testkit/src/lib.rs"]);
         check("release=true", &[".github/workflows/ci.yml"]);
         check("release=true", &["scripts/leak-check.sh"]);
-        check("release=true", &["scripts/ci/changes.sh"]);
+        check("release=true", &["ci-verdict.toml"]);
         check("release=true", &["ci/tools.txt"]);
         check("release=false", &[]);
     }
@@ -355,56 +271,83 @@ mod tests {
         assert_eq!(source_crate("tools/x/src/main.rs"), None);
     }
 
-    #[test]
-    fn glob_star_matches_any_run_slashes_too() {
-        assert!(glob("docs/*", "docs/a/b.md"));
-        assert!(glob("*/Cargo.toml", "a/b/Cargo.toml"));
-        assert!(glob("crates/*/Cargo.toml", "crates/x/Cargo.toml"));
-        assert!(glob("*.md", "a/b.md"));
-        assert!(glob("LICENSE*", "LICENSE"));
-        assert!(glob("a**b", "ab"));
-        assert!(glob("Makefile", "Makefile"));
-        assert!(!glob("Makefile", "Makefile.in"));
-        assert!(!glob("*/Cargo.toml", "Cargo.toml"));
-        assert!(!glob("docs/*", "docs"));
-        assert!(!glob("*.rs", "a.rs.bak"));
-        assert!(!glob("", "a"));
+    /// Whether `line` is an attribute (`#[…]`, `#![…]`) whose `cfg(` or `cfg_attr(` names loom.
+    fn loom_attribute(line: &str) -> bool {
+        let line = line.trim_start();
+        (line.starts_with("#[") || line.starts_with("#!["))
+            && (cfg_names(line, "loom") || cfg_names(&line.replace("cfg_attr(", "cfg("), "loom"))
     }
 
-    #[test]
-    fn parse_reads_patterns_checks_and_comments() {
-        let rules = Rules::parse("# header\n\na/*   rust  cargo # a note\nb -  # none\n  c\tdeny\n");
-        let want = [("a/*", vec!["rust", "cargo"]), ("b", vec![]), ("c", vec!["deny"])]
-            .map(|(pattern, needs)| Rule { pattern: pattern.to_owned(), needs: needs.into_iter().map(str::to_owned).collect() });
-        assert_eq!(rules.rules, want);
-        assert_eq!(rules.needs("a/b"), ["rust", "cargo"]);
-        assert_eq!(rules.needs("b"), [] as [String; 0]);
-        assert_eq!(rules.needs("d"), ["rust"], "no rule: rust");
-    }
-
-    /// A misspelled check would make a path need nothing; a `?` or `[` would mean one thing to bash
-    /// and another here.
-    #[test]
-    fn every_rule_names_known_checks_and_only_star_wildcards() {
-        let rules = rules();
-        assert_ne!(rules, []);
-        for rule in &rules {
-            for check in &rule.needs {
-                assert!(CHECKS.contains(&check.as_str()), "{}: unknown check {check:?} (known: {CHECKS:?})", rule.pattern);
+    /// Whether `line` uses loom's API: a `loom::` path or `use loom` in code, not in a comment or a string.
+    fn loom_use(line: &str) -> bool {
+        let line = line.replace("\\\"", "");
+        let code = line.split("//").next().unwrap_or("");
+        let mut outside = String::new();
+        for (i, part) in code.split('"').enumerate() {
+            if i % 2 == 0 {
+                outside.push_str(part);
+                outside.push(' ');
             }
-            assert!(!rule.pattern.contains(['?', '[', ']', '\\', '{', '#']), "{}: only `*` is a wildcard", rule.pattern);
         }
+        outside.contains("loom::")
+            || outside.split_whitespace().collect::<Vec<_>>().windows(2).any(|w| w == ["use", "loom"] || w == ["use", "loom;"])
     }
 
-    /// A rule an earlier one already decides is dead: put the narrower pattern above the wider one.
+    /// Whether a manifest line opens a `[target.'cfg(loom)'…]` section.
+    fn loom_section(line: &str) -> bool {
+        let line = line.trim_start();
+        line.starts_with("[target.") && cfg_names(line, "loom")
+    }
+
     #[test]
-    fn no_rule_is_shadowed_by_an_earlier_one() {
-        let rules = rules();
-        for (i, rule) in rules.iter().enumerate() {
-            let example = rule.pattern.replace('*', "x");
-            let first = rules.iter().position(|r| glob(&r.pattern, &example));
-            assert_eq!(first, Some(i), "{} is decided by an earlier rule ({example})", rule.pattern);
+    fn loom_attributes_and_sections_are_told_from_mentions() {
+        assert!(loom_attribute("#[cfg(loom)]"));
+        assert!(loom_attribute("    #![cfg(all(test, loom))]"));
+        assert!(loom_attribute("#[cfg_attr(loom, ignore)]"));
+        assert!(!loom_attribute("#[cfg(not_loom)]"));
+        assert!(!loom_attribute("// #[cfg(loom)] in a comment"));
+        assert!(!loom_attribute("assert!(cfg_names(\"#[cfg(loom)]\", \"loom\"));"));
+        assert!(!loom_attribute("let loom = 1; // cfg(test)"));
+        assert!(loom_use("    let x = loom::sync::Arc::new(1);"));
+        assert!(loom_use("use loom::thread;"));
+        assert!(!loom_use("// loom::model(|| {})"));
+        assert!(!loom_use("let s = \"loom::model\";"));
+        assert!(!loom_use("let bloom = 1;"));
+        assert!(loom_section("[target.'cfg(loom)'.dev-dependencies]"));
+        assert!(!loom_section("loom = { version = \"0.7\" } # cfg(loom)"));
+        assert!(!loom_section("[dev-dependencies]"));
+    }
+
+    /// A pull request that adds `cfg(loom)` tests to a new file, or a loom dev-dependency to
+    /// another crate, must plan `loom=true`: the list in ci-verdict.toml is kept by hand, and
+    /// the old changes.sh found these files from their contents.
+    #[test]
+    fn every_loom_file_is_covered_by_the_loom_check() {
+        let root = root();
+        let tracked = crate::git::tracked(&root).expect("git ls-files");
+        let found: Vec<&String> = tracked
+            .iter()
+            .filter(|path| {
+                let Ok(bytes) = std::fs::read(root.join(path)) else { return false };
+                let text = String::from_utf8_lossy(&bytes);
+                if Path::new(path).extension().is_some_and(|e| e == "rs") {
+                    text.lines().any(|line| loom_attribute(line) || loom_use(line))
+                } else if path.ends_with("Cargo.toml") {
+                    text.lines().any(loom_section)
+                } else {
+                    false
+                }
+            })
+            .collect();
+        for expected in ["crates/tot-core/src/quota.rs", "crates/tot-core/Cargo.toml"] {
+            assert!(found.iter().any(|path| path.as_str() == expected), "the detector no longer finds {expected}: {found:?}");
         }
+        let uncovered: Vec<&String> = found.into_iter().filter(|path| !plan(&[(*path).clone()]).loom).collect();
+        assert!(
+            uncovered.is_empty(),
+            "these files have loom tests or a loom dependency but a change to them does not plan loom; \
+             add each to `[check.loom]` in ci-verdict.toml: {uncovered:?}"
+        );
     }
 
     mod props {
@@ -429,14 +372,19 @@ mod tests {
                 "scripts/template/",
             ]);
             let path = gens::vec(part, 0..=4).map(|parts: Vec<&str>| parts.concat());
-            let rules = Rules::load(&super::root()).unwrap_or_else(|e| panic!("{e}"));
             property(gens::vec(path, 0..=5), |_cx, paths: Vec<String>| {
                 let root = Path::new("/nonexistent");
-                let all = rules.classify(root, paths.iter().map(String::as_str));
-                let any = paths.iter().any(|p| !p.is_empty() && !rules.not_rust(p));
+                let all = classify(root, paths.iter().map(String::as_str));
+                let any = paths.iter().any(|p| !p.is_empty() && !not_rust(p));
                 prop_assert_eq!(all.rust, any);
-                let reversed = rules.classify(root, paths.iter().rev().map(String::as_str));
+                let reversed = classify(root, paths.iter().rev().map(String::as_str));
                 prop_assert_eq!(reversed.rust, all.rust);
+                // What each path needs, together, is what CI plans for the whole change.
+                let named: Vec<String> = paths.iter().filter(|p| !p.is_empty()).cloned().collect();
+                if !named.is_empty() {
+                    let whole = plan(&named);
+                    prop_assert_eq!((all.rust, all.tla, all.loom, all.release), (whole.rust, whole.tla, whole.loom, whole.release));
+                }
             })
             .check();
         }

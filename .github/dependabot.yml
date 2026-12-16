@@ -10,6 +10,8 @@ updates:
     cooldown:
       default-days: 3
     ignore:
+      # Pinned to the binary version in ci/tools.txt (=x.y.z): move both by hand, together.
+      - dependency-name: ci-verdict
       # Pinned to the version axum depends on; bump together with axum (see deny.toml [bans]).
       - dependency-name: tokio-tungstenite
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
@@ -32,6 +34,8 @@ updates:
     ignore:
       # A release's tag still runs the release before it (tinkworks/ci-setup#5): pin the commit after it by hand.
       - dependency-name: tinkworks/ci-setup
+      # Pinned to the release commit whose binary.json is the version in ci/tools.txt.
+      - dependency-name: tinkworks/ci-verdict
     groups:
       actions:
         patterns: ["*"]

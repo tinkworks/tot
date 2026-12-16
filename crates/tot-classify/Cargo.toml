@@ -17,6 +17,9 @@ doctest = false
 name = "tot-classify"
 path = "src/main.rs"
 
+[dependencies]
+ci-verdict.workspace = true
+
 [dev-dependencies]
 tot-testkit.workspace = true
 tear-pbt.workspace = true

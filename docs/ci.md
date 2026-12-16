@@ -6,8 +6,9 @@ How CI is laid out, what a red main means and how to forward-fix it.
 
 - **Pull requests** get fast feedback. A PR's newer push cancels its older run. Each Rust job
   decides as its first step whether the PR touched anything Rust can see
-  (`scripts/ci/changes.sh`, from the path rules in `ci/paths.txt`, which `tot-classify` and
-  `scripts/prepush.sh` read too); a docs-only PR skips the steps, and the job still reports
+  (`ci-verdict plan` from `ci-verdict.toml`, with the pinned ci-verdict action; `tot-classify`
+  reads the same file as a library and `scripts/prepush.sh` uses the pinned binary); a docs-only
+  PR skips the steps, and the job still reports
   success, so required checks stay green. So does a PR of only workflows and scripts that no Rust
   job runs and no test reads; `static` still lints those and runs the scripts' tests. The decision is a step, not a separate `changes` job: a
   `needs:` would put a whole job in front of `test`, the critical path. The same step gates the
@@ -18,8 +19,8 @@ How CI is laid out, what a red main means and how to forward-fix it.
   `test` runs them with (`scripts/leak-check.sh`, `scripts/ci/ci-setup.sh`, `ci/tools.txt`).
   The release tests copy the scripts into a throwaway workspace, so the changelog is not an input.
   A test takes one of those names only if it runs a release script (an e2e test checks it).
-  `crates/tot-classify` holds the same rules in
-  Rust (a test fails when the two disagree on any tracked path) and audits the files code reads
+  `crates/tot-classify` reads the same rules with ci-verdict as a
+  library and audits the files code reads
   from the checkout: a test that reads a path whose change would skip the Rust jobs fails
   (`tot-classify audit`), and so does a script that `lint`, `cross` or `test` runs
   (`rust_jobs_scripts_are_rust`). Reads it can't see in the source, through a variable, are declared in
@@ -48,6 +49,9 @@ How CI is laid out, what a red main means and how to forward-fix it.
   time on one runner (`scripts/ci/together.sh`), each with its own output and its own error, and all
   of them finish even when one fails. They share a job because every job waits for a runner: a pull
   request uses five (`static`, `lint`, `cross`, `test`, `ci`), `bit-exact` two more and `eval` one.
+  `static` also runs `ci-verdict workflows` (passing `--outside` for `attest` and `cache-prune`, the
+  jobs deliberately left out of `ci`'s needs) so a required check that could fail to report is
+  caught before merge.
 - **`bit-exact`** runs tot-model's `bit_exact` test on x86 and ARM Linux (`ubuntu-24.04`,
   `ubuntu-24.04-arm`): every golden model and row must give the committed raw margin bits, pinned by
   hash (`crates/tot-model/tests/golden/bits.json`). macOS arm64 (`hosts.yml`) and i686 (`i686.yml`)
@@ -55,8 +59,8 @@ How CI is laid out, what a red main means and how to forward-fix it.
 - **`eval`** is the eval regression gate, `tot gate` ([evals.md](evals.md#the-regression-gate)):
   every model with a committed baseline is evaluated again and compared with it. A metric worse by
   more than its tolerance fails, and so does a threshold or dataset changed without a new
-  baseline. It runs when the Rust jobs do. A model, baseline or dataset file matches no rule in
-  `ci/paths.txt`, so it counts as Rust. The evals take a fraction of a second; building `tot` is the rest.
+  baseline. It runs when the Rust jobs do. Models, baselines and datasets are Rust paths in
+  `ci-verdict.toml`. The evals take a fraction of a second; building `tot` is the rest.
 - **`cross`** lints the macOS and Windows code and runs the loom tests. `lint` and `test` decide when a
   pull request is done, so what needs neither's build runs beside them.
 - **`semver`** gets a runner only once a crate has a release. `static` looks that up, so from then on
@@ -114,7 +118,7 @@ the first column hides. Run it before and after a change to compare medians; its
 ### Why main is red: the explain-red issue
 
 Steps 1 and 2 usually run by themselves. When CI, Web or Hosts fails on a push to
-main, the `explain-red` workflow runs `scripts/ci/explain-red.sh` on the red run and keeps one open
+main, the `explain-red` workflow runs `ci-verdict explain` on the red run and keeps one open
 issue, labeled `main-red-explained`, with what it found:
 
 - **The last green commit, again.** It runs the failed check (only the failed tests, for a `test`
@@ -130,18 +134,19 @@ issue, labeled `main-red-explained`, with what it found:
   main), or skipped that job, or passed on an older main. In that last case it lists the merges the
   run never saw, and names the one that last changed the line the failure points at.
 
-It reruns only the jobs it can run as CI does: `REPLAYABLE` in the script lists them (`static` and
-`test` of CI), with the environment it copies from the workflow file at the red commit (`test`'s
-`PBT_SEED`). Any other job, such as `coverage`, a job for another host (the Windows and macOS jobs of
-`Hosts`), or a listed job whose workflow now sets
-something the script doesn't know, is marked "Inferred, not rerun": the script names the only merge
-in the range, or the one that added the failed test, and says it inferred that. So it never calls a
-failure it couldn't rerun flaky. A check it has no command for is reported the same way.
+It reruns only the jobs in `[[replay]]` of `ci-verdict.toml` (`ci/test`): their failed tests with
+the job-level environment it copies from the workflow file at the red commit (`test`'s
+`PBT_SEED`, `PBT_FAILURE_DIR`), leaving out the keys it lists. Any other job, such as `static`
+(whose failed step doesn't name one command), `coverage`, a job for another host (the Windows and
+macOS jobs of `Hosts`), or a listed job whose workflow now sets something `explain` doesn't know, is
+marked "Inferred, not rerun": `explain` names the only merge in the range, or the one that added the
+failed test, and says it inferred that. So it never calls a failure it couldn't rerun flaky. A
+check it has no command for is reported the same way.
 
-Only a run of a push to this repository's main is explained, at a commit on main: the script
-refuses any other run (a pull request's, a fork's), since it runs the commit's code. The job that
-runs it reads only, and the checks run without the token. A second job,
-`scripts/ci/explain-red-issue.sh`, posts the report as the issue's body, and as a comment when its
+Only a run of a push to this repository's main is explained, at a commit on main: `ci-verdict
+explain` refuses any other run (a pull request's, a fork's), since it runs the commit's code. The
+job that runs it reads only, and the checks run without the token. A second job,
+`ci-verdict explain-issue`, posts the report as the issue's body, and as a comment when its
 verdict is new (in a comment by the bot; a marker anyone else pastes doesn't count), and posts
 nothing when a newer run of that workflow has finished on main since. If explain-red itself fails, the issue says so, with a link to its run. Which
 workflows are red is read from their latest runs on main each time, not from the issue, so jobs of
@@ -149,11 +154,11 @@ different workflows need no lock; the issue closes once none is red. "Run workfl
 `explain-red` (on main) explains one run by its id. Locally, in a clone with main's history:
 
 ```bash
-REPO=owner/name EXPLAIN_RED_DIR=../explain-red scripts/ci/explain-red.sh <run-id>
+GITHUB_REPOSITORY=owner/name "$(scripts/ci/pinned-binary.sh tinkworks/ci-verdict)" explain <run-id> --work-tree ../explain-red
 ```
 
-`EXPLAIN_RED_DIR` keeps its work tree and build for the next run. The tests,
-`scripts/ci/explain-red.test.sh` and `scripts/ci/explain-red-issue.test.sh`, use a throwaway
+`--work-tree` keeps its work tree and build for the next run; without it a temporary one is
+removed with the clone. `ci-verdict`'s own tests cover `explain` and `explain-issue` on a throwaway
 repository, saved API answers, stand-in checks and a fake `gh` that keeps issues in a folder.
 
 Job ids: `ci`: `static`, `lint`, `cross`, `test`, `bit-exact`, `eval`, `coverage`, `build`. `hosts`: `macos`, `windows`. `reads`: `reads`.
@@ -167,7 +172,7 @@ every repository path a test opened, stat'ed or ran that a change could skip (`s
 reader passes on a pull request and main breaks later) or that nothing declares (`undeclared`:
 safe under today's rules, but missing from the job's input set). Fix a finding by reading the
 path through `repo_file`, or by declaring it in `ci/runtime-reads.txt`; a skippable one also needs
-the path to run the Rust jobs (`rust` in `ci/paths.txt`). A finding fails the run, which,
+the path to run the Rust jobs (`rust` in `ci-verdict.toml`). A finding fails the run, which,
 like `Hosts`, is fixed forward. Locally:
 
 ```bash

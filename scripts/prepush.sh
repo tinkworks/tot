@@ -105,43 +105,56 @@ changed_files() {
     return 0
   fi
   {
-    # As changes.sh lists them: a rename at its old path too, and names unquoted.
+    # A rename at its old path too, and names unquoted.
     git -c core.quotePath=false diff --name-only --no-renames "$mb" HEAD
     git -c core.quotePath=false diff --name-only --no-renames HEAD
     git -c core.quotePath=false ls-files --others --exclude-standard
   } | sort -u
 }
 
-# The steps to run, one per line, for MODE (normal|quick|all) and the changed paths on stdin. Which
-# path needs which check is in ci/paths.txt, which changes.sh reads (`--needs`).
-# shellcheck disable=SC2034 # a component strip removes its flag's only reader
-plan_steps() {
-  local mode="$1" path needs check any=0 rust=0 desktop=0 unsafe=0 deny=0 types=0 web=0 self=0 test=0 all=0 steps step out
-  # Read the answer whole first: a process substitution would drop changes.sh's exit status. If it
-  # can't answer (ci/paths.txt missing or broken), check everything rather than nothing.
-  if ! out=$("$PREPUSH_DIR/ci/changes.sh" --needs); then
-    echo "prepush: scripts/ci/changes.sh --needs failed; checking everything" >&2
-    all=1
+# Whether CI's `rust` check runs for the paths on stdin: `rust=true` or `rust=false`, or nothing when
+# ci-verdict can't tell (a file without a rule, an odd name, no binary for this machine). The
+# pinned binary is the one the CI action uses (ci/tools.txt). PREPUSH_CI_VERDICT replaces it, for
+# tests.
+ci_verdict_rust() {
+  local bin="${PREPUSH_CI_VERDICT:-}"
+  if [[ -z "$bin" ]]; then
+    bin="$("$PREPUSH_DIR/ci/pinned-binary.sh" tinkworks/ci-verdict)" || return 0
   fi
-  while IFS=$'\t' read -r path needs; do
-    # No merge-base: changed_files says "*".
-    [[ "$path" == "*" ]] && all=1
+  local out err
+  err="$(mktemp)"
+  # The reason goes to stderr: shown only when there is no answer, such as a file without a rule.
+  out="$("$bin" plan --paths - --check rust 2>"$err")" || sed 's/^/prepush: /' "$err" >&2
+  rm -f "$err"
+  echo "$out"
+}
+
+# The steps to run, one per line, for MODE (normal|quick|all) and the changed paths on stdin. CI's
+# `rust` check, from ci-verdict.toml, decides the tests; the narrower local steps below follow the
+# same paths (a source edit can drop a dependency's last use, a manifest edit changes the lock).
+plan_steps() {
+  local mode="$1" path paths any=0 rust=0 unsafe=0 deny=0 self=0 test=0 all=0 steps step
+  paths="$(cat)"
+  # Tests read files outside the crates too (README.md, AGENTS.md, scripts/): run them for
+  # every change CI runs them for (ci-verdict.toml). In doubt they run.
+  if [[ -n "${paths//$'\n'/}" && "$(printf '%s\n' "$paths" | ci_verdict_rust)" != rust=false ]]; then test=1; fi
+  while IFS= read -r path; do
     [[ -n "$path" ]] && any=1
-    for check in $needs; do
-      case "$check" in
-        # Tests read files outside the crates too (README.md, AGENTS.md, scripts/): run them for
-        # every change CI runs them for.
-        rust) test=1 ;;
-        cargo) rust=1 ;;
-        deny) deny=1 ;;
-        types) types=1 ;;
-        desktop) desktop=1 ;;
-        web) web=1 ;;
-        unsafe) unsafe=1 ;;
-        prepush) self=1 ;;
-      esac
-    done
-  done <<<"$out"
+    case "$path" in
+      "") ;;
+      # No merge-base: changed_files says "*".
+      "*") all=1 ;;
+      Cargo.toml | Cargo.lock) rust=1; deny=1 ;;
+      crates/*/Cargo.toml | apps/*/Cargo.toml) rust=1; deny=1 ;;
+      crates/* | apps/*) rust=1 ;;
+      deny.toml) deny=1 ;;
+      rust-toolchain.toml | rustfmt.toml | clippy.toml | .cargo/* | .config/nextest.toml) rust=1 ;;
+      repo-rules.toml | scripts/check-unsafe.sh) unsafe=1 ;;
+      scripts/prepush.sh | scripts/prepush.test.sh | scripts/install-hooks.sh | .githooks/*) self=1 ;;
+      scripts/* | docs/* | .github/workflows/*) ;;
+      *.rs) rust=1 ;;
+    esac
+  done <<<"$paths"
   [[ "$mode" == all ]] && all=1
   steps="$ALL_STEPS"
   [[ "$mode" == quick ]] && steps="$QUICK_STEPS"
@@ -151,7 +164,7 @@ plan_steps() {
       test) [[ "$rust" == 1 || "$test" == 1 ]] && echo "$step" ;;
       fmt | clippy | clippy-all-features | doc) [[ "$rust" == 1 ]] && echo "$step" ;;
       script-tests) [[ "$self" == 1 ]] && echo "$step" ;;
-      unsafe) [[ "$rust" == 1 || "$desktop" == 1 || "$unsafe" == 1 ]] && echo "$step" ;;
+      unsafe) [[ "$rust" == 1 || "$unsafe" == 1 ]] && echo "$step" ;;
       deny) [[ "$deny" == 1 ]] && echo "$step" ;;
       # Any file may be under a rule of repo-rules.toml; CI runs it on every change.
       repo-rules) [[ "$any" == 1 ]] && echo "$step" ;;
