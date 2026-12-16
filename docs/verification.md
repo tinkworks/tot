@@ -38,8 +38,8 @@ Time the examples here and put the result in [benchmarks.md](benchmarks.md).
 ## Placement
 
 No check gets a per-PR job of its own. Each is a step inside a job that already runs, gated on the
-paths it checks (`scripts/ci/changes.sh` prints `tla`, `loom` and `kani` beside `rust`), and the
-slow configurations run in the nightly `Properties` workflow's `formal` job:
+paths it checks (`ci-verdict plan` and `ci-verdict kani` decide `rust`, `tla`, `loom` and the Kani
+crates), and the slow configurations run in the nightly `Properties` workflow's `formal` job:
 
 | Check | Step in | Runs on a PR when | Pushes to main | Nightly (`properties.yml`) |
 | --- | --- | --- | --- | --- |
@@ -55,7 +55,7 @@ scripts/verify.sh tla-all            # every config, liveness included
 scripts/verify.sh loom               # each crate's loom_tests, under --cfg loom
 scripts/verify.sh kani [crate...]    # Kani harnesses (default: every crate with one)
 scripts/verify.sh lean               # Lean 4 checks in docs/verification/ (needs `lean` on PATH)
-git diff --name-only --no-renames origin/main... | scripts/ci/changes.sh --stdin   # which of them it touches (a PR runs no Kani)
+git diff --name-only --no-renames origin/main... | "$(scripts/ci/pinned-binary.sh tinkworks/ci-verdict)" plan --paths -   # which checks it touches
 ```
 
 There is no pre-push hook in this repository yet; run the line for what you changed.

@@ -13,6 +13,9 @@ rust_library(
         exclude = ["src/main.rs"],
     ),
     aliases = aliases(),
+    # rules.rs has it with include_str!; the symlink keeps the read inside the package, so a remote
+    # action needs no path that climbs out of it.
+    compile_data = ["ci-verdict.toml"],
     crate_name = "tot_classify",
     lint_config = ":lints",
     visibility = ["//visibility:public"],
@@ -29,5 +32,5 @@ rust_binary(
     deps = all_crate_deps(normal = True) + [":tot-classify"],
 )
 
-# The unit tests read the whole checkout (git ls-files, scripts/ci/changes.sh), which a Bazel
+# The unit tests read the whole checkout (git ls-files, ci-verdict.toml), which a Bazel
 # sandbox doesn't have: `cargo test -p tot-classify` runs them.
