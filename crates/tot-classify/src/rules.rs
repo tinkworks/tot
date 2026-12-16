@@ -325,18 +325,20 @@ mod tests {
     fn every_loom_file_is_covered_by_the_loom_check() {
         let root = root();
         let tracked = crate::git::tracked(&root).expect("git ls-files");
+        // Only the files the detector can judge are read, a Rust source or a manifest: both run
+        // the Rust jobs when changed, so the Reads trace has nothing to report (reading every
+        // tracked file made every docs path look skippable, #97).
         let found: Vec<&String> = tracked
             .iter()
             .filter(|path| {
+                let source = Path::new(path).extension().is_some_and(|e| e == "rs");
+                let manifest = path.ends_with("Cargo.toml");
+                if !source && !manifest {
+                    return false;
+                }
                 let Ok(bytes) = std::fs::read(root.join(path)) else { return false };
                 let text = String::from_utf8_lossy(&bytes);
-                if Path::new(path).extension().is_some_and(|e| e == "rs") {
-                    text.lines().any(|line| loom_attribute(line) || loom_use(line))
-                } else if path.ends_with("Cargo.toml") {
-                    text.lines().any(loom_section)
-                } else {
-                    false
-                }
+                if source { text.lines().any(|line| loom_attribute(line) || loom_use(line)) } else { text.lines().any(loom_section) }
             })
             .collect();
         for expected in ["crates/tot-core/src/quota.rs", "crates/tot-core/Cargo.toml"] {
