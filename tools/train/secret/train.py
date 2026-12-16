@@ -19,6 +19,7 @@ import argparse
 import importlib.util
 import json
 import math
+import struct
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
@@ -43,10 +44,72 @@ def converter():
     return module
 
 
+def _from_bits(bits):
+    return struct.unpack(">d", struct.pack(">Q", bits))[0]
+
+
+# tot_model::math::exp: fdlibm's e_exp.c, ported so training's arithmetic is the same bits on
+# every platform (the platform math.exp differs in the last bit between macOS and Linux).
+_LN2 = _from_bits(0x3FE62E42FEFA39EF)
+_LN2_HI = _from_bits(0x3FE62E42FEE00000)
+_LN2_LO = _from_bits(0x3DEA39EF35793C76)
+_INV_LN2 = _from_bits(0x3FF71547652B82FE)
+_HALF_LN2 = 0.5 * _LN2
+_THREE_HALVES_LN2 = 1.5 * _LN2
+_OVERFLOW = _from_bits(0x40862E42FEFA39EF)
+_UNDERFLOW = _from_bits(0xC0874910D52D3051)
+_P = [_from_bits(b) for b in (0x3FC555555555553E, 0xBF66C16C16BEBD93, 0x3F11566AAF25DE2C, 0xBEBBBD41C5D26BF1, 0x3E66376972BEA4D0)]
+
+
+def _scale(y, n):
+    def pow2(e):
+        return _from_bits((e + 1023) << 52)
+    if n > 1023:
+        y *= pow2(1023)
+        n -= 1023
+        if n > 1023:
+            y *= pow2(1023)
+            n = min(n - 1023, 1023)
+    elif n < -1022:
+        y *= pow2(-1022) * pow2(53)
+        n += 1022 - 53
+        if n < -1022:
+            y *= pow2(-1022) * pow2(53)
+            n = max(n + 1022 - 53, -1022)
+    return y * pow2(n)
+
+
+def tot_exp(x):
+    if math.isnan(x):
+        return x
+    if x > _OVERFLOW:
+        return math.inf
+    if x < _UNDERFLOW:
+        return 0.0
+    if abs(x) > _HALF_LN2:
+        if abs(x) >= _THREE_HALVES_LN2:
+            k = int(_INV_LN2 * x + (-0.5 if x < 0.0 else 0.5))
+        elif x < 0.0:
+            k = -1
+        else:
+            k = 1
+        kf = float(k)
+        hi, lo = x - kf * _LN2_HI, kf * _LN2_LO
+    elif abs(x) > _from_bits(0x3E30000000000000):
+        hi, lo, k = x, 0.0, 0
+    else:
+        return 1.0 + x
+    r = hi - lo
+    rr = r * r
+    c = r - rr * (_P[0] + rr * (_P[1] + rr * (_P[2] + rr * (_P[3] + rr * _P[4]))))
+    y = 1.0 + (r * c / (2.0 - c) - lo + hi)
+    return y if k == 0 else _scale(y, k)
+
+
 def sigmoid(z):
     if z >= 0.0:
-        return 1.0 / (1.0 + math.exp(-z))
-    e = math.exp(z)
+        return 1.0 / (1.0 + tot_exp(-z))
+    e = tot_exp(z)
     return e / (1.0 + e)
 
 
@@ -72,16 +135,25 @@ def read_rows(path):
     return names, dataset, tag, rows
 
 
+def _sum(values):
+    # Sequential left-to-right addition: Python 3.12's built-in sum() uses compensated
+    # summation for floats while older Pythons do not, and CI's Python differs from macOS's.
+    total = 0.0
+    for value in values:
+        total += value
+    return total
+
+
 def train(names, rows, positive):
     xs = [[float(f["value"]) for f in row["features"]] for row in rows]
     ys = [1.0 if row["label"] == positive else 0.0 for row in rows]
     n, d = len(xs), len(names)
     if not any(y == 1.0 for y in ys) or not any(y == 0.0 for y in ys):
         raise SystemExit("need both labels")
-    mean = [sum(x[j] for x in xs) / n for j in range(d)]
+    mean = [_sum([x[j] for x in xs]) / n for j in range(d)]
     scale = []
     for j in range(d):
-        var = sum((x[j] - mean[j]) ** 2 for x in xs) / n
+        var = _sum([(x[j] - mean[j]) ** 2 for x in xs]) / n
         scale.append(math.sqrt(var) if var > 1e-24 else 1.0)
     zs = [[(x[j] - mean[j]) / scale[j] for j in range(d)] for x in xs]
     w = [0.0] * d
@@ -93,7 +165,7 @@ def train(names, rows, positive):
         grad_b = 0.0
         loss = 0.0
         for x, y in zip(zs, ys):
-            z = b + sum(w[j] * x[j] for j in range(d))
+            z = b + _sum([w[j] * x[j] for j in range(d)])
             p = sigmoid(z)
             loss += -math.log(p) if y == 1.0 else -math.log(max(1.0 - p, 1e-300))
             err = p - y
@@ -112,9 +184,9 @@ def train(names, rows, positive):
             w[j] -= LEARNING_RATE * (m_w[j] / (1.0 - BETA1**step)) / (math.sqrt(v_w[j] / (1.0 - BETA2**step)) + EPS)
     # Standardized weights are w_j * (x_j - mean_j) / scale_j; fold them back to the raw scale.
     raw_weights = [w[j] / scale[j] for j in range(d)]
-    raw_bias = b - sum(w[j] * mean[j] / scale[j] for j in range(d))
+    raw_bias = b - _sum([w[j] * mean[j] / scale[j] for j in range(d)])
     # Re-evaluate on the raw scale for the printed training accuracy.
-    correct = sum(1 for x, y in zip(xs, ys) if (raw_bias + sum(raw_weights[j] * x[j] for j in range(d)) >= THRESHOLD) == (y == 1.0))
+    correct = sum(1 for x, y in zip(xs, ys) if (raw_bias + _sum([raw_weights[j] * x[j] for j in range(d)]) >= THRESHOLD) == (y == 1.0))
     return raw_bias, raw_weights, correct, n
 
 

@@ -9,7 +9,7 @@ inference time — `tot eval` and `tot-model` read the committed JSON file in Ru
 | | |
 | --- | --- |
 | Model file | `models/secret.json` |
-| Model id | `sha256:a7ee12d4355e184b90bc90e249fd4ec59e75c9a14ef7baec680e9d2ce6f0f0be` |
+| Model id | `sha256:a9045641fe452f13d6ca7bb1a07ab3cf83cf26e9928eab004543c638169262de` |
 | Eval report / baseline | `models/secret.json.eval/report.json`, `models/secret.json.eval/baseline.json` |
 | Dataset | `datasets/secret-vs-not` version 1.0.0, id `sha256:8c40c984b5dc41aa6d2f7fa05ac73ab037b20750d9f96a73076c41825e7fc0e5` ([datasheet](../../datasets/secret-vs-not/DATASHEET.md)) |
 | Features | `tot-string-features-v2` (`docs/features.md`) |
@@ -27,11 +27,15 @@ cargo run -q -p tot --example extract_features -- datasets/secret-vs-not > /tmp/
 # 2. Full-batch logistic regression on standardized features: Adam, lr 0.05, 2000 epochs, L2 0.01.
 python3 -I tools/train/secret/train.py /tmp/secret-features.jsonl models/secret.json
 # prints: wrote models/secret.json (480 examples, 478 correct at threshold 0.0, 99.583%)
-#         model id: sha256:a7ee12d4355e184b90bc90e249fd4ec59e75c9a14ef7baec680e9d2ce6f0f0be
+#         model id: sha256:a9045641fe452f13d6ca7bb1a07ab3cf83cf26e9928eab004543c638169262de
 ```
 
 The trainer is pure Python (`tools/train/secret/train.py`), deterministic, and writes the model
-in tot's canonical JSON field order. `extract_features` (`apps/tot/examples/extract_features.rs`)
+in tot's canonical JSON field order. Its logistic `exp` is a port of `tot_model::math::exp`
+(fdlibm's `e_exp.c` from basic IEEE operations) so training also gives the same bits on every
+platform, not the platform math library's last-bit differences. CI's `static` job reruns both generators into a scratch
+directory and fails on any byte difference (`scripts/ci/check-generated.sh`, also `make generated`),
+so the committed dataset and model must always be what the generators write. `extract_features` (`apps/tot/examples/extract_features.rs`)
 is a cargo example, not a `tot` subcommand: it exists so training reads exactly the bytes
 `features::extract` produces, not a Python reimplementation.
 
