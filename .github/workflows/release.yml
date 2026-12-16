@@ -171,7 +171,7 @@ jobs:
           # Static CRT: no VC++ redistributable needed on the user's machine.
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
           MACOSX_DEPLOYMENT_TARGET: "11.0"
-        run: cargo build --locked --profile dist -p tot --features full --target "$TARGET"
+        run: cargo build --locked --profile dist -p tot --target "$TARGET"
       # install-action unpacks the Windows build with unzip, which windows-2025 images stopped
       # shipping (image 20261207); Chocolatey is on the image.
       - name: unzip for install-action
@@ -187,7 +187,7 @@ jobs:
       - name: SBOM (CycloneDX, this target's dependency graph)
         run: |
           set -euo pipefail
-          cargo cyclonedx --manifest-path apps/tot/Cargo.toml --format json --target "$TARGET" --features full --override-filename sbom -q
+          cargo cyclonedx --manifest-path apps/tot/Cargo.toml --format json --target "$TARGET" --override-filename sbom -q
           mkdir -p dist
           cp apps/tot/sbom.json "dist/tot-${LABEL}-${TARGET}.cdx.json"
       - name: Package
@@ -362,11 +362,9 @@ jobs:
           [[ "$got" == "tot $VERSION" ]] || { echo "::error::image reports '$got'"; exit 1; }
           user=$(docker image inspect "$REF" --format '{{.Config.User}}')
           [[ -n "$user" && "$user" != "root" && "$user" != "0" ]] || { echo "::error::image runs as root"; exit 1; }
-          cid=$(docker run -d -p 127.0.0.1:18080:8080 "$REF")
-          trap 'docker logs "$cid" || true; docker rm -f "$cid" >/dev/null' EXIT
-          for _ in $(seq 1 50); do curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1 && break; sleep 0.2; done
-          curl -fsS http://127.0.0.1:18080/healthz
-          curl -fsS http://127.0.0.1:18080/readyz
+          mkdir -p "$RUNNER_TEMP/empty-scan"
+          out=$(docker run --rm -v "$RUNNER_TEMP/empty-scan:/scan:ro" --entrypoint /tot "$REF" gate /scan)
+          [[ "$out" == *"gate: 0 models with a baseline, 0 failed, 0 without a baseline"* ]] || { echo "::error::image gate: $out"; exit 1; }
       - name: Record digest
         if: env.PUBLISH == 'true'
         env:
@@ -534,7 +532,7 @@ jobs:
           for f in digests/*; do sources+=("$IMAGE@$(cat "$f")"); done
           docker buildx imagetools create "${tags[@]}" \
             --annotation "index:org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
-            --annotation "index:org.opencontainers.image.description=tot server (tot serve): HTTP/1.1 + HTTP/2, TLS, WebSockets" \
+            --annotation "index:org.opencontainers.image.description=tot: eval and regression gate for small decision models" \
             --annotation "index:org.opencontainers.image.version=${VERSION}" \
             --annotation "index:org.opencontainers.image.revision=${SHA}" \
             --annotation "index:org.opencontainers.image.licenses=${SPDX_LICENSE}" \

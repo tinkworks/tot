@@ -233,7 +233,6 @@ dependencies = [
  "libfuzzer-sys",
  "tot-core",
  "tot-model",
- "tot-tokens",
 ]
 
 [[package]]
@@ -244,18 +243,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
-]
-
-[[package]]
-name = "tot-tokens"
-version = "0.1.0"
-dependencies = [
- "base64",
- "ring",
- "serde",
- "serde_json",
- "thiserror",
- "tot-core",
 ]
 
 [[package]]

@@ -17,15 +17,7 @@ members = ["."]
 libfuzzer-sys = "0.4"
 tot-core = { path = "../crates/tot-core" }
 tot-model = { path = "../crates/tot-model" }
-tot-tokens = { path = "../crates/tot-tokens" }
 
-
-[[bin]]
-name = "token_verify"
-path = "fuzz_targets/token_verify.rs"
-test = false
-doc = false
-bench = false
 
 [[bin]]
 name = "cursor_decode"

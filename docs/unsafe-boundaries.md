@@ -5,7 +5,7 @@ When `unsafe` is unavoidable (FFI, mmap, signal masks, zero-copy buffers), it go
 crate**: a thin crate listed in `allow` of the rule `unsafe` in `repo-rules.toml`. Nothing else uses
 `unsafe`, and nobody scatters `#[allow]`s or drops the workspace lints to get there.
 
-There is none yet; the template's example was stripped (docs/strip.md).
+There is none yet; the template's example was cut with the other template parts.
 
 ## Making a boundary crate
 

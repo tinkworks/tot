@@ -23,16 +23,9 @@ crate.from_cargo(
         "//apps/tot:Cargo.toml",
         "//crates/tot-attest:Cargo.toml",
         "//crates/tot-classify:Cargo.toml",
-        "//crates/tot-client:Cargo.toml",
         "//crates/tot-core:Cargo.toml",
-        "//crates/tot-db:Cargo.toml",
-        "//crates/tot-jobs:Cargo.toml",
         "//crates/tot-model:Cargo.toml",
-        "//crates/tot-server:Cargo.toml",
-        "//crates/tot-telemetry:Cargo.toml",
         "//crates/tot-testkit:Cargo.toml",
-        "//crates/tot-tls:Cargo.toml",
-        "//crates/tot-tokens:Cargo.toml",
     ],
 )
 use_repo(crate, "crates")

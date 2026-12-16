@@ -17,7 +17,6 @@ on:
     paths:
       - fuzz/**
       - .github/workflows/fuzz.yml
-      - crates/tot-tokens/src/**
       - crates/tot-core/src/paginator.rs
       - crates/tot-core/src/dataset.rs
       - crates/tot-model/src/features.rs
@@ -50,7 +49,6 @@ jobs:
       fail-fast: false
       matrix:
         target:
-          - token_verify
           - cursor_decode
           - string_features
           - dataset_parse

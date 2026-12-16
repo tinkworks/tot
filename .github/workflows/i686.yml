@@ -41,7 +41,6 @@ jobs:
           crates=(
             tot-core
             tot-model
-            tot-tokens
           )
           args=()
           for c in "${crates[@]}"; do args+=(-p "$c"); done

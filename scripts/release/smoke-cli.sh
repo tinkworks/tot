@@ -13,6 +13,7 @@ sum() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 
 (cd "$dist" && grep "  ${archive}\$" SHA256SUMS | sum -c -)
 
 work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
 case "$archive" in
   *.zip) 7z x -bso0 -o"$work" "$dist/$archive" ;;
   *) tar -xzf "$dist/$archive" -C "$work" ;;
@@ -23,24 +24,9 @@ cd "$work"
 
 got="$("$cli" --version | tr -d '\r')"
 [[ "$got" == "tot $version" ]] || { echo "tot --version printed '$got', expected 'tot $version'" >&2; exit 1; }
-
-port=$((20000 + RANDOM % 20000)); tls=$((port + 1))
-pids=()
-cleanup() { local p; for p in ${pids[@]+"${pids[@]}"}; do kill "$p" 2>/dev/null || true; done; }
-trap cleanup EXIT
-wait_up() { for _ in $(seq 1 50); do "$cli" get -k "$1" >/dev/null 2>&1 && return 0; sleep 0.2; done; echo "server at $1 never came up" >&2; return 1; }
-
-"$cli" serve --addr "127.0.0.1:$port" & pids+=($!)
-wait_up "http://127.0.0.1:$port/healthz"
-"$cli" get "http://127.0.0.1:$port/healthz"
-"$cli" get -i "http://127.0.0.1:$port/api/info"
-"$cli" loadgen -c 4 -d 2s "http://127.0.0.1:$port/healthz"
-
-"$cli" serve --addr "127.0.0.1:$tls" --self-signed & pids+=($!)
-wait_up "https://127.0.0.1:$tls/healthz"
-"$cli" get -k -i "https://127.0.0.1:$tls/api/info" | tee "$work/info.txt"
-grep -q 'HTTP/2.0' "$work/info.txt" || { echo "TLS + ALPN did not negotiate HTTP/2" >&2; exit 1; }
-
-"$cli" cert --out "$work/certs"
-test -s "$work/certs/cert.pem" && test -s "$work/certs/key.pem"
+"$cli" eval --help >/dev/null
+"$cli" gate --help >/dev/null
+mkdir -p "$work/empty"
+out="$("$cli" gate "$work/empty")"
+[[ "$out" == *"0 models with a baseline, 0 failed, 0 without a baseline"* ]] || { echo "tot gate on an empty dir: $out" >&2; exit 1; }
 echo "smoke OK: $archive"

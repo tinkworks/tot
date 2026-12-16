@@ -1,12 +1,11 @@
 # Fuzzing
 
-The parsers that read network input, and the string feature extractor, have coverage-guided fuzz targets (`cargo fuzz`, libFuzzer)
+The parsers and the string feature extractor have coverage-guided fuzz targets (`cargo fuzz`, libFuzzer)
 in `fuzz/`. A panic in one is a denial of service, and a fuzzer finds the inputs that hand-written
 and property tests miss.
 
 | Target          | Code                                            | Checks beyond "no panic"                         |
 |-----------------|-------------------------------------------------|--------------------------------------------------|
-| `token_verify`  | `tot_tokens::Hmac256::verify`                    | nothing verifies under a key that signed nothing |
 | `cursor_decode` | `tot_core::paginator::decode`                    | a decoded cursor re-encodes to the same value    |
 | `string_features` | `tot_model::features::extract`, on bytes cut into a value and four context fields, each up to twice its cap (inputs up to 20 KiB) | one finite, non-negative value per name, the same bits twice, and the same from a `Candidate` |
 | `dataset_parse` | `tot_core::dataset::parse_examples`, `Manifest::parse` | parsed examples round-trip through the canonical form with the same version id |
@@ -21,7 +20,7 @@ and property tests miss.
 ```bash
 cargo install cargo-fuzz --locked --version "$(scripts/ci/tools.sh version cargo-fuzz)"
 cd fuzz
-cargo fuzz run token_verify -- -max_total_time=60
+cargo fuzz run dataset_parse -- -max_total_time=60
 ```
 
 The first run installs the pinned nightly. A crash writes `fuzz/artifacts/<target>/crash-*` and

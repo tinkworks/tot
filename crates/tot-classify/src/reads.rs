@@ -307,8 +307,8 @@ mod tests {
                    const S: &str = include_str!(\"../data/x.md\");\n\
                    const T: &[u8] = include_bytes!(concat!(\"data/\", \"a.bin\"));\n";
         assert_eq!(
-            paths(&scan("crates/tot-db/src/migrate.rs", "crates/tot-db", src)),
-            [(1, prefix("crates/tot-db/migrations/")), (2, p("crates/tot-db/data/x.md")), (3, prefix("crates/tot-db/src/data/"))]
+            paths(&scan("crates/tot-model/src/file.rs", "crates/tot-model", src)),
+            [(1, prefix("crates/tot-model/migrations/")), (2, p("crates/tot-model/data/x.md")), (3, prefix("crates/tot-model/src/data/"))]
         );
     }
 
