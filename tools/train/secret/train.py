@@ -135,16 +135,25 @@ def read_rows(path):
     return names, dataset, tag, rows
 
 
+def _sum(values):
+    # Sequential left-to-right addition: Python 3.12's built-in sum() uses compensated
+    # summation for floats while older Pythons do not, and CI's Python differs from macOS's.
+    total = 0.0
+    for value in values:
+        total += value
+    return total
+
+
 def train(names, rows, positive):
     xs = [[float(f["value"]) for f in row["features"]] for row in rows]
     ys = [1.0 if row["label"] == positive else 0.0 for row in rows]
     n, d = len(xs), len(names)
     if not any(y == 1.0 for y in ys) or not any(y == 0.0 for y in ys):
         raise SystemExit("need both labels")
-    mean = [sum(x[j] for x in xs) / n for j in range(d)]
+    mean = [_sum([x[j] for x in xs]) / n for j in range(d)]
     scale = []
     for j in range(d):
-        var = sum((x[j] - mean[j]) ** 2 for x in xs) / n
+        var = _sum([(x[j] - mean[j]) ** 2 for x in xs]) / n
         scale.append(math.sqrt(var) if var > 1e-24 else 1.0)
     zs = [[(x[j] - mean[j]) / scale[j] for j in range(d)] for x in xs]
     w = [0.0] * d
@@ -156,7 +165,7 @@ def train(names, rows, positive):
         grad_b = 0.0
         loss = 0.0
         for x, y in zip(zs, ys):
-            z = b + sum(w[j] * x[j] for j in range(d))
+            z = b + _sum([w[j] * x[j] for j in range(d)])
             p = sigmoid(z)
             loss += -math.log(p) if y == 1.0 else -math.log(max(1.0 - p, 1e-300))
             err = p - y
@@ -175,9 +184,9 @@ def train(names, rows, positive):
             w[j] -= LEARNING_RATE * (m_w[j] / (1.0 - BETA1**step)) / (math.sqrt(v_w[j] / (1.0 - BETA2**step)) + EPS)
     # Standardized weights are w_j * (x_j - mean_j) / scale_j; fold them back to the raw scale.
     raw_weights = [w[j] / scale[j] for j in range(d)]
-    raw_bias = b - sum(w[j] * mean[j] / scale[j] for j in range(d))
+    raw_bias = b - _sum([w[j] * mean[j] / scale[j] for j in range(d)])
     # Re-evaluate on the raw scale for the printed training accuracy.
-    correct = sum(1 for x, y in zip(xs, ys) if (raw_bias + sum(raw_weights[j] * x[j] for j in range(d)) >= THRESHOLD) == (y == 1.0))
+    correct = sum(1 for x, y in zip(xs, ys) if (raw_bias + _sum([raw_weights[j] * x[j] for j in range(d)]) >= THRESHOLD) == (y == 1.0))
     return raw_bias, raw_weights, correct, n
 
 
