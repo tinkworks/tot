@@ -25,7 +25,7 @@ training settings) and its eval report. The first is the secret-or-not classifie
 tot's own dataset of fake secrets. Models for other uses are not covered by that decision.
 
 erk uses the secret classifier: it loads the model file through tot's library and runs it, and does
-not retrain it. erk keeps its own end-to-end evals. Who sets thresholds is open
+not retrain it. Host scanners call `tot_model::classify` ([docs/classifier-api.md](docs/classifier-api.md), runnable example `apps/tot/examples/classify.rs`). erk keeps its own end-to-end evals. Who sets thresholds is open
 ([#13](https://github.com/tinkworks/tot/issues/13)).
 
 ## Where it sits
@@ -61,7 +61,7 @@ tot's own are ready.
 cargo c && cargo lint && cargo t
 ```
 
-[docs/benchmarks.md](docs/benchmarks.md) holds tot's measurements: the runtime comparison ([R1](docs/benchmarks.md#runtimes-for-small-decision-models)) and the first shipped model ([S1](docs/benchmarks.md#the-secret-classifier), [S2](docs/benchmarks.md#the-secret-classifier)).
+[docs/benchmarks.md](docs/benchmarks.md) holds tot's measurements: the runtime comparison ([R1](docs/benchmarks.md#runtimes-for-small-decision-models)) and the first shipped model ([S1](docs/benchmarks.md#the-secret-classifier), [S2](docs/benchmarks.md#the-secret-classifier), [S3](docs/benchmarks.md#the-secret-classifier)).
 
 ## License
 

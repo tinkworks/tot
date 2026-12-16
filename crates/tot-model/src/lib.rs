@@ -15,6 +15,10 @@
 //! [`Decision`] out. A decision is made only from its [`Explanation`], whose sum is its margin
 //! (docs/explanations.md).
 //!
+//! [`classify`] is the library seam host scanners call: a loaded [`classify::Classifier`] scores
+//! one candidate with bounded [`classify::Context`] and returns a [`classify::Decision`] with
+//! its explanation (docs/classifier-api.md).
+//!
 //! [`metrics`] scores a model on labeled rows: precision, recall, F1, ROC and PR curves, calibration
 //! and cost, per slice (docs/evals.md), with probabilities from [`math`]'s own `exp`.
 //!
@@ -25,6 +29,7 @@
 //! the input's id, the model and its version, the features, the score, the threshold and the
 //! drivers — never the input's content.
 
+pub mod classify;
 mod decision;
 mod decision_log;
 mod error;
