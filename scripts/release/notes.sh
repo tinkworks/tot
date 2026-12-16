@@ -6,9 +6,10 @@
 # almost nothing but Dependabot PRs).
 set -euo pipefail
 tag="$1" version="${1#v}" rev="${2:-$1}" repo="${GITHUB_REPOSITORY:-tinkworks/tot}"
+plan="$(bash "$(dirname "${BASH_SOURCE[0]}")/plan-binary.sh")"
 prev="$(git describe --tags --abbrev=0 --match 'v*' "${rev}^" 2>/dev/null || true)"
 url="https://github.com/${repo}/releases/download/${tag}"
-section="$(bash "$(dirname "${BASH_SOURCE[0]}")/changelog.sh" section "$version")"
+section="$("$plan" changelog section "$version")"
 [[ -n "$section" ]] && printf '%s\n\n' "$section"
 echo "## Changes${prev:+ since $prev}"
 echo

@@ -97,11 +97,14 @@ jobs:
         run: echo "spdx=$(bash scripts/release/license.sh)" >> "$GITHUB_OUTPUT"
       # One-time setup (crates on crates.io, environments), before anything builds: an error for a
       # release, a warning on a dry run (the release PR), so it shows before the merge.
+      - id: plan
+        run: echo "path=$(scripts/ci/pinned-binary.sh tinkworks/release-plan)" >> "$GITHUB_OUTPUT"
       - name: Release setup
         if: steps.v.outputs.mode != 'skip'
         env:
           GH_TOKEN: ${{ github.token }}
           LEVEL: ${{ steps.v.outputs.publish == 'true' && 'error' || 'warning' }}
+          PLAN: ${{ steps.plan.outputs.path }}
         run: bash scripts/release/preflight.sh "$LEVEL"
       - name: Released commit is on main
         if: steps.v.outputs.publish == 'true'
@@ -394,16 +397,22 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
+      - id: plan
+        run: echo "path=$(scripts/ci/pinned-binary.sh tinkworks/release-plan)" >> "$GITHUB_OUTPUT"
       - name: Publishable crates
         id: list
         run: |
           set -euo pipefail
-          crates=$(bash scripts/release/publish.sh list)
+          crates=$("$PLAN" publish list)
           echo "${crates:-none}"
           if [[ -n "$crates" ]]; then publishable=true; else publishable=false; fi
           echo "publishable=$publishable" >> "$GITHUB_OUTPUT"
+        env:
+          PLAN: ${{ steps.plan.outputs.path }}
       - name: Package
-        run: bash scripts/release/publish.sh package
+        run: '"$PLAN" publish package'
+        env:
+          PLAN: ${{ steps.plan.outputs.path }}
 
   # Draft → upload → attest → verify → publish. Re-runs are idempotent: an existing draft gets
   # `upload --clobber`, an already-published release is left alone (GitHub releases are immutable).
@@ -599,13 +608,19 @@ jobs:
       - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with:
           tool: ${{ steps.tools.outputs.list }}
+      - id: plan
+        run: echo "path=$(scripts/ci/pinned-binary.sh tinkworks/release-plan)" >> "$GITHUB_OUTPUT"
       # Against each crate's last release; a crate's first release has no baseline and is skipped.
       - name: No accidental breaking change
-        run: bash scripts/release/publish.sh semver
+        run: '"$PLAN" publish semver'
+        env:
+          PLAN: ${{ steps.plan.outputs.path }}
       - name: Publish
+        env:
+          PLAN: ${{ steps.plan.outputs.path }}
         run: |
           set -euo pipefail
-          pending=$(bash scripts/release/publish.sh pending)
+          pending=$("$PLAN" publish pending)
           if [[ -z "$pending" ]]; then echo "nothing to publish: every crate is on the index"; exit 0; fi
           echo "$pending"
           ua="tot-release (github.com/${GITHUB_REPOSITORY})"
@@ -624,4 +639,4 @@ jobs:
               echo "::warning::could not revoke the crates.io token; it expires on its own within 30 minutes"
           }
           trap revoke EXIT
-          CARGO_REGISTRY_TOKEN="$token" bash scripts/release/publish.sh publish
+          CARGO_REGISTRY_TOKEN="$token" "$PLAN" publish publish

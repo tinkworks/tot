@@ -1,6 +1,6 @@
 name: Changelog
 
-# A PR that changes shipped code adds a changelog.d/ fragment, or says why not (scripts/ci/fragment.sh).
+# A PR that changes shipped code adds a changelog.d/ fragment, or says why not (release-plan changelog need).
 # Its own workflow, not a ci.yml job: adding the `no-changelog` label or editing the body reruns
 # this check in seconds instead of the whole CI.
 
@@ -24,12 +24,18 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - id: plan
+        run: echo "path=$(scripts/ci/pinned-binary.sh tinkworks/release-plan)" >> "$GITHUB_OUTPUT"
       # The PR's merge commit: HEAD^1 is the base it merges into.
       - run: |
           changed=$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)
-          scripts/ci/fragment.sh <<<"$changed"
+          printf '%s\n' "$changed" | "$PLAN" changelog need --shipped crates/ --shipped apps/ \
+            --not-shipped 'crates/tot-testkit/*' --labels "${LABELS:-}" --author "${AUTHOR:-}" --body "${PR_BODY:-}"
         env:
+          PLAN: ${{ steps.plan.outputs.path }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           PR_BODY: ${{ github.event.pull_request.body }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
-      - run: scripts/release/changelog.sh check
+      - run: '"$PLAN" changelog check'
+        env:
+          PLAN: ${{ steps.plan.outputs.path }}
