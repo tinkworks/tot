@@ -362,7 +362,8 @@ jobs:
           [[ "$got" == "tot $VERSION" ]] || { echo "::error::image reports '$got'"; exit 1; }
           user=$(docker image inspect "$REF" --format '{{.Config.User}}')
           [[ -n "$user" && "$user" != "root" && "$user" != "0" ]] || { echo "::error::image runs as root"; exit 1; }
-          out=$(docker run --rm --entrypoint /tot "$REF" gate /)
+          mkdir -p "$RUNNER_TEMP/empty-scan"
+          out=$(docker run --rm -v "$RUNNER_TEMP/empty-scan:/scan:ro" --entrypoint /tot "$REF" gate /scan)
           [[ "$out" == *"gate: 0 models with a baseline, 0 failed, 0 without a baseline"* ]] || { echo "::error::image gate: $out"; exit 1; }
       - name: Record digest
         if: env.PUBLISH == 'true'
