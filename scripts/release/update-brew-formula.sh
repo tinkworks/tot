@@ -25,8 +25,8 @@ lin_x86=$(sha_for x86_64-unknown-linux-gnu)
 
 render() {
 cat <<RUBY
-class RustBuild < Formula
-  desc "HTTP/1.1+2 server, client, and load generator (tot)"
+class Tot < Formula
+  desc "Eval and regression gate for small decision models"
   homepage "https://github.com/${REPO}"
   version "${version}"
   ${license}

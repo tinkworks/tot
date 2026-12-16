@@ -63,6 +63,51 @@ cargo c && cargo lint && cargo t
 
 [docs/benchmarks.md](docs/benchmarks.md) holds tot's measurements: the runtime comparison ([R1](docs/benchmarks.md#runtimes-for-small-decision-models)) and the first shipped model ([S1](docs/benchmarks.md#the-secret-classifier), [S2](docs/benchmarks.md#the-secret-classifier), [S3](docs/benchmarks.md#the-secret-classifier)).
 
+## Releases
+
+Prebuilt `tot` archives are published to [GitHub Releases](https://github.com/tinkworks/tot/releases)
+for Linux (x86_64 and aarch64, gnu and musl), macOS (x86_64 and aarch64) and Windows (x86_64),
+with `SHA256SUMS`, CycloneDX SBOMs, and provenance/SBOM attestations. A multi-arch image is
+published to `ghcr.io/tinkworks/tot`, and the Homebrew formula is pushed to
+`tinkworks/homebrew-tap` (`brew install tinkworks/tap/tot`) when the tap token is configured. No
+crate opts in to crates.io publishing yet; the release workflow's `crates` job is a no-op until
+one does (see "crates.io (opt-in)" below).
+
+A release is a reviewed PR. Each user-visible change lands with its own fragment in
+[`changelog.d/`](changelog.d/README.md) (the `Changelog` check asks for one); then:
+
+```bash
+make release VERSION=0.2.0        # scripts/release/release.sh: opens the "Release v0.2.0" PR
+```
+
+`release.sh` refuses a dirty tree, an existing tag or a branch that is already on origin. It
+branches `release/v0.2.0` from `origin/main`, sets the workspace version and internal pins,
+refreshes the lockfiles without upgrading anything, folds the fragments and any `[Unreleased]`
+entries into `## [0.2.0] - date` of [CHANGELOG.md](CHANGELOG.md) (deleting the fragments), and
+opens the PR with that section as its body. Merging it publishes the new version when the
+version rose, after `.github/workflows/release.yml` builds, smoke-tests and attests every target.
+
+- **Dry run:** the release PR (`release/*`), a PR touching the release machinery, and
+  `workflow_dispatch` run the full build, package, checksum and image smoke pipeline without
+  publishing. Merge the release PR once the dry run passes.
+- **Manual tag path:** `scripts/release/bump.sh X.Y.Z --push` commits the version bump and tag and
+  pushes both, or push a `vX.Y.Z` tag at a commit whose version matches. A tag push is a release.
+- **First release from 0.1.0:** the initial version is already `0.1.0`, so its release PR only
+  folds the changelog and the version does not rise. Run the dry run with
+  `gh workflow run release.yml --ref release/v0.1.0`, merge the PR, then push the `v0.1.0` tag at
+  the merge commit (`git tag -a v0.1.0 <sha> -m "tot v0.1.0" && git push origin v0.1.0`). Later
+  releases raise the version and trigger from the PR and merge themselves.
+- **One-time setup:** `scripts/release/setup-github.sh` creates the `release` and `crates-io`
+  environments, deployable only from `main` and tags `v*`. Add the secret
+  `HOMEBREW_TAP_TOKEN` (a fine-grained PAT with Contents: read/write on
+  `tinkworks/homebrew-tap`) to the `release` environment, or set the repository variable
+  `HOMEBREW_TAP=false` to skip the tap. After the first publish, make the GHCR package public.
+- **crates.io (opt-in):** every crate inherits `publish = false`; deleting a crate's
+  `publish.workspace = true` line opts it in. Then add a trusted publisher for the crate
+  (`tinkworks/tot`, workflow `release.yml`, environment `crates-io`), create the environment, and
+  publish its first version once with a token (`scripts/release/first-publish.sh`); later releases
+  package and publish through OIDC with no stored token.
+
 ## License
 
 Licensed under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE-FSL.md)
