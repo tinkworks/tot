@@ -1,5 +1,5 @@
 # Fast paths for the inner loop. Everything is plain cargo underneath.
-.PHONY: check test stress coverage props lint lint-scripts fmt deny unsafe ci hooks watch worktree dist tools release
+.PHONY: check test stress coverage props lint lint-scripts fmt deny unsafe ci hooks watch worktree dist tools release generated
 
 check:            ## type-check everything (no codegen, no link): the inner loop
 	cargo check --all-targets
@@ -60,6 +60,9 @@ tools:            ## dev tools as prebuilt binaries, at CI's versions (ci/tools.
 	cargo binstall -y --locked $$(scripts/ci/tools.sh binstall cargo-nextest bacon sccache cargo-deny cargo-llvm-cov typos zizmor)
 	scripts/ci/actionlint.sh
 	@echo "shellcheck $$(scripts/ci/tools.sh version shellcheck): install it from its release or your package manager"
+
+generated:        ## check the committed dataset and model still match their generators (scripts/ci/check-generated.sh)
+	scripts/ci/check-generated.sh
 
 props:            ## property and model tests (tear) at 20x the runs, random seed (docs/development.md)
 	PBT_MAX_RUNS=$${PBT_MAX_RUNS:-50000} cargo test --workspace --lib -- props model

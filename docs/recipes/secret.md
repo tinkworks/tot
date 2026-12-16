@@ -31,7 +31,9 @@ python3 -I tools/train/secret/train.py /tmp/secret-features.jsonl models/secret.
 ```
 
 The trainer is pure Python (`tools/train/secret/train.py`), deterministic, and writes the model
-in tot's canonical JSON field order. `extract_features` (`apps/tot/examples/extract_features.rs`)
+in tot's canonical JSON field order. CI's `static` job reruns both generators into a scratch
+directory and fails on any byte difference (`scripts/ci/check-generated.sh`, also `make generated`),
+so the committed dataset and model must always be what the generators write. `extract_features` (`apps/tot/examples/extract_features.rs`)
 is a cargo example, not a `tot` subcommand: it exists so training reads exactly the bytes
 `features::extract` produces, not a Python reimplementation.
 

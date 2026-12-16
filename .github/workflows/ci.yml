@@ -120,6 +120,9 @@ jobs:
           # other slow configs run nightly (properties.yml).
           if [[ "$TLA" == true ]]; then checks+=(tla 'scripts/verify.sh --require tla'); fi
           scripts/ci/together.sh "${checks[@]}"
+      # The committed dataset and model must still be exactly what their generators write (#76).
+      - name: Generated artifacts match their generators
+        run: scripts/ci/check-generated.sh
       # `semver` has something to check, and gets a runner, only once a crate has a release.
       - name: Released crates
         id: released
