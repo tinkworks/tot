@@ -1650,7 +1650,9 @@ fn secret_vs_not_values_stay_below_secret_scanner_shapes() {
 }
 
 /// The committed secret classifier (#11) reproduces its baseline report: `tot eval` on the model
-/// and the committed dataset gives the report the baseline holds, and the gate passes on it.
+/// and the committed dataset gives the report the baseline holds. (`tot gate .` runs the model in
+/// CI's `eval` job; this test walks only the committed files, not the whole checkout, so the
+/// Reads trace sees no skippable directories and the path assertion is platform-neutral.)
 #[test]
 fn secret_model_eval_reproduces_the_baseline() {
     let baseline: Value = serde_json::from_str(&repo_file("models/secret.json.eval/baseline.json")).expect("baseline json");
@@ -1664,13 +1666,6 @@ fn secret_model_eval_reproduces_the_baseline() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let printed: Value = serde_json::from_slice(&out.stdout).expect("json report");
     assert_eq!(printed, baseline["report"], "tot eval reproduces the committed baseline report");
-
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
-        .args(["gate", repo_root().to_str().expect("utf-8 root")])
-        .output()
-        .expect("tot gate");
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("models/secret.json"), "the gate includes the classifier");
 }
 
 /// The published secret-model numbers (docs/benchmarks.md S1: p50 2.29 µs, 406 k/s on
