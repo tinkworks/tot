@@ -236,7 +236,7 @@ mod tests {
         check("kani=", &[]);
         check("release=false", &["apps/tot/src/main.rs", "crates/tot-core/src/lib.rs"]);
         check("release=false", &["docs/ci.md", "README.md"]);
-        check("release=true", &["scripts/release/publish.sh"]);
+        check("release=true", &["scripts/release/plan.sh"]);
         check("release=true", &["apps/tot/src/main.rs", "scripts/release/set-version.sh"]);
         check("release=true", &[".github/workflows/release.yml"]);
         check("release=false", &["changelog.d/x.fixed.md"]);

@@ -133,14 +133,18 @@ jobs:
       # The committed dataset and model must still be exactly what their generators write (#76).
       - name: Generated artifacts match their generators
         run: scripts/ci/check-generated.sh
+      - id: plan
+        run: echo "path=$(scripts/ci/pinned-binary.sh tinkworks/release-plan)" >> "$GITHUB_OUTPUT"
       # `semver` has something to check, and gets a runner, only once a crate has a release.
       - name: Released crates
         id: released
         if: github.event_name == 'pull_request'
         run: |
-          crates=$(bash scripts/release/publish.sh released)
+          crates=$("$PLAN" publish released)
           echo "${crates:-none}"
           echo "crates=$(paste -sd, - <<<"$crates")" >> "$GITHUB_OUTPUT"
+        env:
+          PLAN: ${{ steps.plan.outputs.path }}
 
   # Clippy runs in check mode (metadata only, no codegen or linking) with its own cache.
   lint:
@@ -308,7 +312,7 @@ jobs:
           deps-path: ${{ steps.setup.outputs.deps-path }}
 
   # crates.io semver: a PR must not break the public API of a crate that is already published
-  # (scripts/release/publish.sh api; README "Releases → crates.io"). An intended
+  # (release-plan publish api; README "Releases → crates.io"). An intended
   # break: label the PR `breaking-change` and re-run this job (the label is read at run time, so a
   # re-run sees it). It starts only once a crate has a release, which `static` looks up: until then
   # it would hold a runner to find nothing.
@@ -351,9 +355,13 @@ jobs:
         uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with:
           tool: ${{ steps.tools.outputs.list }}
+      - id: plan
+        run: echo "path=$(scripts/ci/pinned-binary.sh tinkworks/release-plan)" >> "$GITHUB_OUTPUT"
       - name: No accidental breaking change
         if: steps.label.outputs.check == 'true'
-        run: bash scripts/release/publish.sh api
+        run: '"$PLAN" publish api'
+        env:
+          PLAN: ${{ steps.plan.outputs.path }}
 
   # Pre-push attestations (docs/attest.md): verifies the gate's signed statement for the PR head
   # (refs/attest/<sha>) against the base's signer allowlist and the gate's plan for this change, and
@@ -464,7 +472,7 @@ jobs:
         run: |
           filter=()
           if [[ "$RELEASE" == false ]]; then
-            filter=(-E 'not (binary(e2e) & test(/^(changelog_|first_publish_|publish_|release_|set_version_)/))')
+            filter=(-E 'not (binary(e2e) & test(/^(release_|set_version_)/))')
           fi
           scripts/leak-check.sh scripts/ci/ci-setup.sh recover -- cargo nextest run --locked --cargo-profile ci --profile ci "${filter[@]}"
         env:
