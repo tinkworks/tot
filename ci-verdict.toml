@@ -37,6 +37,7 @@ nothing = [
     "fuzz/**",
     "LICENSE*",
     "Makefile",
+    "mek/**",
     "repo-rules.toml",
     "scripts/**",
     "_typos.toml",
