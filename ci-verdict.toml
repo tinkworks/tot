@@ -79,6 +79,7 @@ paths = [
     "datasets/**",
     "deny.toml",
     "docs/benchmarks.md",
+    "docs/policy.md",
     "models/**",
     "rust-toolchain.toml",
     "rustfmt.toml",

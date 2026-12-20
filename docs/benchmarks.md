@@ -24,6 +24,7 @@ The template's own rows were deleted with its other files; the rows below are to
 
 | Id | Machine |
 | --- | --- |
+| `hive-vm` | Intel Xeon @ 2.20 GHz (4 vCPUs), 4 GB, Linux 6.1, a cloud VM (shared host); 1-minute load average 0.8–1.4 during the measurements |
 | `gha-ubuntu-latest` | GitHub-hosted `ubuntu-latest` runner of this repository (4 vCPU, Linux), shared with other tenants; a number from it is one run of one job |
 | `cloud-vm-4` | Cloud VM, 4 vCPU, 3.8 GB RAM, Linux 6.1, cargo at 2 jobs; other processes of the same session ran on it now and then, so its numbers are upper-leaning |
 | `m3max-shared` | Apple M3 Max (16 cores), 128 GB, macOS 26.6.2. Shared: other agents' builds and tests ran on it during the measurements; each row gives the 1-minute load average |
@@ -132,6 +133,22 @@ shared CI runners do not flake, while a 10x regression still fails; the toleranc
 the test. S3 is the same decision path plus the library-adapter mapping and is reported for
 #12; it is expected to stay in the low-microsecond range with S1.
 
+## What a check costs
+
+Issue #21: the policy ([docs/policy.md](policy.md)) charges each check its cost in nanoseconds, and
+these rows are where those numbers come from. Only one model exists today. Same `bench_secret`
+example as the S rows, run by hand because `bench/secret/run.py` reads macOS's `/usr/bin/time -l`:
+five rounds, median of each round's p50. The VM is a shared cloud machine, not an idle one.
+
+| Row | Measure | Value | p99 | 1 row a call | Runs (range) | Date | Machine | Command |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| K1 | `secret.json`: p50 latency of one decision (features + linear model, warm) | 7.54 µs | 21.7 µs | 115 k/s (113 k/s–119 k/s) | 5 (7.48 µs–7.79 µs) | 2026-12-20 | `hive-vm` | `cargo build --release -p tot --example bench_secret`, then `target/release/examples/bench_secret models/secret.json datasets/secret-vs-not` five times |
+| K2 | `secret.json`: p50 latency of `classify(candidate, context)` (the host seam, warm); the `cost_ns` of `secret` in `models/policy.example.json` | 7.28 µs | 23.5 µs | 125 k/s (122 k/s–128 k/s) | 5 (6.94 µs–7.34 µs) | 2026-12-20 | `hive-vm` | as K1, with `--classify` |
+
+K1 and K2 are about three times S1 and S3: a different machine (a 2.2 GHz Xeon against an M3 Max),
+not a regression. A policy carries the cost of the machine it will run on; these are this VM's.
+The moderation and trust models do not exist yet, so they have no row
+([benchmarks-pending.md](benchmarks-pending.md)).
 ## Property and model tests
 
 The nightly `Properties` workflow ([development.md](development.md#how-many-cases)) ran every

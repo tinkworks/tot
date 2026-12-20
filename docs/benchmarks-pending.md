@@ -8,3 +8,4 @@ a conflict, and union keeps both sides' lines, which is only safe for that shape
 a row, delete its bullet.
 
 The template's own bullets were deleted with its measurement rows.
+- The cost of the moderation and trust models (milestones 4 and 5), which `docs/policy.md` needs as each policy check's `cost_ns`: no such model exists yet.

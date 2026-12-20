@@ -25,6 +25,9 @@
 //! [`features`] turns a candidate string and its context into a fixed, named, versioned feature
 //! vector for the secret classifier (docs/features.md), with entropies from [`math`]'s own `ln`.
 //!
+//! [`policy`] says how closely to check an input: from the sender's trust level and a cost budget, which
+//! checks run and why, never fewer for less trust and never skipping a required one (docs/policy.md).
+//!
 //! [`DecisionRecord`] keeps one decision for a person to read and appeal (docs/decision-log.md):
 //! the input's id, the model and its version, the features, the score, the threshold and the
 //! drivers — never the input's content.
@@ -39,6 +42,7 @@ mod id;
 pub mod math;
 pub mod metrics;
 mod model;
+pub mod policy;
 
 pub use decision::{DEFAULT_DRIVERS, Decision, Driver, ExplainConfig, Explanation, Model, Step, TreePath};
 pub use decision_log::{DecisionRecord, NamedValue, RECORD_VERSION, RecordDriver, RecordError};

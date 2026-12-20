@@ -1,5 +1,6 @@
 pub(crate) mod eval;
 pub(crate) mod gate;
+pub(crate) mod plan;
 
 use std::path::Path;
 
