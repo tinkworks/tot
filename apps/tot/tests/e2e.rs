@@ -492,10 +492,13 @@ fn tot_eval(args: &[&str]) -> std::process::Output {
 const EVAL_MODEL: &str = "apps/tot/tests/eval/model.json";
 const EVAL_DATASET: &str = "apps/tot/tests/eval/dataset";
 
-/// [`EVAL_DATASET`] as an argument for `tot`, which runs in the repository root.
+/// [`EVAL_DATASET`] as an argument for `tot`, which runs in the repository root: the relative path, or the
+/// real directory when the files are symlinks.
 fn eval_fixture() -> &'static str {
-    static DIR: std::sync::LazyLock<String> =
-        std::sync::LazyLock::new(|| committed_dataset(EVAL_DATASET).to_str().expect("utf-8 path").to_owned());
+    static DIR: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let real = committed_dataset(EVAL_DATASET);
+        if real == repo_root().join(EVAL_DATASET) { EVAL_DATASET.to_owned() } else { real.to_str().expect("utf-8 path").to_owned() }
+    });
     &DIR
 }
 
