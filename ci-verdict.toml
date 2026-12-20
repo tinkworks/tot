@@ -32,6 +32,8 @@ nothing = [
     "bazel/**",
     "changelog.d/**",
     "ci/Dockerfile",
+    "ci/props-bugs.txt",
+    "ci/props-runs.txt",
     "ci/vm/**",
     "docs/**",
     "fuzz/**",

@@ -142,3 +142,18 @@ strip = true
 inherits = "dev"
 debug = false
 incremental = false
+
+# The property and model tests at thousands of cases (scripts/ci/props.sh): `ci` with the test
+# engine and `serde_json` optimized. That made the test with 4 KB random values 2.7 times faster
+# and the cold compile 11 s slower (docs/benchmarks.md, P5 to P8).
+[profile.props]
+inherits = "ci"
+
+[profile.props.package.serde_json]
+opt-level = 3
+
+[profile.props.package.tear-pbt]
+opt-level = 3
+
+[profile.props.package.tear-pbt-core]
+opt-level = 3

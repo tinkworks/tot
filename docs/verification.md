@@ -9,7 +9,7 @@ either don't finish or need a proof project nobody maintains.
 
 | Tool | Aim it at | Example here | Pull requests | Nightly |
 | --- | --- | --- | --- | --- |
-| Unit, property and model tests (tear) | every parser, codec and state machine | `props`/`model` modules ([development.md](development.md#property-and-model-tests)) | every Rust change, fixed seed | 50,000 cases, random seed |
+| Unit, property and model tests (tear) | every parser, codec and state machine | `props`/`model` modules ([development.md](development.md#property-and-model-tests)) | every Rust change, fixed seed | up to 50,000 cases a test, random seed ([how many](development.md#how-many-cases)) |
 | Fuzzing (`cargo fuzz`) | parsers of network input | `fuzz/` ([fuzzing.md](fuzzing.md)) | 30 s per target, when a fuzzed parser changes | 10 min per target <!-- strip:fuzz --> |
 | TLA+ (TLC) | a design with several actors and crash exits, before its code | [`ModelSwap.tla`](verification/ModelSwap.tla): proposed model load/swap | safety config, when a spec changes | every config, liveness included |
 | Lean 4 | two invariants on the current decision path | [`Decision.lean`](verification/Decision.lean): a decision carries a non-empty explanation; the verdict is `margin >= threshold` | documented command (`scripts/verify.sh lean`); Lean is not installed on CI runners | — |
@@ -62,7 +62,7 @@ There is no pre-push hook in this repository yet; run the line for what you chan
 
 ## Properties checked
 
-The tear property tests (`props` modules, fixed seed on PRs, 50,000 random-seed cases
+The tear property tests (`props` modules, fixed seed on PRs, up to 50,000 random-seed cases a test
 nightly), by area:
 
 | Area | Properties |
