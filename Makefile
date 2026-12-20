@@ -64,9 +64,8 @@ tools:            ## dev tools as prebuilt binaries, at CI's versions (ci/tools.
 generated:        ## check the committed dataset and model still match their generators (scripts/ci/check-generated.sh)
 	scripts/ci/check-generated.sh
 
-props:            ## property and model tests (tear) at 20x the runs, random seed (docs/development.md)
-	PBT_MAX_RUNS=$${PBT_MAX_RUNS:-50000} cargo test --workspace --lib -- props model
-	PBT_MAX_RUNS=$${PBT_SOCKET_RUNS:-1000} cargo test --workspace --lib -- sockets
+props:            ## property and model tests (tear) at up to 500x the runs, random seed (scripts/ci/props.sh)
+	scripts/ci/props.sh
 
 lint-scripts:     ## workflows, shell scripts, spelling, workflow security (scripts/lint.sh)
 	scripts/lint.sh

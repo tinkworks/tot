@@ -167,11 +167,41 @@ counterexample and a replay line:
 PBT_REPLAY=tpbt2_... cargo test -p tot-core circuitbreaker::tests::model
 ```
 
-PR CI runs them at a fixed seed (`PBT_SEED` in `ci.yml`). The nightly `Properties` workflow and
-`make props` run 50,000 cases per property at a random seed. A model over real sockets (a `sockets`
-module) costs tens of milliseconds a case, so it is named outside the `props`/`model` filter and runs at 1,000. A bug they find gets a named minimal
-regression test beside the fix (see `a_cancelled_probe_frees_the_slot`). Local failures are saved
-in `.tear-failures/` (ignored by git) and replayed first on the next run.
+PR CI runs them at a fixed seed (`PBT_SEED` in `ci.yml`) and tear's default of 100 cases a test, so
+a pull request draws the same cases every time. The nightly `Properties` workflow and `make props`
+run `scripts/ci/props.sh`: a random seed, printed first and again with the command that repeats a
+failure (`PBT_SEED=... PBT_MAX_RUNS=... scripts/ci/props.sh`; the same seed and budget draw the same
+cases), and up to 50,000 cases a test (the workflow's "Runs per property"). A bug they find gets a
+named minimal regression test beside the fix (see `a_cancelled_probe_frees_the_slot`). Local
+failures are saved in `.tear-failures/` (ignored by git) and replayed first on the next run.
+
+### How many cases
+
+Where the nightly run's time goes, and what the cases buy, is measured in
+[benchmarks.md](benchmarks.md#property-and-model-tests); the numbers are not repeated here.
+
+- **Build the tests with the engine optimized.** The `props` profile (Cargo.toml) is `ci` with
+  `tear-pbt`, `tear-pbt-core` and `serde_json` at `opt-level = 3`. It made the test that draws 4 KB
+  of random bytes a case 2.7 times faster (P7, P8) and the cold compile 11 s slower (P5, P6). The
+  other tests spend their time in our own code, which stays unoptimized: a case of C1 costs the
+  same before and after (147 s over 50,000 cases, 29 s over 10,000).
+- **Cap the tests whose cases cost.** `ci/props-runs.txt` gives a test at most N cases; the rest run
+  the whole budget. A test that costs about a millisecond a case or more runs 10,000, at least ten times the cases
+  any deliberate bug needed to be found in it; a cheap test runs the whole budget, because it costs
+  seconds. The tests run together, one run for each cap and one for the rest.
+- **Choose a number from bugs, not from a feeling.** `ci/props-bugs.txt` lists deliberate bugs, a
+  one-line change in code a property covers, and `scripts/ci/props-bugs.sh cases` finds how many
+  cases each takes (`nightly` checks the capped run still finds it). The bug never stays in the
+  code. A new property that costs a millisecond a case gets a bug and a row in both files; to lower a
+  cap, show the cases the bugs take, as the rows of the benchmarks section do.
+- **`.cover()` needs cases.** A coverage check cannot decide on a few cases: a test that uses it
+  runs a few hundred before it can pass or fail, so never cap one below 1,000.
+- **A property sees only what it asserts.** A bug that breaks no stated rule needs a unit test,
+  not more cases.
+
+A model over real sockets (a `sockets` module) costs tens of milliseconds a case: name it with
+`sockets` and give it a row of 1,000 in `ci/props-runs.txt`. (The nightly workflow once had a step
+for it that matched no test, so it ran none; a row naming no test now fails the run.)
 
 Past what a test can reach, [verification.md](verification.md) places the formal checks: TLA+
 for a design with crash exits, loom for a lock-free protocol, Kani for arithmetic on untrusted

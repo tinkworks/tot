@@ -1,0 +1,20 @@
+# Deliberate bugs for scripts/ci/props-bugs.sh: what a property or model test must find, and how
+# many cases it takes (docs/benchmarks.md, "Property and model tests"). One bug a line, tab
+# separated:
+#
+#   id  file  tests that must fail (comma separated, parts of names)  code before  code after
+#
+# The script puts the first occurrence of `before` in the file into `after`, runs the tests and puts
+# the file back. A bug never stays in the code. To add one, change one line of code covered by a
+# property so that it's wrong the way a real mistake would be, and say which test should see it.
+D1	crates/tot-model/src/features.rs	features::props::bytes_past_the_cap	let v = head(value, MAX_VALUE);	let v = head(value, MAX_VALUE + 1);
+D2	crates/tot-model/src/features.rs	features::props::any_bytes,features::props::assembled	if of == 0 { 0.0 } else	if of == 0 { f64::NAN } else
+D3	crates/tot-core/src/dataset.rs	dataset::props::the_version_id_covers	ctx.update(&header(manifest));	// the header is not hashed
+D4	crates/tot-model/src/metrics.rs	metrics::props::finite_rows	counts[b] += 1;	counts[b] += u64::from(!positive || b < n - 1);
+D5	crates/tot-model/src/file.rs	props::f32_models_read_inputs	Precision::F32 => f64::from(x as f32),	Precision::F32 => x,
+D6	crates/tot-core/src/circuitbreaker.rs	circuitbreaker::tests::model::rejects_exactly	duration_since(t) >= self.cooldown	duration_since(t) > self.cooldown
+D7	crates/tot-core/src/ratelimit.rs	ratelimit::tests::model::tokens_stay	s.0 = (s.0 + elapsed * self.rate_per_sec).min(self.burst);	s.0 = s.0 + elapsed * self.rate_per_sec;
+D8	crates/tot-model/src/model.rs	props::decisions_are_deterministic,props::generated_models_load	for (t, tree) in trees.trees.iter().enumerate() {	for (t, tree) in trees.trees.iter().enumerate().rev() {
+D9	crates/tot-model/src/id.rs	props::canonical_numbers_read_back	digits.saturating_add(17)	digits.saturating_add(3)
+D10	crates/tot-model/src/metrics.rs	metrics::props::finite_rows,metrics::props::a_report_file	mean_predicted: (count > 0).then(|| sum / count as f64),	mean_predicted: Some(sum / count as f64),
+D11	crates/tot-classify/src/rules.rs	rules::tests::props::rust_of_a_set	out.rust |= !not_rust(path);	out.rust = !not_rust(path);
