@@ -20,6 +20,18 @@ fn repo_root() -> std::path::PathBuf {
     std::path::absolute(&manifest).expect("an absolute manifest dir").join("../..")
 }
 
+/// The committed dataset in `path`, where its files really are. tot refuses a dataset file that is a
+/// symlink, and a Bazel test on this machine (not on grotz) gets every file as one.
+fn committed_dataset(path: &str) -> std::path::PathBuf {
+    let dir = repo_root().join(path);
+    let manifest = dir.join("manifest.json");
+    if !manifest.is_symlink() {
+        return dir;
+    }
+    let real = std::fs::canonicalize(&manifest).expect("the manifest's real path");
+    real.parent().expect("a file is in a directory").to_path_buf()
+}
+
 fn rust_sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
@@ -480,6 +492,13 @@ fn tot_eval(args: &[&str]) -> std::process::Output {
 const EVAL_MODEL: &str = "apps/tot/tests/eval/model.json";
 const EVAL_DATASET: &str = "apps/tot/tests/eval/dataset";
 
+/// [`EVAL_DATASET`] as an argument for `tot`, which runs in the repository root.
+fn eval_fixture() -> &'static str {
+    static DIR: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| committed_dataset(EVAL_DATASET).to_str().expect("utf-8 path").to_owned());
+    &DIR
+}
+
 /// Writes a dataset in `dir`: the fixture's manifest over `lines`, with the count and id made to
 /// match when the lines parse (a malformed line is refused before the id is checked).
 fn eval_dataset(dir: &std::path::Path, lines: &str) -> String {
@@ -500,7 +519,7 @@ fn eval_dataset(dir: &std::path::Path, lines: &str) -> String {
 /// in each assertion's message from the repository root.
 #[test]
 fn eval_reports_match_the_goldens() {
-    let args = [EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--fp-cost", "1", "--fn-cost", "5", "--slice", "source"];
+    let args = [EVAL_MODEL, eval_fixture(), "--positive", "secret", "--fp-cost", "1", "--fn-cost", "5", "--slice", "source"];
     let text = tot_eval(&args);
     assert!(text.status.success(), "{}", String::from_utf8_lossy(&text.stderr));
     assert_eq!(
@@ -510,7 +529,7 @@ fn eval_reports_match_the_goldens() {
         args.join(" ")
     );
 
-    let manifest = format!("{EVAL_DATASET}/manifest.json");
+    let manifest = format!("{}/manifest.json", eval_fixture());
     let json_args =
         [EVAL_MODEL, &manifest, "--positive", "secret", "--fp-cost", "1", "--fn-cost", "5", "--slice", "source", "--format", "json"];
     let json = tot_eval(&json_args);
@@ -572,7 +591,7 @@ fn eval_reads_the_context_keys_from_meta() {
 /// `--slice` on a context key groups by it like any other column, a missing key first.
 #[test]
 fn eval_slices_by_a_context_key() {
-    let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--slice", "name"]);
+    let out = tot_eval(&[EVAL_MODEL, eval_fixture(), "--positive", "secret", "--slice", "name"]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let text = String::from_utf8_lossy(&out.stdout);
     let heads: Vec<&str> = text.lines().filter(|l| l.starts_with("slice ")).collect();
@@ -595,15 +614,15 @@ fn eval_slices_by_a_context_key() {
 fn eval_refuses_bad_input() {
     let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).into_owned();
 
-    let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET]);
+    let out = tot_eval(&[EVAL_MODEL, eval_fixture()]);
     assert_eq!(out.status.code(), Some(2), "{}", err(&out));
     assert!(err(&out).contains("--positive"), "{}", err(&out));
 
-    let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "spam"]);
+    let out = tot_eval(&[EVAL_MODEL, eval_fixture(), "--positive", "spam"]);
     assert_eq!(out.status.code(), Some(1), "{}", err(&out));
     assert!(err(&out).contains("--positive \"spam\" is not one of the dataset's labels: not_secret, secret"), "{}", err(&out));
 
-    let out = tot_eval(&["crates/tot-model/tests/golden/toy.json", EVAL_DATASET, "--positive", "secret"]);
+    let out = tot_eval(&["crates/tot-model/tests/golden/toy.json", eval_fixture(), "--positive", "secret"]);
     assert_eq!(out.status.code(), Some(1), "{}", err(&out));
     assert!(err(&out).contains("does not read tot's string features (tot-string-features-v2)"), "{}", err(&out));
     assert!(err(&out).contains("the model takes 3 features; this feature set has"), "{}", err(&out));
@@ -618,7 +637,7 @@ fn eval_refuses_bad_input() {
     assert_eq!(out.status.code(), Some(1), "{}", err(&out));
     assert!(err(&out).contains("dataset line 2:"), "{}", err(&out));
 
-    let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--fp-cost", "1"]);
+    let out = tot_eval(&[EVAL_MODEL, eval_fixture(), "--positive", "secret", "--fp-cost", "1"]);
     assert_eq!(out.status.code(), Some(2), "{}", err(&out));
     assert!(err(&out).contains("--fn-cost"), "{}", err(&out));
 }
@@ -646,10 +665,10 @@ fn eval_writes_the_report_with_out() {
     let tmp = tot_testkit::Scratch::new("e2e-eval-out");
     let path = tmp.join("report.json");
     let p = path.to_str().expect("utf-8 path");
-    let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--format", "json", "--out", p]);
+    let out = tot_eval(&[EVAL_MODEL, eval_fixture(), "--positive", "secret", "--format", "json", "--out", p]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(String::from_utf8_lossy(&out.stdout), format!("wrote {p}\n"));
-    let stdout = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--format", "json"]);
+    let stdout = tot_eval(&[EVAL_MODEL, eval_fixture(), "--positive", "secret", "--format", "json"]);
     assert_eq!(std::fs::read(&path).expect("report written"), stdout.stdout);
 }
 
@@ -659,7 +678,7 @@ fn eval_out_to_a_directory_leaves_no_temp_file() {
     let tmp = tot_testkit::Scratch::new("e2e-eval-out-dir");
     let dir = tmp.join("outdir");
     std::fs::create_dir_all(&dir).expect("mkdir output dir");
-    let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--out", dir.to_str().expect("utf-8 path")]);
+    let out = tot_eval(&[EVAL_MODEL, eval_fixture(), "--positive", "secret", "--out", dir.to_str().expect("utf-8 path")]);
     assert!(!out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
     let leftovers: Vec<String> = std::fs::read_dir(tmp.path())
         .expect("read scratch")
@@ -674,13 +693,13 @@ fn eval_out_to_a_directory_leaves_no_temp_file() {
 #[test]
 fn eval_refuses_a_negative_cost() {
     for (fp, fn_) in [("-1", "5"), ("1", "-5")] {
-        let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--fp-cost", fp, "--fn-cost", fn_]);
+        let out = tot_eval(&[EVAL_MODEL, eval_fixture(), "--positive", "secret", "--fp-cost", fp, "--fn-cost", fn_]);
         let err = String::from_utf8_lossy(&out.stderr).into_owned();
         assert_eq!(out.status.code(), Some(1), "{err}");
         assert!(err.contains("--fp-cost and --fn-cost must be 0 or more"), "{err}");
         assert!(!err.contains("unexpected argument"), "{err}");
     }
-    let out = tot_eval(&[EVAL_MODEL, EVAL_DATASET, "--positive", "secret", "--fp-cost", "-inf", "--fn-cost", "5"]);
+    let out = tot_eval(&[EVAL_MODEL, eval_fixture(), "--positive", "secret", "--fp-cost", "-inf", "--fn-cost", "5"]);
     let err = String::from_utf8_lossy(&out.stderr).into_owned();
     assert_eq!(out.status.code(), Some(2), "{err}");
     assert!(err.contains("is not a finite number"), "{err}");
@@ -723,7 +742,8 @@ fn eval_saves_a_report_file_and_reads_it_back() {
     use tot_model::metrics::file::ReportFile;
     let tmp = tot_testkit::Scratch::new("e2e-eval-save");
     let model = eval_model_in(&tmp.join("m"));
-    let args = [&model, EVAL_DATASET, "--positive", "secret", "--fp-cost", "1", "--fn-cost", "5", "--slice", "source", "--format", "json"];
+    let args =
+        [&model, eval_fixture(), "--positive", "secret", "--fp-cost", "1", "--fn-cost", "5", "--slice", "source", "--format", "json"];
     let save = [&args[..], &["--save", "--commit", EVAL_COMMIT]].concat();
     let out = tot_eval_at(1_765_800_000, &save);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -764,7 +784,7 @@ fn eval_accept_records_a_baseline() {
         tot_eval_at(1_765_800_000, &[&[model.as_str(), dataset, "--positive", "secret", "--commit", EVAL_COMMIT], flags].concat())
     };
 
-    let out = run(EVAL_DATASET, &["--accept"]);
+    let out = run(eval_fixture(), &["--accept"]);
     assert!(out.status.success(), "{}", err(&out));
     assert_eq!(err(&out), format!("wrote {}\naccepted {}\n", report.display(), baseline.display()));
     let accepted = std::fs::read(&baseline).expect("baseline");
@@ -802,10 +822,10 @@ fn eval_accept_records_a_baseline() {
     assert_eq!(std::fs::read(&baseline).expect("baseline"), std::fs::read(&report).expect("report"));
 
     std::fs::write(&baseline, "{\"format\": 9}").expect("corrupt the baseline");
-    let out = run(EVAL_DATASET, &["--save"]);
+    let out = run(eval_fixture(), &["--save"]);
     assert_eq!(out.status.code(), Some(1), "{}", err(&out));
     assert!(err(&out).contains("report file format 9 is not one this tot reads (1); fix it, or replace it with --accept"), "{}", err(&out));
-    let out = run(EVAL_DATASET, &["--accept"]);
+    let out = run(eval_fixture(), &["--accept"]);
     assert!(out.status.success(), "{}", err(&out));
     assert!(err(&out).contains("note: it replaces an unreadable baseline"), "{}", err(&out));
     assert_eq!(std::fs::read(&baseline).expect("baseline"), accepted, "the same report as the first accept");
@@ -824,7 +844,7 @@ fn eval_directories_of_dotted_model_names_stay_apart() {
         dir.join(name).to_str().expect("utf-8 path").to_owned()
     };
     let run = |model: &str, flag: &str| {
-        let out = tot_eval_at(1_765_800_000, &[model, EVAL_DATASET, "--positive", "secret", "--commit", EVAL_COMMIT, flag]);
+        let out = tot_eval_at(1_765_800_000, &[model, eval_fixture(), "--positive", "secret", "--commit", EVAL_COMMIT, flag]);
         assert!(out.status.success(), "{}", err(&out));
         out
     };
@@ -854,13 +874,13 @@ fn eval_refuses_numbers_that_are_not_finite() {
         &["--fp-cost", "inf", "--fn-cost", "1"],
         &["--fp-cost", "1", "--fn-cost", "nan"],
     ] {
-        let out = tot_eval(&[&[model.as_str(), EVAL_DATASET, "--positive", "secret"], flags].concat());
+        let out = tot_eval(&[&[model.as_str(), eval_fixture(), "--positive", "secret"], flags].concat());
         assert_eq!(out.status.code(), Some(2), "{flags:?}: {}", err(&out));
         assert!(err(&out).contains("finite"), "{flags:?}: {}", err(&out));
     }
 
     let run =
-        |flags: &[&str]| tot_eval_at(1_765_800_000, &[&[model.as_str(), EVAL_DATASET, "--positive", "secret", "--save"], flags].concat());
+        |flags: &[&str]| tot_eval_at(1_765_800_000, &[&[model.as_str(), eval_fixture(), "--positive", "secret", "--save"], flags].concat());
     let out = run(&["--fp-cost", "1", "--fn-cost", "5"]);
     assert!(out.status.success(), "{}", err(&out));
     let report = tmp.join("m/model.json.eval/report.json");
@@ -896,7 +916,7 @@ fn eval_commit_ignores_inherited_git_variables() {
         .env("SOURCE_DATE_EPOCH", "1765800000")
         .env("GIT_DIR", &other)
         .arg("eval")
-        .args([model.as_str(), EVAL_DATASET, "--positive", "secret", "--save"])
+        .args([model.as_str(), eval_fixture(), "--positive", "secret", "--save"])
         .output()
         .expect("tot eval");
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -912,8 +932,10 @@ fn eval_save_warns_of_every_field_that_differs_from_the_baseline() {
     let tmp = tot_testkit::Scratch::new("e2e-eval-config");
     let model = eval_model_in(&tmp.join("m"));
     let run_as = |positive: &str, flags: &[&str]| {
-        let out =
-            tot_eval_at(1_765_800_000, &[&[model.as_str(), EVAL_DATASET, "--positive", positive, "--commit", EVAL_COMMIT], flags].concat());
+        let out = tot_eval_at(
+            1_765_800_000,
+            &[&[model.as_str(), eval_fixture(), "--positive", positive, "--commit", EVAL_COMMIT], flags].concat(),
+        );
         assert!(out.status.success(), "{}", err(&out));
         err(&out)
     };
@@ -951,7 +973,7 @@ fn eval_records_the_commit_and_whether_the_model_is_dirty() {
             .env("GIT_INDEX_FILE", tmp.join("not-an-index"))
             .env("GIT_CEILING_DIRECTORIES", tmp.to_str().expect("utf-8"))
             .arg("eval")
-            .args([model.as_str(), EVAL_DATASET, "--positive", "secret", "--save"])
+            .args([model.as_str(), eval_fixture(), "--positive", "secret", "--save"])
             .args(extra)
             .output()
             .expect("tot eval");
@@ -1011,7 +1033,7 @@ fn eval_runs_on_one_model_take_turns() {
                     .current_dir(repo_root())
                     .env("SOURCE_DATE_EPOCH", (1_765_800_000 + round * 100 + i).to_string())
                     .arg("eval")
-                    .args([model.as_str(), EVAL_DATASET, "--positive", "secret", flag, "--commit", EVAL_COMMIT])
+                    .args([model.as_str(), eval_fixture(), "--positive", "secret", flag, "--commit", EVAL_COMMIT])
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::piped())
                     .spawn()
@@ -1036,11 +1058,11 @@ fn eval_refuses_a_bad_commit() {
     let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).into_owned();
     let tmp = tot_testkit::Scratch::new("e2e-eval-commit");
     let model = eval_model_in(&tmp.join("m"));
-    let out = tot_eval_at(0, &[&model, EVAL_DATASET, "--positive", "secret", "--save", "--commit", "HEAD"]);
+    let out = tot_eval_at(0, &[&model, eval_fixture(), "--positive", "secret", "--save", "--commit", "HEAD"]);
     assert_eq!(out.status.code(), Some(1), "{}", err(&out));
     assert!(err(&out).contains("--commit \"HEAD\" is not a full commit id"), "{}", err(&out));
     assert!(!tmp.join("m/model.json.eval").exists(), "nothing written");
-    let out = tot_eval_at(0, &[&model, EVAL_DATASET, "--positive", "secret", "--commit", EVAL_COMMIT]);
+    let out = tot_eval_at(0, &[&model, eval_fixture(), "--positive", "secret", "--commit", EVAL_COMMIT]);
     assert_eq!(out.status.code(), Some(2), "{}", err(&out));
 }
 
@@ -1241,7 +1263,7 @@ fn secret_vs_not_dataset_loads_and_has_a_datasheet() {
     assert_eq!(parsed.version, "1.0.0");
     assert_eq!(parsed.labels, ["not_secret", "secret"]);
     assert!(parsed.provenance.synthetic, "committed datasets are synthetic");
-    let dir = repo_root().join("datasets/secret-vs-not");
+    let dir = committed_dataset("datasets/secret-vs-not");
     let pin = parsed.examples.id.clone();
     let ds = load(&dir, Some(&pin), &Limits::default()).expect("loads against its own pin");
     assert_eq!(ds.id(), pin);
@@ -1367,7 +1389,7 @@ fn secret_vs_not_values_stay_below_secret_scanner_shapes() {
 fn secret_model_eval_reproduces_the_baseline() {
     let baseline: Value = serde_json::from_str(&repo_file("models/secret.json.eval/baseline.json")).expect("baseline json");
     let model = repo_root().join("models/secret.json");
-    let dataset = repo_root().join("datasets/secret-vs-not");
+    let dataset = committed_dataset("datasets/secret-vs-not");
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
         .args(["eval", model.to_str().expect("utf-8 model path"), dataset.to_str().expect("utf-8 dataset path")])
         .args(["--positive", "secret", "--slice", "source", "--format", "json"])
@@ -1395,7 +1417,7 @@ fn secret_model_decision_latency_stays_within_the_published_tolerance() {
     let limits = ModelLimits::default();
     let id = id_of(&bytes, &limits).expect("model id");
     let model = fits(load_model(&bytes, &id, &limits).expect("model loads")).expect("string model");
-    let ds = load_dataset(&repo_root().join("datasets/secret-vs-not"), None, &Limits::default()).expect("dataset");
+    let ds = load_dataset(&committed_dataset("datasets/secret-vs-not"), None, &Limits::default()).expect("dataset");
     let candidates: Vec<Candidate> = ds
         .examples()
         .iter()
