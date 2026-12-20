@@ -342,16 +342,28 @@ impl Plan {
         self.spent_ns.saturating_sub(self.budget_ns)
     }
 
+    /// What the required checks cost, in nanoseconds.
+    pub fn required_ns(&self) -> u64 {
+        self.steps.iter().filter(|s| matches!(s.outcome, Outcome::Run(Run::Required))).fold(0, |sum, s| sum.saturating_add(s.cost_ns))
+    }
+
     /// The plan as lines a person can read: the level and the budget, a line for each check, and
-    /// a line saying so when the required checks alone cost more than the budget.
+    /// when the plan is over the budget a line saying why: the required checks alone cost more
+    /// than the budget, or they fit but optional checks taken before them used it up.
     pub fn explain(&self) -> Vec<String> {
         let mut lines = vec![format!("level {}, budget {} ns, {} ns spent", self.level, self.budget_ns, self.spent_ns)];
         lines.extend(self.steps.iter().map(ToString::to_string));
         if self.over_budget() {
-            lines.push(format!(
-                "over budget by {} ns: the required checks cost more than the budget, and they run anyway",
-                self.shortfall_ns()
-            ));
+            let (required, budget) = (self.required_ns(), self.budget_ns);
+            let optional = self.spent_ns.saturating_sub(required);
+            let why = if required > budget {
+                format!("the required checks alone cost {required} ns, more than the budget; they run anyway")
+            } else {
+                format!(
+                    "the required checks cost {required} ns and fit the budget, but optional checks taken before them cost {optional} ns; the required checks run anyway"
+                )
+            };
+            lines.push(format!("over budget by {} ns: {why}", self.shortfall_ns()));
         }
         lines
     }
@@ -387,9 +399,25 @@ mod tests {
         assert_eq!(plan.shortfall_ns(), 1_995);
         let text = plan.explain().join("\n");
         assert!(text.contains("run secret (2000 ns): required at this level"), "{text}");
-        assert!(text.contains("over budget by 1995 ns"), "{text}");
+        assert!(
+            text.contains("over budget by 1995 ns: the required checks alone cost 2000 ns, more than the budget; they run anyway"),
+            "{text}"
+        );
         // `cheap` fits in nothing: the required check already spent the budget.
         assert!(text.contains("skip cheap"), "{text}");
+    }
+
+    #[test]
+    fn an_optional_check_that_used_the_budget_before_a_required_one_is_named_as_the_cause() {
+        // required: secret 2000; optional taken first: cheap 10. Budget 2005 covers `secret` alone.
+        let plan = policy().plan(TrustLevel::Vetted, 2_005);
+        assert_eq!(plan.required_ns(), 2_000);
+        assert!(plan.required_ns() <= plan.budget_ns && plan.over_budget());
+        let last = plan.explain().pop().expect("a line");
+        assert_eq!(
+            last,
+            "over budget by 5 ns: the required checks cost 2000 ns and fit the budget, but optional checks taken before them cost 10 ns; the required checks run anyway"
+        );
     }
 
     #[test]

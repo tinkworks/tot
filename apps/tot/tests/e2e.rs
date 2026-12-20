@@ -1850,13 +1850,23 @@ fn plan_refuses_an_unknown_level_and_a_bad_policy_without_a_panic() {
     assert!(err.contains("not a policy") && !err.contains("panicked"), "{err}");
 }
 
-/// docs/policy.md shows the example runs; they are what the binary prints.
+/// docs/policy.md shows the example runs; the block is exactly what the binary prints, both ways.
 #[test]
 fn the_policy_doc_shows_what_plan_prints() {
-    let doc = repo_file("docs/policy.md");
+    let mut expected = Vec::new();
     for level in ["stranger", "vetted", "contributor", "collaborator", "maintainer", "owner"] {
-        for line in plan_lines(level, "50000") {
-            assert!(doc.contains(&line), "docs/policy.md lacks {line:?} from `tot plan --level {level}`");
+        if !expected.is_empty() {
+            expected.push(String::new());
         }
+        expected.push(format!("$ tot plan models/policy.example.json --level {level} --budget-ns 50000"));
+        expected.extend(plan_lines(level, "50000"));
     }
+    let doc = repo_file("docs/policy.md");
+    let block: Vec<String> = doc
+        .split("```text\n$ tot plan ")
+        .nth(1)
+        .and_then(|rest| rest.split("\n```").next())
+        .map(|b| format!("$ tot plan {b}").lines().map(str::to_owned).collect())
+        .expect("docs/policy.md has the example block");
+    assert_eq!(block, expected, "docs/policy.md example block differs from what `tot plan` prints");
 }

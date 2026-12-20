@@ -62,7 +62,7 @@ What the property tests hold for every generated policy, level and budget:
 ## Example runs
 
 `models/policy.example.json`: `secret` (the shipped classifier, cost measured at
-[C2](benchmarks.md#what-a-check-costs)) required through `contributor`, and two placeholders for
+[K2](benchmarks.md#what-a-check-costs)) required through `contributor`, and two placeholders for
 models that do not exist yet. The placeholder costs are made up for the example; no policy uses
 them. Budget 50,000 ns:
 
@@ -72,7 +72,7 @@ level stranger, budget 50000 ns, 107284 ns spent
 run secret (7284 ns): required at this level
 run moderation-placeholder (40000 ns): fits the budget, 47284 ns spent with it
 run trust-score-placeholder (60000 ns): required at this level
-over budget by 57284 ns: the required checks cost more than the budget, and they run anyway
+over budget by 57284 ns: the required checks alone cost 67284 ns, more than the budget; they run anyway
 
 $ tot plan models/policy.example.json --level vetted --budget-ns 50000
 level vetted, budget 50000 ns, 47284 ns spent
@@ -105,7 +105,7 @@ skip moderation-placeholder (40000 ns): runs only through collaborator
 skip trust-score-placeholder (60000 ns): runs only through vetted
 ```
 
-An e2e test checks that every line above is what the binary prints.
+An e2e test checks that this block is exactly what the binary prints, line for line, in both directions.
 
 ## Open (owner's)
 

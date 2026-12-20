@@ -25,6 +25,8 @@ The template's own rows were deleted with its other files; the rows below are to
 | Id | Machine |
 | --- | --- |
 | `hive-vm` | Intel Xeon @ 2.20 GHz (4 vCPUs), 4 GB, Linux 6.1, a cloud VM (shared host); 1-minute load average 0.8–1.4 during the measurements |
+| `gha-ubuntu-latest` | GitHub-hosted `ubuntu-latest` runner of this repository (4 vCPU, Linux), shared with other tenants; a number from it is one run of one job |
+| `cloud-vm-4` | Cloud VM, 4 vCPU, 3.8 GB RAM, Linux 6.1, cargo at 2 jobs; other processes of the same session ran on it now and then, so its numbers are upper-leaning |
 | `m3max-shared` | Apple M3 Max (16 cores), 128 GB, macOS 26.6.2. Shared: other agents' builds and tests ran on it during the measurements; each row gives the 1-minute load average |
 
 ## Runtimes for small decision models
@@ -140,13 +142,69 @@ five rounds, median of each round's p50. The VM is a shared cloud machine, not a
 
 | Row | Measure | Value | p99 | 1 row a call | Runs (range) | Date | Machine | Command |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| C1 | `secret.json`: p50 latency of one decision (features + linear model, warm) | 7.54 µs | 21.7 µs | 115 k/s (113 k/s–119 k/s) | 5 (7.48 µs–7.79 µs) | 2026-12-20 | `hive-vm` | `cargo build --release -p tot --example bench_secret`, then `target/release/examples/bench_secret models/secret.json datasets/secret-vs-not` five times |
-| C2 | `secret.json`: p50 latency of `classify(candidate, context)` (the host seam, warm); the `cost_ns` of `secret` in `models/policy.example.json` | 7.28 µs | 23.5 µs | 125 k/s (122 k/s–128 k/s) | 5 (6.94 µs–7.34 µs) | 2026-12-20 | `hive-vm` | as C1, with `--classify` |
+| K1 | `secret.json`: p50 latency of one decision (features + linear model, warm) | 7.54 µs | 21.7 µs | 115 k/s (113 k/s–119 k/s) | 5 (7.48 µs–7.79 µs) | 2026-12-20 | `hive-vm` | `cargo build --release -p tot --example bench_secret`, then `target/release/examples/bench_secret models/secret.json datasets/secret-vs-not` five times |
+| K2 | `secret.json`: p50 latency of `classify(candidate, context)` (the host seam, warm); the `cost_ns` of `secret` in `models/policy.example.json` | 7.28 µs | 23.5 µs | 125 k/s (122 k/s–128 k/s) | 5 (6.94 µs–7.34 µs) | 2026-12-20 | `hive-vm` | as K1, with `--classify` |
 
-C1 and C2 are about three times S1 and S3: a different machine (a 2.2 GHz Xeon against an M3 Max),
+K1 and K2 are about three times S1 and S3: a different machine (a 2.2 GHz Xeon against an M3 Max),
 not a regression. A policy carries the cost of the machine it will run on; these are this VM's.
 The moderation and trust models do not exist yet, so they have no row
 ([benchmarks-pending.md](benchmarks-pending.md)).
+## Property and model tests
+
+The nightly `Properties` workflow ([development.md](development.md#how-many-cases)) ran every
+property and model test at 50,000 cases in a build with no optimization. It now builds under the
+`props` profile and gives each costly test the cases its deliberate bugs justify
+(`ci/props-runs.txt`). Seconds are medians of the runs named; "restore" is the toolchain and cargo
+cache steps, "compile" the `--no-run` build, "tests" the `cargo test` run.
+
+| Row | Measure | Value | Runs (range) | Date | Machine | Command |
+| --- | --- | --- | --- | --- | --- | --- |
+| P1 | Before: the nightly's test step (`cargo test --profile ci -- props model`) | 342 s | 5 (233 s–440 s) | 2026-12-20 | `gha-ubuntu-latest` | step times of the five runs before this change: `gh api repos/tinkworks/tot/actions/runs/<id>/jobs` for ids 50609141607, 50471626466, 50271623836, 50031855142, 49824569164 |
+| P2 | Before: the whole job, on main (restore 5 s, compile 6 s, tests 424 s, of which `tot-model` 394 s) | 439 s | 1 | 2026-12-20 | `gha-ubuntu-latest` | `gh workflow run properties.yml --ref main`, run 50633736586 |
+| P3 | After, build cached: the whole job (restore 6 s, compile 4 s, tests 32 s) | 48 s | 3 (40 s–50 s) | 2026-12-20 | `gha-ubuntu-latest` | `gh workflow run properties.yml --ref <this branch>` with the cache saved by an earlier run: runs 50636720520, 50637031712, 50637209572 |
+| P4 | After, first run under the profile: the whole job (restore 8 s, compile 29 s, tests 40 s) | 80 s | 4 (75 s–87 s) | 2026-12-20 | `gha-ubuntu-latest` | the same, with no cache for `props`: runs 50635834220, 50636043742, 50636269828, 50636496149 |
+| P5 | Before: compile cold, then the tests at 50,000 cases (`ci` profile, seed 7) | 47 s, then 514 s | 1 | 2026-12-20 | `cloud-vm-4` | `cargo test --locked --workspace --lib --profile ci --no-run`, then `PBT_SEED=7 PBT_MAX_RUNS=50000 PBT_FAILURE_DIR=none cargo test --locked --workspace --lib --profile ci -- props model` |
+| P6 | After: compile cold, then the tests (`props` profile, seed 7) | 58 s, then 70 s | 1 | 2026-12-20 | `cloud-vm-4` | `cargo test --locked --workspace --lib --profile props --no-run`, then `PBT_SEED=7 PBT_FAILURE_DIR=none scripts/ci/props.sh` |
+| P7 | `bytes_past_the_cap_are_not_read` at 5,000 cases, `ci` profile | 60 s | 3 (59 s–60 s) | 2026-12-20 | `cloud-vm-4` | `PBT_SEED=7 PBT_MAX_RUNS=5000 PBT_FAILURE_DIR=none <the `ci` test binary> --exact features::props::bytes_past_the_cap_are_not_read` |
+| P8 | The same, `props` profile | 22 s | 3 (18 s–23 s) | 2026-12-20 | `cloud-vm-4` | the same with `--profile props` |
+
+Per test: the cases it runs and the seconds, before in the `ci` profile at 50,000 cases (the first
+five four at a time under `cargo nextest`, one run; the last alone, median of 3), after in the
+`props` profile at its cap, alone, median of 3. One test, `bytes_past_the_cap_are_not_read` (C5),
+was most of the time: the `tot-model` binary it is in took 470 s of P5's 514 s.
+
+| Row | Measure | Value | Cases | Before | Runs (range) | Date | Machine | Command |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| C1 | `props::generated_models_load_round_trip_and_explain_their_margin` | 29 s | 50,000 → 10,000 | 147 s | 3 (25 s–32 s) | 2026-12-20 | `cloud-vm-4` | `PBT_SEED=7 PBT_MAX_RUNS=10000 PBT_FAILURE_DIR=none cargo test --locked --profile props -p tot-model --lib -- --exact <test>` |
+| C2 | `metrics::props::a_report_file_round_trips` | 21 s | 50,000 → 10,000 | 135 s | 3 (21 s–24 s) | 2026-12-20 | `cloud-vm-4` | the same |
+| C3 | `props::decisions_are_deterministic_and_explained` | 15 s | 50,000 → 10,000 | 73 s | 3 (14 s–16 s) | 2026-12-20 | `cloud-vm-4` | the same |
+| C4 | `props::f32_models_read_inputs_rounded_to_f32` | 13 s | 50,000 → 10,000 | 69 s | 3 (12 s–15 s) | 2026-12-20 | `cloud-vm-4` | the same |
+| C5 | `features::props::bytes_past_the_cap_are_not_read` | 8 s | 50,000 → 2,000 | 495 s | 3 (7 s–8 s) | 2026-12-20 | `cloud-vm-4` | the same with 2,000 cases |
+| C6 | `rules::tests::props::rust_of_a_set_is_any_of_its_paths` | 7 s | 50,000 → 10,000 | 31 s | 3 (6 s–7 s) | 2026-12-20 | `cloud-vm-4` | the same in `tot-classify` |
+
+What the cases buy: each row puts one deliberate bug (`ci/props-bugs.txt`) in the code a property
+covers, and gives the cases the tests named took to fail an assertion, over five seeds, on a ladder
+of 3, 10, 30, 100, 300, 1,000, 3,000 and 10,000: the step at which the worst seed failed. The
+bug is never committed. `scripts/ci/props.sh` with its caps then fails on every bug, by the tests
+named, at seed 20261220.
+
+| Row | Measure | Value | Runs (range) | Date | Machine | Command |
+| --- | --- | --- | --- | --- | --- | --- |
+| D1 | `extract` reads one byte past the value cap: `bytes_past_the_cap_are_not_read` | 3 | 5 seeds (3–3) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D1 "1 2 3 4 5"` |
+| D2 | `ratio` of a zero denominator is NaN: `any_bytes_give_finite_named_values_the_same_twice` 3, `assembled_pieces_give_finite_values_the_same_twice` 10 | 10 | 5 seeds (3–10) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D2 "1 2 3 4 5"` |
+| D3 | The dataset version id leaves out the header: `the_version_id_covers_the_header_and_the_examples` | 3 | 5 seeds (3–3) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D3 "1 2 3 4 5"` |
+| D4 | The reliability table leaves a positive in the last bin uncounted: `finite_rows_report_deterministically_in_any_order` | 100 | 5 seeds (3–100) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D4 "1 2 3 4 5"` |
+| D5 | An `f32` model reads its inputs unrounded: `f32_models_read_inputs_rounded_to_f32` | 30 | 5 seeds (3–30) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D5 "1 2 3 4 5"` |
+| D6 | The breaker half-opens one tick late: `circuitbreaker` model `rejects_exactly_within_the_cooldown_after_opening` | 3 | 5 seeds (3–3) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D6 "1 2 3 4 5"` |
+| D7 | The token bucket has no burst cap: `ratelimit` model `tokens_stay_within_zero_and_burst` | 30 | 5 seeds (3–30) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D7 "1 2 3 4 5"` |
+| D8 | `margin` sums the trees in reverse: `decisions_are_deterministic_and_explained` and `generated_models_load_round_trip_and_explain_their_margin`, both | 1,000 | 5 seeds (300–1,000) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D8 "1 2 3 4 5"` |
+| D9 | A canonical number prints too few digits: `canonical_numbers_read_back_exactly` | 100 | 5 seeds (30–100) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D9 "1 2 3 4 5"` |
+| D10 | An empty reliability bin's mean is NaN: `finite_rows_report_deterministically_in_any_order` and `a_report_file_round_trips`, both | 3 | 5 seeds (3–3) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D10 "1 2 3 4 5"` |
+| D11 | A set of paths takes its `rust` flag from the last path: `rust_of_a_set_is_any_of_its_paths` | 30 | 5 seeds (3–30) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D11 "1 2 3 4 5"` |
+
+A step is the first at which the test failed, so a "3" is three cases or fewer. A `.cover()` test
+(the circuit breaker's) failed at 3 cases on seed 3 for lack of coverage, with no bug in the code;
+the script reports that apart from a find.
 
 ## Not yet measured
 

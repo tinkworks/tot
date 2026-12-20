@@ -1,10 +1,11 @@
 name: Properties
 
 # The property and model tests (tear-pbt; docs/development.md#property-and-model-tests) at a
-# random seed and many more runs than PR CI's fixed seed. A failure's log has the shrunk
-# counterexample and a `PBT_REPLAY=tpbt2_...` line that replays it exactly; the seed is in the
-# step summary. The `formal` job runs the slow formal checks (docs/verification.md): every TLA+
-# config (liveness included), the loom models and every Kani harness; PRs run only the
+# random seed and many more runs than PR CI's fixed seed, at most "Runs per property" cases a test
+# and fewer where ci/props-runs.txt caps one. A failure's log has the shrunk counterexample and a
+# `PBT_REPLAY=tpbt2_...` line that replays it exactly; the seed and the command that repeats the
+# run are in the step summary. The `formal` job runs the slow formal checks (docs/verification.md):
+# every TLA+ config (liveness included), the loom models and every Kani harness; PRs run only the
 # TLA+ and loom checks their change touches, and no Kani.
 on:
   schedule:
@@ -46,24 +47,15 @@ jobs:
       - uses: ./.github/actions/toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: properties
+          shared-key: properties-props
           save-if: ${{ github.event_name == 'schedule' }}
-      - name: Random seed
-        id: seed
-        run: |
-          seed=$(od -An -N8 -tu8 /dev/urandom | tr -d ' ')
-          echo "seed=$seed" >> "$GITHUB_OUTPUT"
-          echo "Seed: \`PBT_SEED=$seed\`" >> "$GITHUB_STEP_SUMMARY"
-      - run: cargo test --locked --workspace --lib --profile ci -- props model
+      # A step of its own, so a run's log and timings split the compile from the tests.
+      - run: cargo test --locked --workspace --lib --profile props --no-run
+      # The seed is random, printed first and again with the command that repeats a failure
+      # (scripts/ci/props.sh); each test's cases are capped by ci/props-runs.txt.
+      - run: scripts/ci/props.sh
         env:
-          PBT_SEED: ${{ steps.seed.outputs.seed }}
           PBT_MAX_RUNS: ${{ inputs.runs || '50000' }}
-          PBT_FAILURE_DIR: none
-      # Model tests over real sockets cost tens of milliseconds a case: a fiftieth of the runs.
-      - run: cargo test --locked --workspace --lib --profile ci -- sockets
-        env:
-          PBT_SEED: ${{ steps.seed.outputs.seed }}
-          PBT_MAX_RUNS: "1000"
           PBT_FAILURE_DIR: none
 
   formal:
