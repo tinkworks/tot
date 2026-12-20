@@ -48,6 +48,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "policy_parse"
+path = "fuzz_targets/policy_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "report_parse"
 path = "fuzz_targets/report_parse.rs"
 test = false

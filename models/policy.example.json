@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "checks": [
+    {
+      "name": "secret",
+      "cost_ns": 7284,
+      "applies_through": "owner",
+      "required_through": "contributor"
+    },
+    {
+      "name": "moderation-placeholder",
+      "cost_ns": 40000,
+      "applies_through": "collaborator"
+    },
+    {
+      "name": "trust-score-placeholder",
+      "cost_ns": 60000,
+      "applies_through": "vetted",
+      "required_through": "stranger"
+    }
+  ]
+}

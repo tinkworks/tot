@@ -10,6 +10,7 @@ and property tests miss.
 | `string_features` | `tot_model::features::extract`, on bytes cut into a value and four context fields, each up to twice its cap (inputs up to 20 KiB) | one finite, non-negative value per name, the same bits twice, and the same from a `Candidate` |
 | `dataset_parse` | `tot_core::dataset::parse_examples`, `Manifest::parse` | parsed examples round-trip through the canonical form with the same version id |
 | `model_parse` | `tot_model::id_of` + `load`, then `LoadedModel::margin` on a zero input | a file loads under the pin `id_of` computes from it, and scores finitely and deterministically |
+| `policy_parse` | `tot_model::policy::Policy::parse`, then `plan` at every level | a parsed policy plans every level at budgets 0 and `u64::MAX` with a line for every check and none of the required ones skipped, and writes back to an equal policy |
 | `report_parse` | `tot_model::metrics::file::ReportFile::parse` | a parsed file's JSON parses back to the same file |
 
 `fuzz/` is its own workspace with its own `Cargo.lock`, on the nightly pinned in

@@ -1780,3 +1780,83 @@ fn leak_check_fails_a_run_that_leaves_a_dir_or_a_process() {
     assert_eq!(code, Some(3), "{err}");
     assert!(err.contains("sleep 600"), "{err}");
 }
+
+// `tot plan`: which checks to run for a trust level and a budget (docs/policy.md). The committed
+// example policy has one measured check and two placeholders; these are the example runs the docs show.
+
+fn tot_plan(level: &str, budget: &str) -> std::process::Output {
+    let policy = repo_root().join("models/policy.example.json");
+    std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
+        .arg("plan")
+        .arg(policy)
+        .args(["--level", level, "--budget-ns", budget])
+        .output()
+        .expect("tot plan")
+}
+
+fn plan_lines(level: &str, budget: &str) -> Vec<String> {
+    let out = tot_plan(level, budget);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8(out.stdout).expect("utf-8").lines().map(str::to_owned).collect()
+}
+
+#[test]
+fn plan_gives_a_stranger_every_check_and_a_maintainer_one() {
+    let runs = |level: &str| -> Vec<String> {
+        plan_lines(level, "1000000")
+            .iter()
+            .filter_map(|l| l.strip_prefix("run "))
+            .map(|l| l.split(' ').next().unwrap_or_default().to_owned())
+            .collect()
+    };
+    assert_eq!(runs("stranger"), ["secret", "moderation-placeholder", "trust-score-placeholder"]);
+    assert_eq!(runs("vetted"), ["secret", "moderation-placeholder", "trust-score-placeholder"]);
+    assert_eq!(runs("contributor"), ["secret", "moderation-placeholder"]);
+    assert_eq!(runs("collaborator"), ["secret", "moderation-placeholder"]);
+    assert_eq!(runs("maintainer"), ["secret"]);
+    assert_eq!(runs("owner"), ["secret"]);
+}
+
+#[test]
+fn plan_runs_the_required_checks_over_a_small_budget_and_says_so() {
+    let lines = plan_lines("stranger", "50000");
+    assert_eq!(lines[0], "level stranger, budget 50000 ns, 107284 ns spent");
+    assert!(lines.contains(&"run secret (7284 ns): required at this level".to_owned()), "{lines:?}");
+    assert!(lines.contains(&"run trust-score-placeholder (60000 ns): required at this level".to_owned()), "{lines:?}");
+    assert!(lines.last().expect("a line").starts_with("over budget by 57284 ns"), "{lines:?}");
+    // The advice is not a failure: nothing about the plan changes the exit status.
+    assert!(tot_plan("stranger", "0").status.success());
+}
+
+#[test]
+fn plan_refuses_an_unknown_level_and_a_bad_policy_without_a_panic() {
+    let out = tot_plan("root", "1");
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("unknown level") && err.contains("stranger"), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
+
+    let tmp = tot_testkit::Scratch::new("e2e-plan-bad");
+    let bad = tmp.path().join("bad.json");
+    std::fs::write(&bad, br#"{"version":1,"checks":[{"name":"a","cost_ns":1,"applies_through":"owner","promote":true}]}"#).expect("write");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
+        .arg("plan")
+        .arg(&bad)
+        .args(["--level", "owner", "--budget-ns", "1"])
+        .output()
+        .expect("tot plan");
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("not a policy") && !err.contains("panicked"), "{err}");
+}
+
+/// docs/policy.md shows the example runs; they are what the binary prints.
+#[test]
+fn the_policy_doc_shows_what_plan_prints() {
+    let doc = repo_file("docs/policy.md");
+    for level in ["stranger", "vetted", "contributor", "collaborator", "maintainer", "owner"] {
+        for line in plan_lines(level, "50000") {
+            assert!(doc.contains(&line), "docs/policy.md lacks {line:?} from `tot plan --level {level}`");
+        }
+    }
+}

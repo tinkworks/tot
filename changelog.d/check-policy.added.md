@@ -1,0 +1,1 @@
+- `tot plan <policy> --level <level> --budget-ns <n>` says which checks to run for a sender's trust level and a cost budget, with the reason for each: less trust never means fewer checks, and a budget that runs out never skips a required check, it says it is over budget. The same rules are the `tot_model::policy` library API (docs/policy.md).

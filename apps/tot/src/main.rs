@@ -17,6 +17,8 @@ enum Command {
     Eval(cmd::eval::Args),
     /// The eval regression gate: re-evaluate every model with a baseline and fail on a regression.
     Gate(cmd::gate::Args),
+    /// Which checks to run for a trust level and a cost budget, with the reason for each.
+    Plan(cmd::plan::Args),
 }
 
 fn main() -> anyhow::Result<()> {
@@ -24,5 +26,6 @@ fn main() -> anyhow::Result<()> {
     match cli.command {
         Command::Eval(a) => cmd::eval::run(a),
         Command::Gate(a) => cmd::gate::run(a),
+        Command::Plan(a) => cmd::plan::run(a),
     }
 }

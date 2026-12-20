@@ -54,6 +54,7 @@ tot's own are ready.
 | --- | --- |
 | `tot eval <model> <dataset> --positive <label>` | score a dataset with a string model and report precision, recall, ROC and PR curves, calibration and cost, per `--slice`; `--save` keeps the report next to the model, `--accept` records it as the baseline ([docs/evals.md](docs/evals.md)) |
 | `tot gate [dir]` | the eval regression gate: re-evaluate every model with a baseline and fail when a metric is worse than its baseline by more than its tolerance, or the threshold or dataset changed without a new baseline ([docs/evals.md](docs/evals.md#the-regression-gate)) |
+| `tot plan <policy> --level <level> --budget-ns <n>` | which checks to run for a trust level and a cost budget, with the reason for each; required checks are never skipped and an overrun is said ([docs/policy.md](docs/policy.md)) |
 
 ## Develop
 
