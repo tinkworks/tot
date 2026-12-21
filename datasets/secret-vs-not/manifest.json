@@ -1,8 +1,8 @@
 {
   "format": 1,
   "name": "secret-vs-not",
-  "version": "1.0.0",
-  "description": "Synthetic secret-vs-not examples: made-up provider keys, private keys, passwords and their context, and harmless hashes, ids, blobs and text.",
+  "version": "1.1.0",
+  "description": "Synthetic secret-vs-not examples: made-up provider keys, private keys, passwords and their context, and harmless hashes, ids, blobs and text, short and up to 4 KiB long.",
   "labels": [
     "not_secret",
     "secret"
@@ -12,11 +12,11 @@
     "synthetic": true,
     "license": "CC0-1.0",
     "labeled_by": "generator: secret when the value is a credential to redact, not_secret otherwise",
-    "created": "2026-12-15"
+    "created": "2026-12-20"
   },
   "examples": {
     "file": "examples.jsonl",
-    "count": 480,
-    "id": "sha256:8c40c984b5dc41aa6d2f7fa05ac73ab037b20750d9f96a73076c41825e7fc0e5"
+    "count": 800,
+    "id": "sha256:2153a96a17568ce0d4918717114699c54b2be155044a43f75d08f23196d35896"
   }
 }

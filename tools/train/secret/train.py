@@ -24,16 +24,18 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 RECIPE = (
-    "logistic regression on standardized features, Adam lr=0.05, 2000 epochs, L2=0.01; "
+    "logistic regression on standardized features, Adam lr=0.05, 2000 epochs, L2=0.001; "
     "pure Python, deterministic; tools/train/secret/train.py"
 )
 EPOCHS = 2000
 LEARNING_RATE = 0.05
-L2 = 0.01
+L2 = 0.001
 BETA1 = 0.9
 BETA2 = 0.999
 EPS = 1e-8
 THRESHOLD = 0.0
+# The most feature rows the trainer reads: a bound on its memory and time (about 1 KiB a row).
+MAX_ROWS = 100_000
 
 
 def converter():
@@ -118,6 +120,8 @@ def read_rows(path):
     for number, line in enumerate(Path(path).read_text().splitlines(), 1):
         if not line.strip():
             continue
+        if len(rows) == MAX_ROWS:
+            raise SystemExit(f"{path}: more than {MAX_ROWS} feature rows")
         row = json.loads(line)
         rows.append(row)
     if not rows:
