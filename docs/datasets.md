@@ -168,9 +168,16 @@ It reads, per campaign directory (its name gives the repository, `__` read as `/
 
 | File | Rows | What is used |
 | --- | --- | --- |
-| `lanes.tsv` | `worktree branch issues files agent status`, or the same with an ISO time first | one example per row |
+| `lanes.tsv` | `worktree branch issues files agent status`, or the same with an ISO time first | one lane per row |
 | `reviews.tsv` | `iso pr verdict head note [session]` | each pull request's review history |
 | `--prs` file | `repo branch pr merged\|closed\|open`, made locally | which pull request a lane's branch opened |
+
+It writes `manifest.json` and `examples.jsonl` with the labeled lanes only, and the `unknown` ones
+(below) to `unlabeled.jsonl` beside them, for a reader of the records; no tot command reads that
+file. Why: `tot eval --positive merged_clean` counts every other label as negative, so an `unknown`
+lane in `examples.jsonl` would be scored, and trained on, as a lane that needed a fix round. The
+manifest's `labels` are `merged_clean` and `not_clean` only, so the reader refuses a row labeled
+`unknown`. The summary line counts all three.
 
 Blank lines and lines starting with `#` are skipped. Any other row that doesn't parse (a column
 count, an issue list that isn't numbers, a verdict outside `ship`, `fix-first`, `rethink`,
@@ -197,7 +204,8 @@ call `gh`.
 - A Sonnet lane whose pull request merged is `merged_clean` if its review history had no fix round,
   `not_clean` if it had one, `unknown` if it has no review row. A fix round is a head whose latest
   verdict is `fix-first` or `rethink` (a `ship` on the same head after a `fix-first` reverses it;
-  a row repeated exactly counts once) or any `fixing`, `repairing` or `repaired` row.
+  a row repeated exactly counts once), a `fix-first` or `rethink` with no head (`-`: nothing ties
+  a later `ship` to it, so it stands) or any `fixing`, `repairing` or `repaired` row.
 - A pull request closed unmerged, or a lane `abandoned` or `closed`, is `not_clean`; an open one,
   an unfinished lane, and a `merged` or `done` lane with no pull request in the `--prs` map are
   `unknown`. `lanes.tsv` doesn't name the pull request, so without the map no merged lane is

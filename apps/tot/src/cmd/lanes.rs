@@ -26,6 +26,8 @@ pub(crate) const CLEAN: &str = "merged_clean";
 pub(crate) const NOT_CLEAN: &str = "not_clean";
 /// The records can't say: another model or none recorded, unfinished, or no pull request known.
 pub(crate) const UNKNOWN: &str = "unknown";
+/// Where the `unknown` rows go: not in the dataset, so no reader can take one for a negative.
+pub(crate) const UNLABELED_FILE: &str = "unlabeled.jsonl";
 /// The model the label is about.
 const CHEAPER: &str = "sonnet";
 /// Largest input file read.
@@ -91,7 +93,10 @@ pub(crate) struct Summary {
 #[derive(Debug)]
 pub(crate) struct Built {
     pub(crate) manifest: String,
+    /// The labeled examples only (`merged_clean`, `not_clean`): what `tot eval` and training read.
     pub(crate) examples: String,
+    /// The `unknown` ones, kept apart: eval counts every label but the positive one as negative.
+    pub(crate) unlabeled: String,
     pub(crate) summary: Summary,
     pub(crate) skipped: Vec<Bad>,
 }
@@ -301,7 +306,7 @@ fn parse_reviews(file: &Text, bad: &mut Vec<Bad>) -> Vec<Review> {
 /// Each pull request's history. Rows repeated exactly count once. Per head, the latest verdict
 /// stands (a `ship` after a `fix-first` on the same head reverses it); a fix round is a head whose
 /// standing verdict is `fix-first` or `rethink`, or any `fixing`, `repairing` or `repaired` row
-/// (a fix or repair pass ran, whatever the head).
+/// (a fix or repair pass ran, whatever the head), or a `fix-first` or `rethink` with no head.
 fn histories(mut reviews: Vec<Review>) -> BTreeMap<u64, History> {
     reviews.sort();
     let mut by_pr: BTreeMap<u64, Vec<Review>> = BTreeMap::new();
@@ -320,7 +325,16 @@ fn histories(mut reviews: Vec<Review>) -> BTreeMap<u64, History> {
                 if matches!(v, Verdict::Fixing | Verdict::Repairing | Verdict::Repaired) {
                     pass = true;
                 } else if let Some(h) = &r.head {
-                    standing.insert(h.as_str(), v);
+                    // One commit may be named short in one row and in full in another: keep the longer.
+                    let same: Vec<&str> = standing.keys().copied().filter(|k| k.starts_with(h.as_str()) || h.starts_with(k)).collect();
+                    let key = same.iter().copied().chain([h.as_str()]).max_by_key(|k| k.len()).unwrap_or(h.as_str());
+                    for k in same {
+                        standing.remove(k);
+                    }
+                    standing.insert(key, v);
+                } else if matches!(v, Verdict::FixFirst | Verdict::Rethink) {
+                    // No head: nothing ties a later `ship` to the same commit, so it stands.
+                    pass = true;
                 }
             }
             let fix_round = pass || standing.values().any(|v| matches!(v, Verdict::FixFirst | Verdict::Rethink));
@@ -503,6 +517,7 @@ pub(crate) fn build(campaigns: &[Campaign], prs: &[Text], skip_malformed: bool) 
     let mut summary = Summary::default();
     let mut latest = String::new();
     let mut examples = Vec::with_capacity(lanes.len());
+    let mut unlabeled = Vec::new();
     for (repo, lane) in &lanes {
         let pr = pr_map.get(&(repo.clone(), lane.branch.clone())).copied();
         let hist = pr.and_then(|(n, _)| history.get(&(repo.clone(), n)));
@@ -517,9 +532,13 @@ pub(crate) fn build(campaigns: &[Campaign], prs: &[Text], skip_malformed: bool) 
             _ => &mut summary.unknown,
         };
         *counter = counter.saturating_add(1);
-        examples.push(example);
+        if label == UNKNOWN {
+            unlabeled.push(example);
+        } else {
+            examples.push(example);
+        }
     }
-    summary.rows = examples.len();
+    summary.rows = lanes.len();
     for h in history.values() {
         latest = latest.max(h.first.clone());
     }
@@ -530,7 +549,7 @@ pub(crate) fn build(campaigns: &[Campaign], prs: &[Text], skip_malformed: bool) 
         description:
             "Lanes of an orchestrator: did a lane on the cheaper model merge with no fix-first round? Private, made locally by `tot lanes`."
                 .to_owned(),
-        labels: vec![CLEAN.to_owned(), NOT_CLEAN.to_owned(), UNKNOWN.to_owned()],
+        labels: vec![CLEAN.to_owned(), NOT_CLEAN.to_owned()],
         provenance: Provenance {
             source: "tot lanes: orchestrate lane and review records, read locally".to_owned(),
             synthetic: false,
@@ -547,9 +566,14 @@ pub(crate) fn build(campaigns: &[Campaign], prs: &[Text], skip_malformed: bool) 
         lines.push_str(&serde_json::to_string(e)?);
         lines.push('\n');
     }
+    let mut other = String::new();
+    for e in &unlabeled {
+        other.push_str(&serde_json::to_string(e)?);
+        other.push('\n');
+    }
     let mut text = serde_json::to_string_pretty(&manifest)?;
     text.push('\n');
-    Ok(Built { manifest: text, examples: lines, summary, skipped: if skip_malformed { bad } else { Vec::new() } })
+    Ok(Built { manifest: text, examples: lines, unlabeled: other, summary, skipped: if skip_malformed { bad } else { Vec::new() } })
 }
 
 /// The limits the tool reads its own output back with: private data, so not synthetic.
@@ -602,13 +626,16 @@ pub(crate) fn run(args: Args) -> anyhow::Result<()> {
     }
     super::write_atomic(&args.out.join("examples.jsonl"), built.examples.as_bytes())?;
     super::write_atomic(&args.out.join(dataset::MANIFEST_FILE), built.manifest.as_bytes())?;
+    if !built.unlabeled.is_empty() {
+        super::write_atomic(&args.out.join(UNLABELED_FILE), built.unlabeled.as_bytes())?;
+    }
     let ds = dataset::load(&args.out, None, &private_limits()).context("reading the written dataset back")?;
     for b in &built.skipped {
         eprintln!("skipped {b}");
     }
     let s = built.summary;
     println!(
-        "{} rows ({} {CLEAN}, {} {NOT_CLEAN}, {} {UNKNOWN}), {} malformed rows skipped, dataset {}",
+        "{} rows ({} {CLEAN}, {} {NOT_CLEAN}, {} {UNKNOWN} written to {UNLABELED_FILE}, not in the dataset), {} malformed rows skipped, dataset {}",
         s.rows,
         s.clean,
         s.not_clean,

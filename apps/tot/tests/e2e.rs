@@ -2240,7 +2240,7 @@ fn a_record_model_of_v1_is_refused_for_v2_records_naming_the_field() {
 /// tot's reader loads.
 #[test]
 fn tot_lanes_writes_a_dataset_of_lane_outcomes() {
-    let dir = scratch("lanes");
+    let dir = tot_testkit::Scratch::new("e2e-lanes");
     let a = dir.join("acme__widgets");
     let b = dir.join("acme__gears");
     for d in [&a, &b] {
@@ -2266,10 +2266,19 @@ fn tot_lanes_writes_a_dataset_of_lane_outcomes() {
     let done = run(&["--skip-malformed"]);
     assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
     let text = String::from_utf8_lossy(&done.stdout);
-    assert!(text.starts_with("3 rows (1 merged_clean, 1 not_clean, 1 unknown), 1 malformed rows skipped"), "{text}");
+    assert!(
+        text.starts_with(
+            "3 rows (1 merged_clean, 1 not_clean, 1 unknown written to unlabeled.jsonl, not in the dataset), 1 malformed rows skipped"
+        ),
+        "{text}"
+    );
     assert!(String::from_utf8_lossy(&done.stderr).contains("skipped "), "the skipped row is named");
     let limits = tot_core::dataset::Limits { require_synthetic: false, ..tot_core::dataset::Limits::default() };
     let ds = tot_core::dataset::load(&out, None, &limits).expect("loads");
     assert_eq!(ds.manifest().schema.as_ref().map(tot_core::record::Schema::tag).as_deref(), Some("tot-record:lane_outcome/v1"));
     assert!(!ds.manifest().provenance.synthetic);
+    // `tot eval` counts every label but the positive one as negative: no unknown lane is in what it reads.
+    assert_eq!(ds.manifest().labels, ["merged_clean", "not_clean"]);
+    assert_eq!(ds.examples().len(), 2);
+    assert_eq!(std::fs::read_to_string(out.join("unlabeled.jsonl")).expect("the unknown rows").lines().count(), 1);
 }

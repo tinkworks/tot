@@ -19,8 +19,21 @@ pub(super) fn read_back(built: &Built) -> dataset::Dataset {
     dataset::verify(&built.manifest, built.examples.as_bytes(), None, &private_limits()).expect("the written dataset reads back")
 }
 
+/// The `unknown` examples, as `tot lanes` writes them apart from the dataset.
+pub(super) fn unlabeled(built: &Built) -> Vec<Example> {
+    built.unlabeled.lines().map(|l| serde_json::from_str(l).expect("an example")).collect()
+}
+
+/// Every lane's id, label and reason: the dataset's rows, then the unknown ones, sorted by id.
 fn labels(built: &Built) -> Vec<(String, String, String)> {
-    read_back(built).examples().iter().map(|e| (e.id.clone(), e.label.clone(), e.meta["why"].clone())).collect()
+    let mut all: Vec<(String, String, String)> = read_back(built)
+        .examples()
+        .iter()
+        .chain(unlabeled(built).iter())
+        .map(|e| (e.id.clone(), e.label.clone(), e.meta["why"].clone()))
+        .collect();
+    all.sort();
+    all
 }
 
 const LANES: &str = "\
@@ -71,6 +84,37 @@ fn every_lane_is_one_row_labeled_by_model_status_and_review_history() {
     assert_eq!(read_back(&built).manifest().provenance.created, "2026-11-03");
 }
 
+/// `tot eval --positive merged_clean` counts every other label as negative, so an `unknown` lane
+/// must not be in the dataset it reads: not as a row, and not as a label of the manifest.
+#[test]
+fn an_unknown_lane_is_never_in_the_dataset_eval_reads() {
+    let built = build(&[campaign("acme/widgets", LANES, REVIEWS)], &[text("prs.tsv", PRS)], false).expect("builds");
+    let ds = read_back(&built);
+    assert_eq!(ds.manifest().labels, [CLEAN, NOT_CLEAN]);
+    assert!(ds.examples().iter().all(|e| e.label == CLEAN || e.label == NOT_CLEAN));
+    assert_eq!(ds.examples().len(), 5);
+    let apart: Vec<String> = unlabeled(&built).into_iter().map(|e| e.id).collect();
+    assert_eq!(apart, ["acme/widgets:4", "acme/widgets:6"]);
+    // An unknown row cannot be added to the dataset by hand: the reader refuses its label.
+    let with = format!("{}{}", built.examples, built.unlabeled);
+    assert!(dataset::verify(&built.manifest, with.as_bytes(), None, &private_limits()).is_err());
+    // The count the dataset's metrics see: positives and negatives are exactly the labeled rows.
+    let positives = ds.examples().iter().filter(|e| e.label == CLEAN).count();
+    assert_eq!((positives, ds.examples().len() - positives), (2, 3));
+}
+
+#[test]
+fn a_fix_first_with_no_head_is_a_fix_round() {
+    let lanes = "/w\tb1\t1\tsrc/a.rs\tsonnet\tmerged\n";
+    let reviews = "2026-11-01T09:00:00Z\t11\tfix-first\t-\t-\n2026-11-01T10:00:00Z\t11\tship\tabc1234\t-\n";
+    let prs = "acme/widgets\tb1\t11\tmerged\n";
+    let built = build(&[campaign("acme/widgets", lanes, reviews)], &[text("p", prs)], false).expect("builds");
+    assert_eq!(labels(&built), [("acme/widgets:1".to_owned(), NOT_CLEAN.to_owned(), "merged after a fix round".to_owned())]);
+    let rethink = reviews.replace("fix-first", "rethink");
+    let built = build(&[campaign("acme/widgets", lanes, &rethink)], &[text("p", prs)], false).expect("builds");
+    assert_eq!(labels(&built)[0].1, NOT_CLEAN);
+}
+
 #[test]
 fn the_record_holds_the_inputs_the_records_carry() {
     let built = build(&[campaign("acme/widgets", LANES, REVIEWS)], &[], false).expect("builds");
@@ -78,18 +122,23 @@ fn the_record_holds_the_inputs_the_records_carry() {
     let schema = ds.manifest().schema.as_ref().expect("a schema");
     let names: Vec<&str> = schema.fields().iter().map(tot_core::record::Field::name).collect();
     assert_eq!(names, ["repository", "issues", "file_count", "files"]);
-    let first = &ds.examples()[0];
+    let first = unlabeled(&built).into_iter().find(|e| e.id == "acme/widgets:2").expect("lane 1");
     let r = first.record.as_ref().expect("a record");
     assert_eq!(r.get("repository"), Some(&Value::Category("acme/widgets".to_owned())));
     assert_eq!(r.get("issues"), Value::number(1.0).as_ref());
     assert_eq!(r.get("file_count"), Value::number(2.0).as_ref());
     assert_eq!(r.get("files"), Some(&Value::paths(["docs/b.md", "src/a.rs"])));
+    let kept = &ds.examples()[0];
+    assert_eq!((kept.id.as_str(), kept.label.as_str()), ("acme/widgets:3", NOT_CLEAN));
+    let kept = &ds.examples()[0];
+    assert_eq!((kept.id.as_str(), kept.label.as_str()), ("acme/widgets:3", NOT_CLEAN));
     // A lane with `-` for issues and files has neither: missing, not zero.
-    let empty = ds.examples().iter().find(|e| e.id == "acme/widgets:6").and_then(|e| e.record.as_ref()).expect("lane 6");
+    let lane6 = unlabeled(&built).into_iter().find(|e| e.id == "acme/widgets:6").expect("lane 6");
+    let empty = lane6.record.as_ref().expect("a record");
     assert_eq!((empty.get("issues"), empty.get("files")), (None, None));
     // Without a branch map no lane has a pull request, so a merged Sonnet lane is unknown.
     assert_eq!(built.summary, Summary { rows: 7, clean: 0, not_clean: 1, unknown: 6 });
-    let timed = ds.examples().iter().find(|e| e.id == "acme/widgets:7").expect("lane 7");
+    let timed = unlabeled(&built).into_iter().find(|e| e.id == "acme/widgets:7").expect("lane 7");
     assert_eq!(timed.meta.get("lane_time").map(String::as_str), Some("2026-11-02T10:00:00Z"));
 }
 
@@ -236,8 +285,18 @@ fn run_writes_a_dataset_that_loads_and_refuses_a_non_empty_out() {
     let args = || Args { campaigns: vec![camp.clone()], prs: vec![dir.join("prs.tsv")], out: out.clone(), skip_malformed: false };
     run(args()).expect("runs");
     let ds = dataset::load(&out, None, &private_limits()).expect("loads");
-    assert_eq!(ds.examples().len(), 7);
+    assert_eq!(ds.examples().len(), 5);
+    assert_eq!(std::fs::read_to_string(out.join(UNLABELED_FILE)).expect("the unknown rows").lines().count(), 2);
     assert!(ds.examples().iter().all(|e| e.meta["repository"] == "acme/widgets"));
     let err = run(args()).expect_err("out is not empty");
     assert!(err.to_string().contains("is not empty"), "{err}");
+}
+
+#[test]
+fn a_ship_at_the_full_hash_reverses_a_fix_first_at_the_short_one() {
+    let lanes = "/w\tb1\t1\tsrc/a.rs\tsonnet\tmerged\n";
+    let reviews = "2026-11-01T09:00:00Z\t11\tfix-first\tabc1234\t-\n2026-11-01T10:00:00Z\t11\tship\tabc1234ffffffffffff\t-\n";
+    let prs = "acme/widgets\tb1\t11\tmerged\n";
+    let built = build(&[campaign("acme/widgets", lanes, reviews)], &[text("p", prs)], false).expect("builds");
+    assert_eq!(labels(&built)[0].1, CLEAN);
 }

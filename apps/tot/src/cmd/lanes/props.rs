@@ -64,7 +64,9 @@ fn every_row_written_reads_back_through_the_dataset_reader() {
         let built = build(&[a.clone(), b.clone()], &prs, true).expect("builds when skipping");
         let ds = read_back(&built);
         let s = built.summary;
-        prop_assert_eq!(ds.examples().len(), s.rows);
+        prop_assert_eq!(Some(ds.examples().len()), s.clean.checked_add(s.not_clean));
+        prop_assert_eq!(built.unlabeled.lines().count(), s.unknown);
+        prop_assert!(ds.examples().iter().all(|e| e.label != UNKNOWN), "eval would count an unknown as a negative");
         prop_assert_eq!(s.clean.checked_add(s.not_clean).and_then(|n| n.checked_add(s.unknown)), Some(s.rows));
         let lane_rows = |c: &Campaign| c.lanes.as_ref().map_or(0, |t| rows(&t.body).count());
         let lane_skips = built.skipped.iter().filter(|b| b.file.ends_with("lanes.tsv")).count();
