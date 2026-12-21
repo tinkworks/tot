@@ -1255,7 +1255,8 @@ fn gate_skips_a_model_without_a_baseline() {
 }
 
 /// The committed secret-vs-not dataset (#9) loads against its own pin, is synthetic, carries both
-/// labels with 20 examples in each generator family, and has a datasheet that names its id.
+/// labels with 20 examples in each generator family, long values among them (#108), and has a
+/// datasheet that names its id.
 #[test]
 fn secret_vs_not_dataset_loads_and_has_a_datasheet() {
     use std::collections::BTreeMap;
@@ -1263,7 +1264,7 @@ fn secret_vs_not_dataset_loads_and_has_a_datasheet() {
     let manifest = repo_file("datasets/secret-vs-not/manifest.json");
     let parsed = Manifest::parse(&manifest, &Limits::default()).expect("manifest parses");
     assert_eq!(parsed.name, "secret-vs-not");
-    assert_eq!(parsed.version, "1.0.0");
+    assert_eq!(parsed.version, "1.1.0");
     assert_eq!(parsed.labels, ["not_secret", "secret"]);
     assert!(parsed.provenance.synthetic, "committed datasets are synthetic");
     let dir = committed_dataset("datasets/secret-vs-not");
@@ -1274,19 +1275,31 @@ fn secret_vs_not_dataset_loads_and_has_a_datasheet() {
 
     let mut labels = BTreeMap::<&str, usize>::new();
     let mut sources = BTreeMap::<&str, usize>::new();
+    let mut lengths = BTreeMap::<(&str, &str), usize>::new();
     for ex in ds.examples() {
         *labels.entry(ex.label.as_str()).or_default() += 1;
         let source = ex.meta.get("source").expect("every example names its generator family");
         *sources.entry(source.as_str()).or_default() += 1;
         for key in ex.meta.keys() {
-            assert!(matches!(key.as_str(), "name" | "prefix" | "path" | "surrounding" | "source"), "{}: unexpected meta key {key}", ex.id);
+            assert!(
+                matches!(key.as_str(), "name" | "prefix" | "path" | "surrounding" | "source" | "length"),
+                "{}: unexpected meta key {key}",
+                ex.id
+            );
         }
+        let length = ex.meta.get("length").expect("every example names its length bucket");
+        *lengths.entry((ex.label.as_str(), length.as_str())).or_default() += 1;
     }
-    assert_eq!(labels.get("secret"), Some(&240));
-    assert_eq!(labels.get("not_secret"), Some(&240));
-    assert_eq!(sources.len(), 24, "12 secret and 12 not-secret families");
+    assert_eq!(labels.get("secret"), Some(&320));
+    assert_eq!(labels.get("not_secret"), Some(&340));
+    assert_eq!(sources.len(), 33, "16 secret and 17 not-secret families");
+    for label in ["secret", "not_secret"] {
+        let long = lengths.get(&(label, "1024-4096")).copied().unwrap_or(0);
+        assert!(long >= 50, "{label}: {long} examples of 1 to 4 KiB, want 50 or more (#108)");
+    }
     assert!(sources.values().all(|n| *n == 20), "{sources:?}");
     assert!(sources.contains_key("other_provider_keys") && sources.contains_key("slug_sk"));
+    assert!(sources.contains_key("long_jwt") && sources.contains_key("lockfile_hash"));
     let datasheet = repo_file("datasets/secret-vs-not/DATASHEET.md");
     assert!(datasheet.contains(&pin), "the datasheet names the version id");
     assert!(datasheet.contains("tools/datasets/gen_secret_vs_not.py"), "and its generator");
@@ -1369,7 +1382,7 @@ fn secret_vs_not_values_stay_below_secret_scanner_shapes() {
         assert_eq!(scanner_shape(value), None, "{id}: {value:?} — {shape:?}", shape = scanner_shape(value));
         checked += 1;
     }
-    assert_eq!(checked, 480);
+    assert_eq!(checked, 660);
     // The rules still catch the exact shapes that tripped push protection in #71.
     for (bad, why) in [
         (concat!("sk_live_", "example000000000000000000000"), "Stripe"),
@@ -1395,7 +1408,7 @@ fn secret_model_eval_reproduces_the_baseline() {
     let dataset = committed_dataset("datasets/secret-vs-not");
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
         .args(["eval", model.to_str().expect("utf-8 model path"), dataset.to_str().expect("utf-8 dataset path")])
-        .args(["--positive", "secret", "--slice", "source", "--format", "json"])
+        .args(["--positive", "secret", "--slice", "source", "--slice", "length", "--format", "json"])
         .output()
         .expect("tot eval");
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -1403,13 +1416,15 @@ fn secret_model_eval_reproduces_the_baseline() {
     assert_eq!(printed, baseline["report"], "tot eval reproduces the committed baseline report");
 }
 
-/// The published secret-model numbers (docs/benchmarks.md S1: p50 2.33 µs, 402 k/s on
+/// The published secret-model numbers (docs/benchmarks.md S1: p50 3.08 µs, 86 k/s on
 /// m3max-shared) must not silently rot by an order of magnitude. This test runs in the
-/// unoptimized test profile (local debug p50 about 33 µs), and CI runners are shared and slower
-/// than m3max-shared, so the tolerance is deliberately loose: p50 under 250 µs (about 7x the
-/// local debug measurement, ~100x the release row) and at least 4 k decisions/s (about 7x below
-/// local debug, ~100x below release) over 20,000 warm decisions on the committed model and
-/// dataset. Shared-runner noise does not flake while a 10x regression still fails.
+/// unoptimized test profile (local debug p50 about 41 µs and 10 k/s, 2026-12-21, the debug
+/// `bench_secret` example), and CI runners are shared and slower than m3max-shared, so the
+/// tolerance is deliberately loose: p50 under 250 µs (about 6x the local debug measurement, ~80x
+/// the release row) and at least 1.5 k decisions/s (about 7x below local debug, ~60x below
+/// release) over 20,000 warm decisions on the committed model and dataset. The dataset's values
+/// of up to 4 KiB (#108) set the throughput. Shared-runner noise does not flake while a 10x
+/// regression still fails.
 #[test]
 #[expect(clippy::cast_possible_truncation, reason = "timing measurements: nanoseconds fit in u64 over 20,000 decisions")]
 fn secret_model_decision_latency_stays_within_the_published_tolerance() {
@@ -1441,13 +1456,13 @@ fn secret_model_decision_latency_stays_within_the_published_tolerance() {
     }
     ns.sort_unstable();
     let p50 = ns[ns.len() / 2];
-    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is 2.33 µs)");
+    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is 3.08 µs)");
     let t = std::time::Instant::now();
     for i in 0..20_000 {
         let _ = std::hint::black_box(model.decide(std::hint::black_box(&candidates[i % candidates.len()])).expect("decision"));
     }
     let per_sec = 20_000.0 / t.elapsed().as_secs_f64();
-    assert!(per_sec >= 4_000.0, "throughput {per_sec:.0}/s is under the 4k/s debug-profile tolerance (published release S1 is 402 k/s)");
+    assert!(per_sec >= 1_500.0, "throughput {per_sec:.0}/s is under the 1.5k/s debug-profile tolerance (published release S1 is 86 k/s)");
 }
 
 /// The library classify seam erk#27 agreed to: an entropy candidate with bounded context gets a
@@ -1486,6 +1501,48 @@ fn erk_expected_inputs_get_explained_decisions() {
     let toy = std::fs::read(repo_root().join("crates/tot-model/tests/golden/toy.json")).expect("toy model");
     let toy_pin = tot_model::id_of(&toy, &limits).expect("toy pin");
     assert!(matches!(Classifier::load(&toy, &toy_pin, &limits), Err(ClassifyError::ModelUnavailable)));
+}
+
+/// Long secret-shaped tokens stay at or above erk's keep threshold, 0.10 (#108): a 2 KiB
+/// JWT-shaped token, and random base64url tokens of 1, 2, 3 and 4 KiB, each in `token = "..."`
+/// with the context erk passes. The tokens are generated here from a fixed counter (no committed
+/// long look-alike, no real secret). The model before #108 scored this JWT 0.0003.
+#[test]
+fn long_secret_shaped_tokens_score_above_erks_threshold() {
+    use tot_model::Limits;
+    use tot_model::classify::{CONTEXT_BYTES, Classifier, Context};
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let bytes = std::fs::read(repo_root().join("models/secret.json")).expect("model");
+    let limits = Limits::default();
+    let pin = tot_model::id_of(&bytes, &limits).expect("model id");
+    let classifier = Classifier::load(&bytes, &pin, &limits).expect("classifier");
+    let mut state = 0x7465_7374_u64;
+    let mut random = |n: usize| -> String {
+        (0..n)
+            .map(|_| {
+                state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                char::from(ALPHABET[usize::try_from(state >> 58).expect("6 bits")])
+            })
+            .collect()
+    };
+    let score = |token: &str| {
+        let input = format!("token = \"{token}\"");
+        let start = "token = \"".len();
+        let context = Context::around(input.as_bytes(), start..start + token.len(), "high-entropy", CONTEXT_BYTES);
+        classifier.classify(token.as_bytes(), &context).expect("decision").score
+    };
+    // eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 is {"alg":"HS256","typ":"JWT"}; eyJzdWIiOiJleGFtcGxl
+    // starts {"sub":"example. The rest of the payload and the signature are random base64url.
+    let header = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9";
+    let payload = format!("eyJzdWIiOiJleGFtcGxl{}", random(2048 - header.len() - 20 - 2 - 43));
+    let jwt = format!("{header}.{payload}.{}", random(43));
+    assert_eq!(jwt.len(), 2048);
+    let jwt_score = score(&jwt);
+    assert!(jwt_score >= 0.10, "a 2 KiB JWT-shaped token scores {jwt_score}, below erk's 0.10");
+    for len in [1024, 2048, 3072, 4096] {
+        let s = score(&random(len));
+        assert!(s >= 0.10, "a random {len}-byte base64url token scores {s}, below erk's 0.10");
+    }
 }
 
 /// README "Commands" names every `tot` subcommand and no other: a hand-kept table that mirrors the

@@ -22,26 +22,60 @@ OUT_DEFAULT = REPO / "datasets/secret-vs-not"
 
 SEED = "tot-secret-vs-not-v1"
 NAME = "secret-vs-not"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 DESCRIPTION = (
     "Synthetic secret-vs-not examples: made-up provider keys, private keys, passwords and their "
-    "context, and harmless hashes, ids, blobs and text."
+    "context, and harmless hashes, ids, blobs and text, short and up to 4 KiB long."
 )
 LABELS = ["not_secret", "secret"]
-SOURCE = "tot generator tools/datasets/gen_secret_vs_not.py (seed tot-secret-vs-not-v1; ZZZZ/example markers, .invalid hosts; no real secret)"
+SOURCE_TEMPLATE = "tot generator tools/datasets/gen_secret_vs_not.py (seed {seed}; ZZZZ/example markers, .invalid hosts; no real secret)"
 LABELED_BY = "generator: secret when the value is a credential to redact, not_secret otherwise"
 LICENSE = "CC0-1.0"
-CREATED = "2026-12-15"
+CREATED = "2026-12-20"
 DOMAIN = "tot-dataset-v1"
 PER_FAMILY = 20
 
 ALNUM = string.ascii_letters + string.digits
 UPPER_DIGITS = string.ascii_uppercase + string.digits
 BASE64URL = string.ascii_letters + string.digits + "-_"
+BASE64 = string.ascii_letters + string.digits + "+/"
+# The length buckets of the `length` meta key (bytes of the value), so `tot eval --slice length`
+# reports recall by length (#108). Zero-padded so the slices sort in length order.
+LENGTH_BUCKETS = [(64, "0000-0063"), (256, "0064-0255"), (1024, "0256-1023"), (4097, "1024-4096")]
+LONGEST_BUCKET = "4097+"
 
 
 def stream(family, index, salt=""):
     return hashlib.sha512(f"{SEED}:{family}:{index}:{salt}".encode()).digest()
+
+
+def number(family, index, field, below):
+    """A number in 0..below from the family's stream."""
+    return int.from_bytes(stream(family, index, field)[:8], "big") % below
+
+
+def raw_bytes(family, index, field, count):
+    """`count` pseudo-random bytes from the family's stream: generated, never a real key."""
+    out = b""
+    n = 0
+    while len(out) < count:
+        out += stream(family, index, f"{field}:{n}")
+        n += 1
+    return out[:count]
+
+
+def long_length(family, index, least=256, most=4096):
+    """A length spread over least..most across a family's 20 examples, with jitter."""
+    step = (most - least) // PER_FAMILY
+    return min(most, least + index * step + number(family, index, "length", step))
+
+
+def length_bucket(value):
+    size = len(value.encode())
+    for below, name in LENGTH_BUCKETS:
+        if size < below:
+            return name
+    return LONGEST_BUCKET
 
 
 def pick(family, index, field, options):
@@ -64,14 +98,14 @@ def b64url(raw):
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 
-def context(family, index, names=(), prefixes=(), paths=(), surroundings=()):
+def context(family, index, names=(), prefixes=(), paths=(), surroundings=(), always_path=False):
     """Context meta: `source` always, the reserved context keys when this example has them."""
     values = {"source": family}
     if names and index % 5 != 4:
         values["name"] = pick(family, index, "name", names)
     if prefixes and index % 3 != 2:
         values["prefix"] = pick(family, index, "prefix", prefixes)
-    if paths and index % 4 != 3:
+    if paths and (always_path or index % 4 != 3):
         values["path"] = pick(family, index, "path", paths)
     if surroundings and index % 4 == 1:
         values["surrounding"] = pick(family, index, "surrounding", surroundings)
@@ -79,7 +113,7 @@ def context(family, index, names=(), prefixes=(), paths=(), surroundings=()):
 
 
 def example(example_id, value, label, meta):
-    return {"id": example_id, "input": value, "label": label, "meta": meta}
+    return {"id": example_id, "input": value, "label": label, "meta": {**meta, "length": length_bucket(value)}}
 
 
 # Positive families: the value is a credential or secret-like value to redact.
@@ -299,6 +333,88 @@ def basic_auth(index):
     return example(f"s-{family}-{index:02d}", value, "secret", meta)
 
 
+# Long secrets (#108): 256 bytes to 4 KiB, as long OAuth tokens, JWTs with many claims, cloud
+# session tokens and signed cookies are. Every body is drawn from the family's SHA-512 stream
+# (pseudo-random, never a real credential) and starts with a ZZZZexample marker.
+
+
+def long_random_token(index):
+    family = "long_random_token"
+    length = long_length(family, index)
+    value = "ZZZZexample" + chars(family, index, "body", BASE64URL, length - len("ZZZZexample"))
+    meta = context(
+        family,
+        index,
+        names=["token", "access_token", "refresh_token", "auth_token", "client_secret", "SESSION_SECRET"],
+        prefixes=['token = "', '"access_token": "', "Authorization: Bearer ", "REFRESH_TOKEN="],
+        paths=[".env", "config/oauth.json", "deploy/.env.production", "src/client.ts"],
+        surroundings=["# oauth tokens for the sync job", "refresh the access token before it expires"],
+    )
+    return example(f"s-{family}-{index:02d}", value, "secret", meta)
+
+
+def long_jwt(index):
+    family = "long_jwt"
+    length = long_length(family, index, least=512)
+    header = b64url(json.dumps({"alg": "none", "typ": "JWT"}, separators=(",", ":")).encode())
+    signature = b64url(b"ZZZZexample" + raw_bytes(family, index, "signature", 21 + number(family, index, "sig", 236)))
+    claims = {
+        "sub": f"example-user-{index:02d}",
+        "iss": "https://auth.example.invalid",
+        "aud": "example",
+        "scope": "demo read write",
+        "roles": ["example-reader", "example-writer"],
+        "ctx": "",
+    }
+    skeleton = len(json.dumps(claims, separators=(",", ":")).encode())
+    room = (length - len(header) - len(signature) - 2) * 3 // 4 - skeleton
+    claims["ctx"] = chars(family, index, "ctx", ALNUM, max(room, 8))
+    payload = b64url(json.dumps(claims, separators=(",", ":")).encode())
+    value = f"{header}.{payload}.{signature}"
+    meta = context(
+        family,
+        index,
+        names=["authorization", "id_token", "access_token", "jwt"],
+        prefixes=["Authorization: Bearer ", "Bearer ", '"id_token": "'],
+        paths=["src/client.ts", "requests.http", ".env", "config/api.yaml"],
+        surroundings=["fetch(url, { headers })", "API request with the session token"],
+    )
+    return example(f"s-{family}-{index:02d}", value, "secret", meta)
+
+
+def long_key_body(index):
+    family = "long_key_body"
+    length = long_length(family, index, least=320) // 4 * 4
+    body = "ZZZZexample" + chars(family, index, "body", BASE64, length - len("ZZZZexample") - index % 3)
+    value = body + "=" * (index % 3)
+    meta = context(
+        family,
+        index,
+        names=["aws_session_token", "AWS_SESSION_TOKEN", "session_token", "signing_key", "encryption_key"],
+        prefixes=["aws_session_token = ", "AWS_SESSION_TOKEN=", '"SessionToken": "'],
+        paths=[".aws/credentials", ".env", "config/secrets.toml", "deploy/.env.production"],
+        surroundings=["# temporary credentials from the role", "session credentials for the uploader"],
+    )
+    return example(f"s-{family}-{index:02d}", value, "secret", meta)
+
+
+def long_session_cookie(index):
+    family = "long_session_cookie"
+    length = long_length(family, index, least=320)
+    mac = hashlib.sha256(f"tot-example-cookie-mac-{index}".encode()).hexdigest()
+    body = "ZZZZexample" + chars(family, index, "body", BASE64URL, length - len("ZZZZexample") - 2 - len(mac))
+    value = f"{body}--{mac}"
+    meta = context(
+        family,
+        index,
+        names=["auth_cookie", "session_token", "SESSION_SECRET", "cookie_secret"],
+        prefixes=["Cookie: _app_session=", "Set-Cookie: session=", 'session_token = "'],
+        paths=["requests.http", "src/client.ts", ".env", "scripts/smoke.sh"],
+        surroundings=["# signed session cookie for the admin user", "replay the logged-in request"],
+    )
+    return example(f"s-{family}-{index:02d}", value, "secret", meta)
+
+
 POSITIVES = [
     aws_access_key_id,
     github_token,
@@ -312,6 +428,10 @@ POSITIVES = [
     connection_string,
     api_key_generic,
     basic_auth,
+    long_random_token,
+    long_jwt,
+    long_key_body,
+    long_session_cookie,
 ]
 
 
@@ -525,6 +645,126 @@ def test_fixture_text(index):
     return example(f"n-{family}-{index:02d}", value, "not_secret", meta)
 
 
+# Long values that are not secrets (#108): lockfile and SRI hashes, base64 data, UUID lists and
+# minified data URIs. Hashes are digests of `tot-example-…` strings; blobs are bytes from the
+# family's stream behind a file format's magic number.
+
+
+def lockfile_hash(index):
+    family = "lockfile_hash"
+    digest = hashlib.sha512(f"tot-example-lockfile-{index}".encode()).digest()
+    kind = index % 4
+    if kind == 0:
+        value = "sha512-" + base64.b64encode(digest).decode()
+    elif kind == 1:
+        value = "10c0/" + digest.hex()
+    else:
+        count = 4 + number(family, index, "count", 46)
+        hashes = [hashlib.sha256(f"tot-example-lockfile-{index}-{n}".encode()).hexdigest() for n in range(count)]
+        value = (",".join if kind == 2 else " ".join)(("sha256:" if kind == 2 else "--hash=sha256:") + h for h in hashes)
+    meta = context(
+        family,
+        index,
+        names=["integrity", "checksum", "hashes", "files", "content-hash"],
+        prefixes=['"integrity": "', "checksum: ", "hashes = "],
+        paths=["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "Pipfile.lock", "requirements.txt"],
+        surroundings=["resolved dependency from the registry", "pinned hashes for the wheel files"],
+        always_path=True,
+    )
+    return example(f"n-{family}-{index:02d}", value, "not_secret", meta)
+
+
+def sri_hash(index):
+    family = "sri_hash"
+    digests = [
+        "sha256-" + base64.b64encode(hashlib.sha256(f"tot-example-sri-{index}".encode()).digest()).decode(),
+        "sha384-" + base64.b64encode(hashlib.sha384(f"tot-example-sri-{index}".encode()).digest()).decode(),
+        "sha512-" + base64.b64encode(hashlib.sha512(f"tot-example-sri-{index}".encode()).digest()).decode(),
+    ]
+    value = " ".join(digests) if index % 4 == 3 else digests[index % 3]
+    meta = context(
+        family,
+        index,
+        names=["integrity"],
+        prefixes=['<script src="https://cdn.example.invalid/lib.js" integrity="', 'integrity="', '<link rel="stylesheet" integrity="'],
+        paths=["index.html", "docs/_layouts/default.html", "web/public/index.html"],
+        surroundings=['crossorigin="anonymous"', "subresource integrity for the CDN script"],
+        always_path=True,
+    )
+    return example(f"n-{family}-{index:02d}", value, "not_secret", meta)
+
+
+MAGIC = [b"\x1f\x8b\x08\x00", b"\x00asm\x01\x00\x00\x00", b"wOF2\x00\x01\x00\x00", b"\x89PNG\r\n\x1a\n"]
+
+
+def long_base64_data(index):
+    family = "long_base64_data"
+    length = long_length(family, index, least=320)
+    raw = MAGIC[index % len(MAGIC)] + raw_bytes(family, index, "bytes", length * 3 // 4)
+    value = base64.b64encode(raw).decode()[:length]
+    value = value[: len(value) // 4 * 4]
+    meta = context(
+        family,
+        index,
+        names=["data", "content", "payload", "font", "wasm", "snapshot", "blob"],
+        prefixes=['"data": "', '"content": "', 'const WASM = "'],
+        paths=["assets/fonts.json", "web/src/wasm.ts", "tests/fixtures/snapshot.json", "src/assets.rs", "docs/image.md"],
+        surroundings=["embedded font so the page renders offline", "gzipped snapshot of the fixture"],
+        always_path=True,
+    )
+    return example(f"n-{family}-{index:02d}", value, "not_secret", meta)
+
+
+def uuid_list(index):
+    family = "uuid_list"
+    count = 8 + number(family, index, "count", 100)
+    ids = []
+    for n in range(count):
+        hx = hashlib.sha256(f"tot-example-uuid-list-{index}-{n}".encode()).hexdigest()
+        ids.append(f"{hx[0:8]}-{hx[8:12]}-4{hx[13:16]}-a{hx[17:20]}-{hx[20:32]}")
+    value = [",", ", ", " ", ";"][index % 4].join(ids)
+    meta = context(
+        family,
+        index,
+        names=["ids", "user_ids", "request_ids", "allowlist", "members"],
+        prefixes=['"ids": "', 'ids = "', "ALLOWED_IDS="],
+        paths=["config/allowlist.toml", "tests/fixtures/users.json", "src/seed.rs", "docs/accounts.md"],
+        surroundings=["accounts allowed into the beta", "request ids from the access log"],
+        always_path=True,
+    )
+    return example(f"n-{family}-{index:02d}", value, "not_secret", meta)
+
+
+def data_uri(index):
+    family = "data_uri"
+    length = long_length(family, index, least=320)
+    kind = index % 4
+    if kind == 3:
+        # A minified, URL-encoded SVG: a path of random coordinates.
+        head = "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cpath%20d='M"
+        coords = []
+        n = 0
+        while len(head) + len(",".join(coords)) + 16 < length:
+            b = stream(family, index, f"coord:{n}")
+            coords.append(f"{b[0] % 24}.{b[1] % 100}%20{b[2] % 24}.{b[3] % 100}")
+            n += 1
+        value = head + "L".join(coords) + "'/%3E%3C/svg%3E"
+    else:
+        mime = ["image/png", "font/woff2", "application/wasm"][kind]
+        raw = MAGIC[[3, 2, 1][kind]] + raw_bytes(family, index, "bytes", length * 3 // 4)
+        value = f"data:{mime};base64," + base64.b64encode(raw).decode()
+    meta = context(
+        family,
+        index,
+        names=["src", "background", "url", "icon", "font"],
+        prefixes=["background-image: url(", "src: url(", '<img src="', '"icon": "'],
+        paths=["styles/app.min.css", "web/dist/app.min.js", "assets/icons.json", "docs/index.html"],
+        surroundings=["inlined by the bundler", "icon sprite for the toolbar"],
+        always_path=True,
+    )
+    return example(f"n-{family}-{index:02d}", value, "not_secret", meta)
+
+
 NEGATIVES = [
     sha256_digest,
     md5_sha1,
@@ -538,6 +778,11 @@ NEGATIVES = [
     public_key_pem,
     hex_color_and_numbers,
     test_fixture_text,
+    lockfile_hash,
+    sri_hash,
+    long_base64_data,
+    uuid_list,
+    data_uri,
 ]
 
 
@@ -561,7 +806,7 @@ def header():
         "description": DESCRIPTION,
         "labels": LABELS,
         "provenance": {
-            "source": SOURCE,
+            "source": SOURCE_TEMPLATE.format(seed=SEED),
             "synthetic": True,
             "license": LICENSE,
             "labeled_by": LABELED_BY,
@@ -593,7 +838,7 @@ def write(out):
         "description": DESCRIPTION,
         "labels": LABELS,
         "provenance": {
-            "source": SOURCE,
+            "source": SOURCE_TEMPLATE.format(seed=SEED),
             "synthetic": True,
             "license": LICENSE,
             "labeled_by": LABELED_BY,
@@ -608,9 +853,12 @@ def write(out):
 
 
 def main():
+    global SEED
     parser = argparse.ArgumentParser(description="Generate datasets/secret-vs-not (issue #9).")
     parser.add_argument("out", nargs="?", type=Path, default=OUT_DEFAULT)
+    parser.add_argument("--seed", default=SEED, help="another seed writes a held-out set of the same families")
     args = parser.parse_args()
+    SEED = args.seed
     dataset_id, count = write(args.out)
     print(f"{args.out}: {count} examples, {dataset_id}")
 
