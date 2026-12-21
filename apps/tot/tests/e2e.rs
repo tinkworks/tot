@@ -2220,7 +2220,7 @@ fn a_record_model_of_v1_is_refused_for_v2_records_naming_the_field() {
     );
 
     // The same dataset under v2, scored by `tot eval`.
-    let tmp = scratch("record-v2");
+    let tmp = tot_testkit::Scratch::new("e2e-record-v2");
     let (mut m, _) = ds.into_parts();
     m.schema = Some(v2);
     let lines = repo_file(&format!("{RECORD_DATASET}/examples.jsonl"));
