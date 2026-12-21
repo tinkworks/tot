@@ -15,12 +15,14 @@ import base64
 import hashlib
 import json
 import string
+import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 OUT_DEFAULT = REPO / "datasets/secret-vs-not"
 
-SEED = "tot-secret-vs-not-v1"
+DEFAULT_SEED = "tot-secret-vs-not-v1"
+SEED = DEFAULT_SEED
 NAME = "secret-vs-not"
 VERSION = "1.1.0"
 DESCRIPTION = (
@@ -94,6 +96,17 @@ def chars(family, index, field, alphabet, count):
     return "".join(out)
 
 
+def tag(family, index, count=4):
+    """`count` lower-case letters from the family's stream: what makes a templated value differ
+    between seeds, so a held-out set shares no value with the training set."""
+    return chars(family, index, "tag", string.ascii_lowercase, count)
+
+
+def seeded(text, index):
+    """A string to hash for a digest-shaped value: says `tot-example`, and names the seed."""
+    return f"tot-example-{text}-{SEED}-{index}".encode()
+
+
 def b64url(raw):
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
@@ -123,7 +136,7 @@ def aws_access_key_id(index):
     family = "aws_access_key_id"
     prefix = "ASIA" if index % 4 == 0 else "AKIA"
     # Lower-case marker body: short and not an uppercase key-id pattern, but provider_prefix still matches.
-    value = prefix + "example" + f"{index:02d}"
+    value = prefix + "example" + tag(family, index) + f"{index:02d}"
     meta = context(
         family,
         index,
@@ -138,7 +151,7 @@ def aws_access_key_id(index):
 def github_token(index):
     family = "github_token"
     prefix = ["ghp_", "gho_", "ghu_", "ghs_", "github_pat_"][index % 5]
-    value = prefix + "example" + f"{index:02d}"
+    value = prefix + "example" + tag(family, index) + f"{index:02d}"
     meta = context(
         family,
         index,
@@ -153,7 +166,7 @@ def github_token(index):
 def stripe_key(index):
     family = "stripe_key"
     prefix = ["sk_live_", "sk_test_", "rk_live_", "rk_test_"][index % 4]
-    value = prefix + "example" + f"{index:02d}"
+    value = prefix + "example" + tag(family, index) + f"{index:02d}"
     meta = context(
         family,
         index,
@@ -168,7 +181,7 @@ def stripe_key(index):
 def slack_token(index):
     family = "slack_token"
     prefix = ["xoxb-", "xoxp-", "xoxa-", "xoxs-", "xoxe-"][index % 5]
-    value = prefix + "example-" + f"{index:02d}"
+    value = prefix + "example-" + tag(family, index) + f"{index:02d}"
     meta = context(
         family,
         index,
@@ -183,9 +196,9 @@ def slack_token(index):
 def google_credentials(index):
     family = "google_credentials"
     if index % 2 == 0:
-        value = "AIzaexample" + f"{index:02d}"
+        value = "AIzaexample" + tag(family, index) + f"{index:02d}"
     else:
-        value = "ya29.example" + f"{index:02d}"
+        value = "ya29.example" + tag(family, index) + f"{index:02d}"
     meta = context(
         family,
         index,
@@ -218,7 +231,7 @@ def other_provider_key(index):
         alphabet = ALNUM
         value = prefix + "ZZZZexample" + chars(family, index, "body", alphabet, 22) + f"{index:02d}"
     else:
-        value = prefix + "example" + f"{index:02d}"
+        value = prefix + "example" + tag(family, index) + f"{index:02d}"
     meta = context(
         family,
         index,
@@ -233,7 +246,7 @@ def other_provider_key(index):
 def private_key_pem(index):
     family = "private_key_pem"
     kind = ["PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY", "OPENSSH PRIVATE KEY"][index % 4]
-    raw = (f"tot synthetic example key {index:02d} ZZZZ ".encode()) * 4
+    raw = (f"tot synthetic example key {tag(family, index)} {index:02d} ZZZZ ".encode()) * 4
     encoded = base64.b64encode(raw).decode()
     lines = [encoded[at : at + 64] for at in range(0, len(encoded), 64)]
     value = f"-----BEGIN {kind}-----\n" + "\n".join(lines) + f"\n-----END {kind}-----"
@@ -251,8 +264,9 @@ def private_key_pem(index):
 def jwt_token(index):
     family = "jwt_token"
     header = b64url(json.dumps({"alg": "none"}, separators=(",", ":")).encode())
-    payload = b64url(json.dumps({"sub": f"example-user-{index:02d}", "scope": "demo"}, separators=(",", ":")).encode())
-    signature = b64url(f"ZZZZexample-{index:02d}-signature".encode())
+    word = tag(family, index)
+    payload = b64url(json.dumps({"sub": f"example-user-{word}-{index:02d}", "scope": "demo"}, separators=(",", ":")).encode())
+    signature = b64url(f"ZZZZexample-{word}-{index:02d}-signature".encode())
     value = f"{header}.{payload}.{signature}"
     meta = context(
         family,
@@ -267,11 +281,12 @@ def jwt_token(index):
 
 def password_value(index):
     family = "password_value"
+    word = tag(family, index)
     values = [
-        "hunter2-example",
-        f"correct-horse-example-{index:02d}",
-        f"Tr0ub4dor&3-example-{index:02d}",
-        f"ZZZZ-example-password-{index:02d}",
+        f"hunter2-example-{word}",
+        f"correct-horse-{word}-example-{index:02d}",
+        f"Tr0ub4dor&3-{word}-example-{index:02d}",
+        f"ZZZZ-example-password-{word}{index:02d}",
     ]
     value = values[index % 4]
     meta = context(
@@ -293,7 +308,7 @@ def connection_string(index):
         ("mysql", "MYSQL_DSN", "db.example.invalid", "3306"),
         ("amqp", "AMQP_URL", "queue.example.invalid", "5672"),
     ][index % 4]
-    value = f"{scheme}://app:ZZZZexample{index:02d}@{host}:{port}/prod"
+    value = f"{scheme}://app:ZZZZexample{tag(family, index)}{index:02d}@{host}:{port}/prod"
     meta = context(
         family,
         index,
@@ -321,7 +336,7 @@ def api_key_generic(index):
 
 def basic_auth(index):
     family = "basic_auth"
-    value = base64.b64encode(f"example-user:ZZZZexample{index:02d}".encode()).decode()
+    value = base64.b64encode(f"example-user-{tag(family, index)}:ZZZZexample{index:02d}".encode()).decode()
     meta = context(
         family,
         index,
@@ -359,7 +374,7 @@ def long_jwt(index):
     header = b64url(json.dumps({"alg": "none", "typ": "JWT"}, separators=(",", ":")).encode())
     signature = b64url(b"ZZZZexample" + raw_bytes(family, index, "signature", 21 + number(family, index, "sig", 236)))
     claims = {
-        "sub": f"example-user-{index:02d}",
+        "sub": f"example-user-{tag(family, index)}-{index:02d}",
         "iss": "https://auth.example.invalid",
         "aud": "example",
         "scope": "demo read write",
@@ -401,7 +416,7 @@ def long_key_body(index):
 def long_session_cookie(index):
     family = "long_session_cookie"
     length = long_length(family, index, least=320)
-    mac = hashlib.sha256(f"tot-example-cookie-mac-{index}".encode()).hexdigest()
+    mac = hashlib.sha256(seeded("cookie-mac", index)).hexdigest()
     body = "ZZZZexample" + chars(family, index, "body", BASE64URL, length - len("ZZZZexample") - 2 - len(mac))
     value = f"{body}--{mac}"
     meta = context(
@@ -412,6 +427,38 @@ def long_session_cookie(index):
         paths=["requests.http", "src/client.ts", ".env", "scripts/smoke.sh"],
         surroundings=["# signed session cookie for the admin user", "replay the logged-in request"],
     )
+    return example(f"s-{family}-{index:02d}", value, "secret", meta)
+
+
+# Short random tokens in a quoted literal with no word for what they are (#111): a scrubber that
+# finds `const BODY: &str = "..."` cannot tell a key from an opaque value, so these are labeled
+# secret, and the classifier keeps them as main's model did. Bodies are random from the family's
+# stream: alphanumeric, lower-case hex or base64url, 16 to 64 bytes, never 40 bytes of mixed-case
+# alphanumerics (a scanner shape), with no provider prefix and no marker in the value, as
+# `random_token_not_secret`'s bodies have none.
+
+
+def quoted_token(index):
+    family = "quoted_token"
+    hexadecimal = index % 4 == 2
+    alphabet = [ALNUM, ALNUM, string.digits + "abcdef", BASE64URL][index % 4]
+    length = 16 + number(family, index, "length", 49)
+    if length == 40 and not hexadecimal:
+        length = 41
+    value = chars(family, index, "body", alphabet, length)
+    meta = context(
+        family,
+        index,
+        paths=["src/lib.rs", "tests/fixtures/requests.json", "src/client.ts", "crates/app/src/scrub.rs"],
+        surroundings=["assert_eq!(scrub(&input), expected);", "a value the test feeds the parser"],
+    )
+    # Always a prefix: with no context at all a random value is a nonce as often as a key. Hex
+    # only after a secret word: quoted hex with no word for it is usually a digest or DER bytes.
+    if hexadecimal:
+        prefixes = ['    let token = "', '  secret: "', 'const SIGNING_KEY: &str = "']
+    else:
+        prefixes = ['    const BODY: &str = "', '  "value": "', "const FIXTURE = '", '        .body("', 'let input = format!("{}", "']
+    meta["prefix"] = pick(family, index, "prefix", prefixes)
     return example(f"s-{family}-{index:02d}", value, "secret", meta)
 
 
@@ -432,6 +479,7 @@ POSITIVES = [
     long_jwt,
     long_key_body,
     long_session_cookie,
+    quoted_token,
 ]
 
 
@@ -440,12 +488,14 @@ POSITIVES = [
 
 def sha256_digest(index):
     family = "sha256_digest"
-    value = hashlib.sha256(f"tot-example-digest-{index}".encode()).hexdigest()
+    value = hashlib.sha256(seeded("digest", index)).hexdigest()
+    if index % 4 == 3:
+        value = value.upper()
     meta = context(
         family,
         index,
         names=["sha256", "checksum", "digest", "contentHash", "etag"],
-        prefixes=["sha256: "],
+        prefixes=["sha256: ", '  "der": "', 'const DIGEST: &str = "', '  "stdout": "'],
         paths=["Cargo.lock", "package-lock.json", "go.sum", "src/hash.rs", "docs/checksums.txt"],
         surroundings=["checksum of the release archive", "expected digest for the download"],
     )
@@ -455,15 +505,18 @@ def sha256_digest(index):
 def md5_sha1(index):
     family = "md5_sha1"
     if index % 2 == 0:
-        value = hashlib.md5(f"tot-example-md5-{index}".encode()).hexdigest()
+        value = hashlib.md5(seeded("md5", index)).hexdigest()
         names = ["md5", "checksum"]
     else:
-        value = hashlib.sha1(f"tot-example-sha1-{index}".encode()).hexdigest()
+        value = hashlib.sha1(seeded("sha1", index)).hexdigest()
         names = ["sha1", "commit", "git_sha"]
+    if index % 4 == 3:
+        value = value.upper()
     meta = context(
         family,
         index,
         names=names,
+        prefixes=['  "hash": "', 'const COMMIT: &str = "', '"'],
         paths=["Cargo.lock", "src/main.rs", "go.sum", "docs/checksums.txt"],
         surroundings=["commit for the last release", "file checksum"],
     )
@@ -472,7 +525,7 @@ def md5_sha1(index):
 
 def uuid(index):
     family = "uuid"
-    hx = hashlib.sha256(f"tot-example-uuid-{index}".encode()).hexdigest()
+    hx = hashlib.sha256(seeded("uuid", index)).hexdigest()
     value = f"{hx[0:8]}-{hx[8:12]}-4{hx[13:16]}-a{hx[17:20]}-{hx[20:32]}"
     meta = context(
         family,
@@ -487,7 +540,7 @@ def uuid(index):
 
 def base64_image(index):
     family = "base64_image"
-    raw = b"\x89PNG\r\n\x1a\n" + (f"tot example image {index:02d} ZZZZ ".encode() * 2) + stream(family, index, "bytes")[:24]
+    raw = b"\x89PNG\r\n\x1a\n" + (f"tot example image {tag(family, index)} {index:02d} ZZZZ ".encode() * 2) + stream(family, index, "bytes")[:24]
     value = base64.b64encode(raw).decode()
     meta = context(
         family,
@@ -516,14 +569,18 @@ def random_token_not_secret(index):
 
 def plain_text(index):
     family = "plain_text"
+    subject = pick(family, index, "subject", ["the build", "the quick brown fox", "lunch", "the release", "my review", "the plant", "this sentence"])
+    verb = pick(family, index, "verb", ["passed", "jumps", "is at", "moves to", "waits for", "needs", "comes after"])
+    rest = pick(family, index, "rest", ["linux and macos", "the lazy dog", "noon", "the pull request", "some water", "the dataset", "the meeting"])
+    word = tag(family, index, 5)
     value = [
-        "the quick brown fox jumps over the lazy dog",
-        "lunch at noon?",
-        "hello world",
-        "please review the pull request when you have time",
-        f"This is a synthetic example sentence number {index:02d} for the dataset.",
-        "remember to water the plants",
-        "the build passed on linux and macos",
+        f"{subject} {verb} {rest} with {word}",
+        f"{subject} {verb} {rest}, {word}?",
+        f"hello {word} world",
+        f"please review {rest} for {word} when you have time",
+        f"This is a synthetic example sentence about {rest} and {word} for the dataset.",
+        f"remember to {word} the plants",
+        f"{subject} {verb} {rest} on {word}",
     ][index % 7]
     meta = context(
         family,
@@ -537,13 +594,14 @@ def plain_text(index):
 
 def code_identifier(index):
     family = "code_identifier"
+    word = tag(family, index, 5)
     value = [
-        f"camelCaseIdentifierNumber{index:02d}",
-        f"snake_case_value_{index:02d}",
-        f"handle_request_{index:02d}",
-        f"v1.{index}.0",
-        "Option<Vec<String>>",
-        f"manifest_{index:02d}.json",
+        f"camelCaseIdentifier{word.capitalize()}{index:02d}",
+        f"snake_case_{word}_{index:02d}",
+        f"handle_{word}_{index:02d}",
+        f"v{number(family, index, 'major', 10)}.{number(family, index, 'minor', 100)}.{number(family, index, 'patch', 100)}",
+        f"Option<Vec<{word.capitalize()}>>",
+        f"manifest_{word}_{index:02d}.json",
     ][index % 6]
     meta = context(
         family,
@@ -557,11 +615,12 @@ def code_identifier(index):
 
 def url_or_email(index):
     family = "url_or_email"
+    word = tag(family, index, 5)
     value = [
-        f"https://example.invalid/path/{index:02d}?page=2",
-        f"https://docs.example.invalid/guide/{index:02d}",
-        f"user{index:02d}@example.invalid",
-        "https://github.com/tinkworks/tot",
+        f"https://example.invalid/{word}/{index:02d}?page=2",
+        f"https://docs.example.invalid/guide/{word}-{index:02d}",
+        f"{word}{index:02d}@example.invalid",
+        f"https://github.com/tinkworks/tot/issues/{1 + number(family, index, 'issue', 100_000)}",
     ][index % 4]
     meta = context(
         family,
@@ -575,11 +634,12 @@ def url_or_email(index):
 
 def slug_sk(index):
     family = "slug_sk"
+    word = tag(family, index, 5)
     value = [
-        f"sk-scikit-learn-2024-{index:02d}-01-release-notes",
-        f"sk-ml-pipeline-2024-{index:02d}-01-announcement",
-        f"sk-learn-{index:02d}-docs",
-        f"sk-kubernetes-operator-2024-{index:02d}-draft",
+        f"sk-scikit-learn-2024-{index:02d}-{word}-release-notes",
+        f"sk-ml-pipeline-2024-{index:02d}-{word}-announcement",
+        f"sk-learn-{word}-{index:02d}-docs",
+        f"sk-kubernetes-operator-{word}-2024-{index:02d}-draft",
     ][index % 4]
     meta = context(
         family,
@@ -593,14 +653,20 @@ def slug_sk(index):
 
 def public_key_pem(index):
     family = "public_key_pem"
-    raw = (f"tot example public key {index:02d} ZZZZ ".encode()) * 3
+    raw = (f"tot example public key {tag(family, index)} {index:02d} ZZZZ ".encode()) * 3
     encoded = base64.b64encode(raw).decode()
     lines = [encoded[at : at + 64] for at in range(0, len(encoded), 64)]
     value = "-----BEGIN PUBLIC KEY-----\n" + "\n".join(lines) + "\n-----END PUBLIC KEY-----"
+    names = ["public_key", "server.pem", "certificate"]
+    if index % 2 == 1:
+        # One 64-byte body line of a certificate, as a scanner reading a diff line by line sees it:
+        # standard base64 of stream bytes, with no name.
+        value = base64.b64encode(raw_bytes(family, index, "der", 48)).decode()
+        names = []
     meta = context(
         family,
         index,
-        names=["public_key", "server.pem", "certificate"],
+        names=names,
         paths=["certs/server.pub.pem", "keys/public.pem", "docs/keys.md"],
         surroundings=["public key for signature verification", "certificate bundled with the client"],
     )
@@ -609,13 +675,14 @@ def public_key_pem(index):
 
 def hex_color_and_numbers(index):
     family = "hex_color_and_numbers"
+    n = number(family, index, "n", 1_000_000)
     value = [
-        "#1a2b3c",
-        f"123{index:03d}",
-        "3.14159265358979",
-        f"v2.{index}.4",
-        f"{index * 10 + 5}%",
-        f"0x{index:04x}",
+        f"#{n:06x}",
+        f"{n % 100_000}",
+        f"{n % 10}.{number(family, index, 'fraction', 10**14):014d}",
+        f"v{n % 10}.{n // 10 % 100}.{n // 1000 % 100}",
+        f"{n % 1000}.{n // 1000 % 100:02d}%",
+        f"0x{n % 4096:06x}",
     ][index % 6]
     meta = context(
         family,
@@ -629,11 +696,12 @@ def hex_color_and_numbers(index):
 
 def test_fixture_text(index):
     family = "test_fixture_text"
+    word = tag(family, index, 5)
     value = [
-        f"placeholder value {index:02d}",
-        f"example fixture text {index:02d}",
-        "not a real key",
-        f"dummy entry number {index:02d}",
+        f"placeholder value {word} {index:02d}",
+        f"example fixture text {word} {index:02d}",
+        f"not a real key ({word})",
+        f"dummy entry {word} number {index:02d}",
     ][index % 4]
     meta = context(
         family,
@@ -652,7 +720,7 @@ def test_fixture_text(index):
 
 def lockfile_hash(index):
     family = "lockfile_hash"
-    digest = hashlib.sha512(f"tot-example-lockfile-{index}".encode()).digest()
+    digest = hashlib.sha512(seeded("lockfile", index)).digest()
     kind = index % 4
     if kind == 0:
         value = "sha512-" + base64.b64encode(digest).decode()
@@ -660,7 +728,7 @@ def lockfile_hash(index):
         value = "10c0/" + digest.hex()
     else:
         count = 4 + number(family, index, "count", 46)
-        hashes = [hashlib.sha256(f"tot-example-lockfile-{index}-{n}".encode()).hexdigest() for n in range(count)]
+        hashes = [hashlib.sha256(seeded(f"lockfile-{n}", index)).hexdigest() for n in range(count)]
         value = (",".join if kind == 2 else " ".join)(("sha256:" if kind == 2 else "--hash=sha256:") + h for h in hashes)
     meta = context(
         family,
@@ -677,9 +745,9 @@ def lockfile_hash(index):
 def sri_hash(index):
     family = "sri_hash"
     digests = [
-        "sha256-" + base64.b64encode(hashlib.sha256(f"tot-example-sri-{index}".encode()).digest()).decode(),
-        "sha384-" + base64.b64encode(hashlib.sha384(f"tot-example-sri-{index}".encode()).digest()).decode(),
-        "sha512-" + base64.b64encode(hashlib.sha512(f"tot-example-sri-{index}".encode()).digest()).decode(),
+        "sha256-" + base64.b64encode(hashlib.sha256(seeded("sri", index)).digest()).decode(),
+        "sha384-" + base64.b64encode(hashlib.sha384(seeded("sri", index)).digest()).decode(),
+        "sha512-" + base64.b64encode(hashlib.sha512(seeded("sri", index)).digest()).decode(),
     ]
     value = " ".join(digests) if index % 4 == 3 else digests[index % 3]
     meta = context(
@@ -707,10 +775,9 @@ def long_base64_data(index):
         family,
         index,
         names=["data", "content", "payload", "font", "wasm", "snapshot", "blob"],
-        prefixes=['"data": "', '"content": "', 'const WASM = "'],
+        prefixes=['"data": "', "content = ", 'const WASM = "', "FONT_DATA=", "blob: "],
         paths=["assets/fonts.json", "web/src/wasm.ts", "tests/fixtures/snapshot.json", "src/assets.rs", "docs/image.md"],
         surroundings=["embedded font so the page renders offline", "gzipped snapshot of the fixture"],
-        always_path=True,
     )
     return example(f"n-{family}-{index:02d}", value, "not_secret", meta)
 
@@ -720,7 +787,7 @@ def uuid_list(index):
     count = 8 + number(family, index, "count", 100)
     ids = []
     for n in range(count):
-        hx = hashlib.sha256(f"tot-example-uuid-list-{index}-{n}".encode()).hexdigest()
+        hx = hashlib.sha256(seeded(f"uuid-list-{n}", index)).hexdigest()
         ids.append(f"{hx[0:8]}-{hx[8:12]}-4{hx[13:16]}-a{hx[17:20]}-{hx[20:32]}")
     value = [",", ", ", " ", ";"][index % 4].join(ids)
     meta = context(
@@ -730,7 +797,6 @@ def uuid_list(index):
         prefixes=['"ids": "', 'ids = "', "ALLOWED_IDS="],
         paths=["config/allowlist.toml", "tests/fixtures/users.json", "src/seed.rs", "docs/accounts.md"],
         surroundings=["accounts allowed into the beta", "request ids from the access log"],
-        always_path=True,
     )
     return example(f"n-{family}-{index:02d}", value, "not_secret", meta)
 
@@ -765,6 +831,33 @@ def data_uri(index):
     return example(f"n-{family}-{index:02d}", value, "not_secret", meta)
 
 
+def quoted_hex_data(index):
+    """Bytes written out in a quoted literal with no word for a secret (#111): DER or a hex dump
+    in a test fixture (hex of 16 to 256 stream bytes), text as upper-case hex, or one 64-byte
+    base64 line of a certificate body with no prefix, as a scanner reading a diff sees it."""
+    family = "quoted_hex_data"
+    if index % 4 == 3:
+        value = base64.b64encode(raw_bytes(family, index, "der", 48)).decode()
+        prefixes = []
+    else:
+        value = raw_bytes(family, index, "bytes", 16 + number(family, index, "length", 241)).hex()
+        if index % 4 == 1:
+            # Text written out as upper-case hex, as a tool's recorded output can be.
+            text = f"com.example.{tag(family, index, 6)}.desktop|kTCCService{tag(family, index, 5).capitalize()}"
+            value = text.encode().hex().upper()
+        prefixes = ['  "der": "', '  "stdout": "', '    b: "', 'const BYTES: &str = "', "        hex!(\""]
+    meta = context(
+        family,
+        index,
+        prefixes=prefixes,
+        paths=["tests/fixtures/cert.json", "contract/cases/inspect/calls.json", "crates/x509/src/tests.rs", "certs/ca.pem"],
+        surroundings=["DER of the test certificate", "recorded output of the command"],
+    )
+    if prefixes:
+        meta["prefix"] = pick(family, index, "prefix", prefixes)
+    return example(f"n-{family}-{index:02d}", value, "not_secret", meta)
+
+
 NEGATIVES = [
     sha256_digest,
     md5_sha1,
@@ -783,6 +876,7 @@ NEGATIVES = [
     long_base64_data,
     uuid_list,
     data_uri,
+    quoted_hex_data,
 ]
 
 
@@ -852,13 +946,64 @@ def write(out):
     return dataset_id, len(examples)
 
 
+def edit_distance_at_most(a, b, limit):
+    """True when `a` and `b` are at most `limit` single-character edits apart (banded Levenshtein)."""
+    if abs(len(a) - len(b)) > limit:
+        return False
+    previous = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        current = [i] + [limit + 1] * len(b)
+        for j in range(max(1, i - limit), min(len(b), i + limit) + 1):
+            current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (ca != b[j - 1]))
+        if min(current) > limit:
+            return False
+        previous = current
+    return previous[len(b)] <= limit
+
+
+def digits_as_zero(value):
+    return "".join("0" if c.isdigit() else c for c in value)
+
+
+def held_out_check(examples):
+    """A held-out set shares no value with the training set (the default seed): fails on any exact
+    overlap, and reports near-duplicates per family on stderr: a training value equal once every
+    digit is 0, or (values under 64 bytes) one or two edits away."""
+    global SEED
+    seed, SEED = SEED, DEFAULT_SEED
+    try:
+        training = build()
+    finally:
+        SEED = seed
+    train_values = {ex["input"] for ex in training}
+    exact = [ex["id"] for ex in examples if ex["input"] in train_values]
+    if exact:
+        raise SystemExit(f"--seed {seed}: {len(exact)} values equal a training value: {', '.join(exact[:10])}")
+    shapes = {digits_as_zero(v) for v in train_values}
+    short = [v for v in train_values if len(v.encode()) < 64]
+    near = {}
+    for ex in examples:
+        value = ex["input"]
+        close = digits_as_zero(value) in shapes or (
+            len(value.encode()) < 64 and any(edit_distance_at_most(value, t, 2) for t in short)
+        )
+        if close:
+            family = ex["meta"]["source"]
+            near[family] = near.get(family, 0) + 1
+    total = sum(near.values())
+    detail = ", ".join(f"{family} {n}" for family, n in sorted(near.items())) or "none"
+    print(f"held out against {DEFAULT_SEED}: 0 exact overlaps; {total} near-duplicates ({detail})", file=sys.stderr)
+
+
 def main():
     global SEED
     parser = argparse.ArgumentParser(description="Generate datasets/secret-vs-not (issue #9).")
     parser.add_argument("out", nargs="?", type=Path, default=OUT_DEFAULT)
-    parser.add_argument("--seed", default=SEED, help="another seed writes a held-out set of the same families")
+    parser.add_argument("--seed", default=SEED, help="another seed writes a held-out set of the same families, with no value in common")
     args = parser.parse_args()
     SEED = args.seed
+    if SEED != DEFAULT_SEED:
+        held_out_check(build())
     dataset_id, count = write(args.out)
     print(f"{args.out}: {count} examples, {dataset_id}")
 

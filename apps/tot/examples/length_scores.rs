@@ -9,7 +9,10 @@
 //! a random 43-byte signature) are put in `token = "..."` and classified with the context
 //! `Context::around` gives. Each row prints the mean score and how many erk's default policy
 //! (`DecisionPolicy::DEFAULT`: keep at 0.10 or above, suppress a lower score at confidence 0.75
-//! or more) would suppress. Every token is drawn from a fixed-seed splitmix64 stream: generated,
+//! or more) would suppress. A second table does the same for short tokens, 16 to 64 bytes, in
+//! quoted literals with no secret word in the name (#111): random alphanumeric tokens in
+//! `const BODY: &str = "...";` and `"value": "...",`, and random lower-case hex in
+//! `let token = "...";`. Every token is drawn from a fixed-seed splitmix64 stream: generated,
 //! never a real secret, and the same on every run.
 
 use tot_model::Limits;
@@ -18,6 +21,11 @@ use tot_model::classify::{CONTEXT_BYTES, Classifier, Context};
 const LENGTHS: &[usize] = &[256, 640, 768, 896, 1024, 1280, 2048, 3072, 4096];
 const BASE64URL: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const ALNUM: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+const HEX: &[u8] = b"0123456789abcdef";
+const SHORT_LENGTHS: &[usize] = &[16, 20, 24, 32, 40, 48, 64];
+/// The short-token lines: text before the token, text after it, and the token's alphabet.
+const SHORT_LINES: &[(&str, &str, &[u8])] =
+    &[("    const BODY: &str = \"", "\";", ALNUM), ("  \"value\": \"", "\",", ALNUM), ("    let token = \"", "\";", HEX)];
 /// The most tokens of one kind a row draws: a bound on the run's memory and time.
 const MAX_COUNT: usize = 10_000;
 
@@ -69,8 +77,13 @@ fn jwt(rng: &mut Rng, len: usize) -> String {
 }
 
 fn score(classifier: &Classifier, token: &str) -> anyhow::Result<f64> {
-    let input = format!("token = \"{token}\"");
-    let start = "token = \"".len();
+    score_in(classifier, "token = \"", token, "\"")
+}
+
+/// The score of `token` on the line `before`, `token`, `after`, with the context erk passes.
+fn score_in(classifier: &Classifier, before: &str, token: &str, after: &str) -> anyhow::Result<f64> {
+    let input = format!("{before}{token}{after}");
+    let start = before.len();
     let context = Context::around(input.as_bytes(), start..start + token.len(), "high-entropy", CONTEXT_BYTES);
     Ok(classifier.classify(token.as_bytes(), &context)?.score)
 }
@@ -102,6 +115,24 @@ fn main() -> anyhow::Result<()> {
         }
         let n = count as f64;
         println!("| {len} B | {:.3} | {random_low}/{count} | {:.3} | {jwt_low}/{count} |", random_sum / n, jwt_sum / n);
+    }
+    println!();
+    println!(
+        "| Length | `const BODY: &str = \"…\";` (alphanumeric) | Suppressed | `\"value\": \"…\",` (alphanumeric) | Suppressed | `let token = \"…\";` (hex) | Suppressed |"
+    );
+    println!("| --: | --: | --: | --: | --: | --: | --: |");
+    for &len in SHORT_LENGTHS {
+        let mut row = format!("| {len} B |");
+        for &(before, after, alphabet) in SHORT_LINES {
+            let (mut sum, mut low) = (0.0, 0);
+            for _ in 0..count {
+                let s = score_in(&classifier, before, &rng.chars(alphabet, len), after)?;
+                sum += s;
+                low += usize::from(s < 0.10);
+            }
+            row.push_str(&format!(" {:.3} | {low}/{count} |", sum / count as f64));
+        }
+        println!("{row}");
     }
     Ok(())
 }

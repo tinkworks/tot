@@ -1290,16 +1290,21 @@ fn secret_vs_not_dataset_loads_and_has_a_datasheet() {
         let length = ex.meta.get("length").expect("every example names its length bucket");
         *lengths.entry((ex.label.as_str(), length.as_str())).or_default() += 1;
     }
-    assert_eq!(labels.get("secret"), Some(&320));
-    assert_eq!(labels.get("not_secret"), Some(&340));
-    assert_eq!(sources.len(), 33, "16 secret and 17 not-secret families");
+    assert_eq!(labels.get("secret"), Some(&340));
+    assert_eq!(labels.get("not_secret"), Some(&360));
+    assert_eq!(sources.len(), 35, "17 secret and 18 not-secret families");
     for label in ["secret", "not_secret"] {
         let long = lengths.get(&(label, "1024-4096")).copied().unwrap_or(0);
         assert!(long >= 50, "{label}: {long} examples of 1 to 4 KiB, want 50 or more (#108)");
     }
     assert!(sources.values().all(|n| *n == 20), "{sources:?}");
     assert!(sources.contains_key("other_provider_keys") && sources.contains_key("slug_sk"));
-    assert!(sources.contains_key("long_jwt") && sources.contains_key("lockfile_hash"));
+    assert!(
+        sources.contains_key("long_jwt")
+            && sources.contains_key("lockfile_hash")
+            && sources.contains_key("quoted_token")
+            && sources.contains_key("quoted_hex_data")
+    );
     let datasheet = repo_file("datasets/secret-vs-not/DATASHEET.md");
     assert!(datasheet.contains(&pin), "the datasheet names the version id");
     assert!(datasheet.contains("tools/datasets/gen_secret_vs_not.py"), "and its generator");
@@ -1382,7 +1387,7 @@ fn secret_vs_not_values_stay_below_secret_scanner_shapes() {
         assert_eq!(scanner_shape(value), None, "{id}: {value:?} — {shape:?}", shape = scanner_shape(value));
         checked += 1;
     }
-    assert_eq!(checked, 660);
+    assert_eq!(checked, 700);
     // The rules still catch the exact shapes that tripped push protection in #71.
     for (bad, why) in [
         (concat!("sk_live_", "example000000000000000000000"), "Stripe"),
@@ -1416,7 +1421,7 @@ fn secret_model_eval_reproduces_the_baseline() {
     assert_eq!(printed, baseline["report"], "tot eval reproduces the committed baseline report");
 }
 
-/// The published secret-model numbers (docs/benchmarks.md S1: p50 3.08 µs, 86 k/s on
+/// The published secret-model numbers (docs/benchmarks.md S1: p50 3.46 µs, 82 k/s on
 /// m3max-shared) must not silently rot by an order of magnitude. This test runs in the
 /// unoptimized test profile (local debug p50 about 41 µs and 10 k/s, 2026-12-21, the debug
 /// `bench_secret` example), and CI runners are shared and slower than m3max-shared, so the
@@ -1456,13 +1461,13 @@ fn secret_model_decision_latency_stays_within_the_published_tolerance() {
     }
     ns.sort_unstable();
     let p50 = ns[ns.len() / 2];
-    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is 3.08 µs)");
+    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is 3.46 µs)");
     let t = std::time::Instant::now();
     for i in 0..20_000 {
         let _ = std::hint::black_box(model.decide(std::hint::black_box(&candidates[i % candidates.len()])).expect("decision"));
     }
     let per_sec = 20_000.0 / t.elapsed().as_secs_f64();
-    assert!(per_sec >= 1_500.0, "throughput {per_sec:.0}/s is under the 1.5k/s debug-profile tolerance (published release S1 is 86 k/s)");
+    assert!(per_sec >= 1_500.0, "throughput {per_sec:.0}/s is under the 1.5k/s debug-profile tolerance (published release S1 is 82 k/s)");
 }
 
 /// The library classify seam erk#27 agreed to: an entropy candidate with bounded context gets a
@@ -1543,6 +1548,52 @@ fn long_secret_shaped_tokens_score_above_erks_threshold() {
         let s = score(&random(len));
         assert!(s >= 0.10, "a random {len}-byte base64url token scores {s}, below erk's 0.10");
     }
+}
+
+/// Short secret-shaped tokens in a quoted literal with no secret word stay at or above erk's keep
+/// threshold, 0.10 (#111): random alphanumeric tokens of 16 to 64 bytes in `const BODY: &str =
+/// "...";` and `"value": "...",`, and random hex in `let token = "...";`, each with the context
+/// erk passes. The model before #111's fix suppressed about 70% of them (mean score 0.07 to 0.10)
+/// while main's kept all of them (0.24 to 0.42). The tokens are generated here from a fixed
+/// counter: no committed look-alike, no real secret.
+#[test]
+fn short_tokens_in_neutral_quoted_literals_score_above_erks_threshold() {
+    use tot_model::Limits;
+    use tot_model::classify::{CONTEXT_BYTES, Classifier, Context};
+    const ALNUM: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    const HEX: &[u8] = b"0123456789abcdef";
+    let bytes = std::fs::read(repo_root().join("models/secret.json")).expect("model");
+    let limits = Limits::default();
+    let pin = tot_model::id_of(&bytes, &limits).expect("model id");
+    let classifier = Classifier::load(&bytes, &pin, &limits).expect("classifier");
+    let mut state = 0x0073_686f_7274_u64;
+    let mut random = |alphabet: &[u8], n: usize| -> String {
+        (0..n)
+            .map(|_| {
+                state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                let at = usize::try_from(state >> 33).expect("31 bits") % alphabet.len();
+                char::from(alphabet[at])
+            })
+            .collect()
+    };
+    let lines: [(&str, &str, &[u8]); 3] =
+        [("    const BODY: &str = \"", "\";", ALNUM), ("  \"value\": \"", "\",", ALNUM), ("    let token = \"", "\";", HEX)];
+    let mut low = Vec::new();
+    for len in [16, 20, 24, 32, 40, 48, 64] {
+        for (before, after, alphabet) in lines {
+            for _ in 0..8 {
+                let token = random(alphabet, len);
+                let input = format!("{before}{token}{after}");
+                let range = before.len()..before.len() + token.len();
+                let context = Context::around(input.as_bytes(), range, "high-entropy", CONTEXT_BYTES);
+                let score = classifier.classify(token.as_bytes(), &context).expect("decision").score;
+                if score < 0.10 {
+                    low.push(format!("{input} scores {score:.3}"));
+                }
+            }
+        }
+    }
+    assert!(low.is_empty(), "{} of 168 short tokens score below erk's 0.10:\n{}", low.len(), low.join("\n"));
 }
 
 /// README "Commands" names every `tot` subcommand and no other: a hand-kept table that mirrors the
