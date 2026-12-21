@@ -2234,3 +2234,42 @@ fn a_record_model_of_v1_is_refused_for_v2_records_naming_the_field() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success() && err.contains("field `os` was changed"), "{err}");
 }
+
+/// `tot lanes` (#115) reads campaign directories and a branch map written here (synthetic, no real
+/// record), names a malformed row by file and line without quoting it, and writes a dataset that
+/// tot's reader loads.
+#[test]
+fn tot_lanes_writes_a_dataset_of_lane_outcomes() {
+    let dir = scratch("lanes");
+    let a = dir.join("acme__widgets");
+    let b = dir.join("acme__gears");
+    for d in [&a, &b] {
+        std::fs::create_dir_all(d).expect("campaign dir");
+    }
+    std::fs::write(a.join("lanes.tsv"), "/w\twork/1\t1\tsrc/a.rs\tsonnet\tmerged\n/w\twork/2\t2\tdocs/b.md\topus\tmerged\nsecret-row\n")
+        .expect("lanes");
+    std::fs::write(a.join("reviews.tsv"), "2026-11-01T09:00:00Z\t11\tship\tabc1234\t-\n").expect("reviews");
+    std::fs::write(b.join("lanes.tsv"), "/w\twork/3\t3\tsrc/c.rs\tlocal:sonnet\tabandoned\n").expect("lanes");
+    std::fs::write(dir.join("prs.tsv"), "acme/widgets\twork/1\t11\tmerged\n").expect("prs");
+    let out = dir.join("out");
+    let run = |extra: &[&str]| {
+        let mut args: Vec<std::ffi::OsString> = ["lanes", "--campaign"].map(Into::into).to_vec();
+        args.extend([a.as_os_str().to_owned(), "--campaign".into(), b.as_os_str().to_owned(), "--prs".into(), dir.join("prs.tsv").into()]);
+        args.extend(["--out".into(), out.as_os_str().to_owned()]);
+        args.extend(extra.iter().map(Into::into));
+        std::process::Command::new(env!("CARGO_BIN_EXE_tot")).args(args).output().expect("tot lanes")
+    };
+    let refused = run(&[]);
+    let err = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success() && err.contains("lanes.tsv:3: expected 6"), "{err}");
+    assert!(!err.contains("secret-row") && !out.exists(), "nothing quoted, nothing written: {err}");
+    let done = run(&["--skip-malformed"]);
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    let text = String::from_utf8_lossy(&done.stdout);
+    assert!(text.starts_with("3 rows (1 merged_clean, 1 not_clean, 1 unknown), 1 malformed rows skipped"), "{text}");
+    assert!(String::from_utf8_lossy(&done.stderr).contains("skipped "), "the skipped row is named");
+    let limits = tot_core::dataset::Limits { require_synthetic: false, ..tot_core::dataset::Limits::default() };
+    let ds = tot_core::dataset::load(&out, None, &limits).expect("loads");
+    assert_eq!(ds.manifest().schema.as_ref().map(tot_core::record::Schema::tag).as_deref(), Some("tot-record:lane_outcome/v1"));
+    assert!(!ds.manifest().provenance.synthetic);
+}

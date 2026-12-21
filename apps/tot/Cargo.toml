@@ -22,11 +22,13 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+serde_json.workspace = true
 tot-core.workspace = true
 tot-model.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
+# Property tests (tear-pbt), as in tot-core.
+tear-pbt.workspace = true
 # Scratch directories removed on drop (AGENTS.md, "Tests leave nothing behind").
 tot-testkit.workspace = true
 
