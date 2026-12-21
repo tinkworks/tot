@@ -152,6 +152,69 @@ A record's canonical form sorts its keys, leaves out missing fields, writes numb
 duplicates: a path list is a set. How a record becomes a model's numbers, and how a missing value
 reaches it, is [features.md](features.md#records).
 
+## Lane records
+
+`tot lanes` ([#115](https://github.com/tinkworks/tot/issues/115)) makes a [dataset of
+records](#records) from waaagh orchestrate's campaign state: will a lane on the cheaper model
+(Sonnet) merge with no fix-first review round? The records are the owner's and private: the tool
+reads only the files named on its command line, makes no network call, writes the dataset where
+`--out` says, with `synthetic: false`, and no such dataset enters this repository.
+
+```bash
+tot lanes --campaign <state>/<owner>__<repo> [--campaign ...] [--prs branches.tsv] --out <dir> [--skip-malformed]
+```
+
+It reads, per campaign directory (its name gives the repository, `__` read as `/`):
+
+| File | Rows | What is used |
+| --- | --- | --- |
+| `lanes.tsv` | `worktree branch issues files agent status`, or the same with an ISO time first | one lane per row |
+| `reviews.tsv` | `iso pr verdict head note [session]` | each pull request's review history |
+| `--prs` file | `repo branch pr merged\|closed\|open`, made locally | which pull request a lane's branch opened |
+
+It writes `manifest.json` and `examples.jsonl` with the labeled lanes only, and the `unknown` ones
+(below) to `unlabeled.jsonl` beside them, for a reader of the records; no tot command reads that
+file. Why: `tot eval --positive merged_clean` counts every other label as negative, so an `unknown`
+lane in `examples.jsonl` would be scored, and trained on, as a lane that needed a fix round. The
+manifest's `labels` are `merged_clean` and `not_clean` only, so the reader refuses a row labeled
+`unknown`. The summary line counts all three.
+
+Blank lines and lines starting with `#` are skipped. Any other row that doesn't parse (a column
+count, an issue list that isn't numbers, a verdict outside `ship`, `fix-first`, `rethink`,
+`incomplete`, `fixing`, `repairing`, `repaired`, a time that isn't ISO 8601, a branch mapped
+twice) refuses the input with its file and line; `--skip-malformed` skips it and prints the same.
+Neither quotes the row.
+
+**Record** (`lane_outcome` v1): `repository` (a category of the campaigns given), `issues` (how
+many the lane names), `file_count`, and `files` (paths under the most common top-level parts, at
+most 256). A `-` cell is missing, not zero. The schema's vocabularies come from the input, so two
+runs over different campaigns are different schemas, and a model trained on one refuses the other
+([features.md](features.md#records)).
+
+**Not in the records:** the issue's size, labels and type, and the files the pull request changed
+(the lane's `files` is what the lane was given). They are joined later, locally, from `gh issue
+view --json labels,issueType` and `gh pr view --json files` into the same record; the tool doesn't
+call `gh`.
+
+**Label**, with the reason in `meta.why`:
+
+- The model is read from the agent column, as the word `sonnet` or `opus` and not both. Anything
+  else (`claude`, `local`, a number) is `unknown`: the records don't say which model ran. An Opus
+  lane is `unknown` too: it says nothing about how Sonnet would have done.
+- A Sonnet lane whose pull request merged is `merged_clean` if its review history had no fix round,
+  `not_clean` if it had one, `unknown` if it has no review row. A fix round is a head whose latest
+  verdict is `fix-first` or `rethink` (a `ship` on the same head after a `fix-first` reverses it;
+  a row repeated exactly counts once), a `fix-first` or `rethink` with no head (`-`: nothing ties
+  a later `ship` to it, so it stands) or any `fixing`, `repairing` or `repaired` row.
+- A pull request closed unmerged, or a lane `abandoned` or `closed`, is `not_clean`; an open one,
+  an unfinished lane, and a `merged` or `done` lane with no pull request in the `--prs` map are
+  `unknown`. `lanes.tsv` doesn't name the pull request, so without the map no merged lane is
+  labeled.
+
+`meta` also has the lane's `status`, `model`, `repository`, its time when the row has one, and the
+pull request's number, state, first review time, distinct review rows and `fix_round`: the time
+split of the eval reads `first_review` or `lane_time`.
+
 ## Version id
 
 The id is the SHA-256 of three things, in order:

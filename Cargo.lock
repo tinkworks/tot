@@ -501,6 +501,7 @@ dependencies = [
  "anyhow",
  "clap",
  "serde_json",
+ "tear-pbt",
  "tot-core",
  "tot-model",
  "tot-testkit",
