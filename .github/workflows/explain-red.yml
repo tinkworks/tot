@@ -60,7 +60,7 @@ jobs:
       - id: tools
         # Pinned in ci/tools.txt: what the failed checks it reruns use.
         run: echo "list=$(scripts/ci/tools.sh install-action cargo-nextest cargo-deny cargo-shear)" >> "$GITHUB_OUTPUT"
-      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: ${{ steps.tools.outputs.list }}
       # The pinned 0.4.3 action puts ci-verdict on PATH; its binary.json holds the release.
