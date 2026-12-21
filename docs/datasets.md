@@ -157,7 +157,7 @@ input, and `fuzz/fuzz_targets/dataset_parse.rs` ([fuzzing.md](fuzzing.md)) check
 
 - [`datasets/secret-vs-not/`](../datasets/secret-vs-not/DATASHEET.md), version 1.1.0: the
   synthetic secret-vs-not set for erk's classifier ([#9](https://github.com/tinkworks/tot/issues/9)),
-  700 examples in 35 generator families, values up to 4 KiB long
+  800 examples in 40 generator families, values up to 4 KiB long
   ([#108](https://github.com/tinkworks/tot/issues/108)), with a datasheet. Its generator,
   `tools/datasets/gen_secret_vs_not.py`, writes the files and the id.
 

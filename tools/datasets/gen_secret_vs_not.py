@@ -462,6 +462,105 @@ def quoted_token(index):
     return example(f"s-{family}-{index:02d}", value, "secret", meta)
 
 
+# Passwords where people paste them (#111): in a sentence or a chat line, and on a command line,
+# with no secret word in the line for most. Until these, no password secret sat in prose or after
+# a command, while plain-text and code not-secrets did, and the model suppressed about half of the
+# symbol passwords erk sees in transcripts and shell history. Values are random from the family's
+# stream (12 to 24 bytes of letters, digits and two or more of `!#$%&*?@^~`, as erk's examples), a
+# fifth random alphanumeric, with no marker: a password has no shape a scanner keys on.
+
+PASSWORD_SYMBOLS = "!#$%&*?@^~"
+URL_SYMBOLS = "!$%&*^~-_."
+
+
+def password(family, index, field="password", symbols=PASSWORD_SYMBOLS, least=12, most=24, hexadecimal=False):
+    """A random password from the family's stream: `least` to `most` bytes with a digit, a lower
+    and an upper case letter and two or more of `symbols`, or (every fifth) alphanumeric only, or
+    (with `hexadecimal`, every fifth from the fourth) 32 to 40 hex digits, as `openssl rand -hex`."""
+    if hexadecimal and index % 5 == 3:
+        return chars(family, index, f"{field}:hex", "0123456789abcdef", 32 + number(family, index, f"{field}:hexlength", 9))
+    length = least + number(family, index, f"{field}:length", most - least + 1)
+    alphanumeric = index % 5 == 4
+    alphabet = ALNUM if alphanumeric else ALNUM + symbols
+    n = 0
+    while True:
+        value = chars(family, index, f"{field}:{n}", alphabet, length)
+        kinds = all(any(test(c) for c in value) for test in (str.isdigit, str.islower, str.isupper))
+        if kinds and (alphanumeric or sum(c in symbols for c in value) >= 2):
+            return value
+        n += 1
+
+
+def password_in_text(index):
+    family = "password_in_text"
+    meta = context(
+        family,
+        index,
+        paths=["notes/staging.md", "transcript.log", "docs/onboarding.md"],
+        surroundings=["here are the creds for the staging box", "ping me if it doesn't work", "the vpn one changed again"],
+    )
+    if index % 2 == 0:
+        meta.pop("path", None)  # erk passes no path
+    meta["prefix"] = pick(
+        family,
+        index,
+        "prefix",
+        ["pw ", "log in with ", "it's ", "the password is ", "Use `", "new one: ", "root / ", "try ", "> "],
+    )
+    return example(f"s-{family}-{index:02d}", password(family, index), "secret", meta)
+
+
+def password_on_command_line(index):
+    family = "password_on_command_line"
+    value = password(family, index, hexadecimal=True)
+    prefix = pick(
+        family,
+        index,
+        "prefix",
+        ["mysql -u root -p", "sshpass -p ", "curl -u admin:", "deploy login --password ", "redis-cli -a ", "docker login -u ci -p ", "PGPASSWORD=", "$ psql -W "],
+    )
+    if prefix == "mysql -u root -p":
+        # erk reads `-p<password>` as one word.
+        prefix, value = "mysql -u root ", "-p" + value
+    meta = context(
+        family,
+        index,
+        paths=["scripts/restore.sh", ".bash_history", "Makefile", "transcript.log"],
+        surroundings=["run this on the db host", "then restart the worker"],
+    )
+    meta["prefix"] = prefix
+    return example(f"s-{family}-{index:02d}", value, "secret", meta)
+
+
+def password_in_url(index):
+    """A password in a connection string: alone after `scheme://user:` as erk's entropy detector
+    reads it, or (every third) the whole URL with its host."""
+    family = "password_in_url"
+    scheme, name, host = [
+        ("postgres", "DATABASE_URL", "db.example.invalid:5432/prod"),
+        ("mysql", "MYSQL_DSN", "db.example.invalid:3306/app"),
+        ("redis", "REDIS_URL", "cache.example.invalid:6379/0"),
+        ("amqp", "AMQP_URL", "queue.example.invalid:5672/"),
+        ("mongodb+srv", "MONGO_URI", "cluster0.example.invalid/app"),
+    ][index % 5]
+    secret = password(family, index, symbols=URL_SYMBOLS)
+    user = pick(family, index, "user", ["app", "root", "admin", "svc_" + tag(family, index)])
+    if index % 3 == 2:
+        value = f"{scheme}://{user}:{secret}@{host}"
+        prefix = pick(family, index, "prefix", [f"{name}=", f'"{name.lower()}": "', "url = "])
+    else:
+        value = secret
+        prefix = pick(family, index, "prefix", [f"{scheme}://{user}:", f"{name}={scheme}://{user}:", f"  url: {scheme}://{user}:"])
+    meta = context(
+        family,
+        index,
+        paths=[".env", "config/settings.yaml", "docker-compose.yml"],
+        surroundings=["# backing service connection", "connect to the worker queue"],
+    )
+    meta["prefix"] = prefix
+    return example(f"s-{family}-{index:02d}", value, "secret", meta)
+
+
 POSITIVES = [
     aws_access_key_id,
     github_token,
@@ -480,6 +579,9 @@ POSITIVES = [
     long_key_body,
     long_session_cookie,
     quoted_token,
+    password_in_text,
+    password_on_command_line,
+    password_in_url,
 ]
 
 
@@ -858,6 +960,75 @@ def quoted_hex_data(index):
     return example(f"n-{family}-{index:02d}", value, "not_secret", meta)
 
 
+def symbolic_constant(index):
+    """Values with symbols in code that are no secret (#111), so the password families do not make
+    every symbol a secret's: a 64-bit hex constant as a hash or RNG mixes it (`0x9E37…_u64`), and a
+    password hash in PHC form (`$argon2id$v=19$m=…$salt$hash`) or the part of it after the
+    parameters' last comma, as a scanner cuts it, with the salt and hash from the family's stream."""
+    family = "symbolic_constant"
+    if index % 2 == 0:
+        digits = chars(family, index, "hex", "0123456789ABCDEF", 16)
+        if index % 4 == 2:
+            digits = "_".join(digits[at : at + 4] for at in range(0, 16, 4))
+        value = "0x" + digits + pick(family, index, "suffix", ["_u64", "u64", "", "_u64"])
+        prefixes = [".wrapping_mul(", "const MIX: u64 = ", "z ^= z >> 31; z = z * ", "    seed ^ "]
+    else:
+        salt = b64url(raw_bytes(family, index, "salt", 8 + number(family, index, "saltlen", 9))).replace("-", "+").replace("_", "/")
+        digest = b64url(raw_bytes(family, index, "hash", 32)).replace("-", "+").replace("_", "/")
+        m, t = pick(family, index, "m", ["64", "19456", "65536"]), pick(family, index, "t", ["1", "2", "3"])
+        if index % 4 == 1:
+            value = f"p=1${salt}${digest}"
+            prefixes = [f'"$argon2id$v=19$m={m},t={t},', f'    const HASH: &str = "$argon2id$v=19$m={m},t={t},']
+        else:
+            value = f"$argon2id$v=19$m={m},t={t},p=1${salt}${digest}"
+            prefixes = ['    let stored = "', '  "password_hash": "', "hash = "]
+    meta = context(
+        family,
+        index,
+        paths=["src/rng.rs", "crates/accounts/src/password.rs", "tests/fixtures/users.json"],
+        surroundings=["splitmix64 finalizer", "stored hash of the test password"],
+    )
+    meta["prefix"] = pick(family, index, "prefix", prefixes)
+    return example(f"n-{family}-{index:02d}", value, "not_secret", meta)
+
+
+WORDS = [
+    "hello", "world", "reset", "staging", "the", "build", "google", "sso", "fine", "later", "deploy",
+    "admin", "review", "please", "thanks", "release", "notes", "merge", "main", "branch", "friday",
+    "tomorrow", "lunch", "docs", "ready", "again", "forgot", "manager", "vault", "rotate",
+]
+
+
+def words_in_text(index):
+    """Ordinary words and short phrases in the lines the password families use (#111): after
+    `pw `, `log in with `, on a command line or in a quoted literal, so a prose or command-line
+    prefix alone does not make a value a secret, as `message = "hello world"` is not."""
+    family = "words_in_text"
+    count = 1 + number(family, index, "count", 3)
+    picked = [pick(family, index, f"word:{n}", WORDS) for n in range(count)]
+    joiner = pick(family, index, "joiner", [" ", " ", "-", "_", ""])
+    value = joiner.join(picked)
+    if index % 4 == 1:
+        value = value.capitalize()
+    if index % 5 == 2:
+        value += pick(family, index, "end", ["!", "?", ".", "2", "s"])
+    meta = context(
+        family,
+        index,
+        paths=["notes/staging.md", "transcript.log", "src/messages.rs"],
+        surroundings=["ping me if it doesn't work", "ordinary prose from a pull request"],
+    )
+    meta["prefix"] = pick(
+        family,
+        index,
+        "prefix",
+        ["pw ", "log in with ", "it's ", "Use `", "try ", "> ", "deploy login --user ", 'message = "', '  "title": "', "    check(\""],
+    )
+    if index % 2 == 0:
+        meta.pop("path", None)
+    return example(f"n-{family}-{index:02d}", value, "not_secret", meta)
+
+
 NEGATIVES = [
     sha256_digest,
     md5_sha1,
@@ -877,6 +1048,8 @@ NEGATIVES = [
     uuid_list,
     data_uri,
     quoted_hex_data,
+    symbolic_constant,
+    words_in_text,
 ]
 
 
@@ -993,6 +1166,32 @@ def held_out_check(examples):
     total = sum(near.values())
     detail = ", ".join(f"{family} {n}" for family, n in sorted(near.items())) or "none"
     print(f"held out against {DEFAULT_SEED}: 0 exact overlaps; {total} near-duplicates ({detail})", file=sys.stderr)
+    same = template_neighbors(examples, training)
+    detail = ", ".join(f"{family} {n}" for family, n in sorted(same.items())) or "none"
+    print(f"  {sum(same.values())} of {len(examples)} have a same-template neighbor ({detail})", file=sys.stderr)
+
+
+def template_neighbors(examples, training, at_least=0.85, head=256):
+    """Per family, how many held-out values have a training value of the same family with a
+    difflib ratio of `at_least` or more over their first `head` bytes: the same template with
+    other tagged letters or digits (`hunter2-example-abcd` against `hunter2-example-wxyz`), which
+    the edit-distance check above lets through."""
+    import difflib
+
+    by_family = {}
+    for ex in training:
+        by_family.setdefault(ex["meta"]["source"], []).append(ex["input"][:head])
+    same = {}
+    for ex in examples:
+        family, value = ex["meta"]["source"], ex["input"][:head]
+        matcher = difflib.SequenceMatcher(None, autojunk=False)
+        matcher.set_seq2(value)
+        for other in by_family.get(family, []):
+            matcher.set_seq1(other)
+            if matcher.real_quick_ratio() >= at_least and matcher.quick_ratio() >= at_least and matcher.ratio() >= at_least:
+                same[family] = same.get(family, 0) + 1
+                break
+    return same
 
 
 def main():

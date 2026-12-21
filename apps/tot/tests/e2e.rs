@@ -1290,9 +1290,9 @@ fn secret_vs_not_dataset_loads_and_has_a_datasheet() {
         let length = ex.meta.get("length").expect("every example names its length bucket");
         *lengths.entry((ex.label.as_str(), length.as_str())).or_default() += 1;
     }
-    assert_eq!(labels.get("secret"), Some(&340));
-    assert_eq!(labels.get("not_secret"), Some(&360));
-    assert_eq!(sources.len(), 35, "17 secret and 18 not-secret families");
+    assert_eq!(labels.get("secret"), Some(&400));
+    assert_eq!(labels.get("not_secret"), Some(&400));
+    assert_eq!(sources.len(), 40, "20 secret and 20 not-secret families");
     for label in ["secret", "not_secret"] {
         let long = lengths.get(&(label, "1024-4096")).copied().unwrap_or(0);
         assert!(long >= 50, "{label}: {long} examples of 1 to 4 KiB, want 50 or more (#108)");
@@ -1304,6 +1304,8 @@ fn secret_vs_not_dataset_loads_and_has_a_datasheet() {
             && sources.contains_key("lockfile_hash")
             && sources.contains_key("quoted_token")
             && sources.contains_key("quoted_hex_data")
+            && sources.contains_key("password_in_text")
+            && sources.contains_key("password_on_command_line")
     );
     let datasheet = repo_file("datasets/secret-vs-not/DATASHEET.md");
     assert!(datasheet.contains(&pin), "the datasheet names the version id");
@@ -1387,7 +1389,7 @@ fn secret_vs_not_values_stay_below_secret_scanner_shapes() {
         assert_eq!(scanner_shape(value), None, "{id}: {value:?} — {shape:?}", shape = scanner_shape(value));
         checked += 1;
     }
-    assert_eq!(checked, 700);
+    assert_eq!(checked, 800);
     // The rules still catch the exact shapes that tripped push protection in #71.
     for (bad, why) in [
         (concat!("sk_live_", "example000000000000000000000"), "Stripe"),
@@ -1421,7 +1423,7 @@ fn secret_model_eval_reproduces_the_baseline() {
     assert_eq!(printed, baseline["report"], "tot eval reproduces the committed baseline report");
 }
 
-/// The published secret-model numbers (docs/benchmarks.md S1: p50 3.46 µs, 82 k/s on
+/// The published secret-model numbers (docs/benchmarks.md S1: p50 3.17 µs, 94 k/s on
 /// m3max-shared) must not silently rot by an order of magnitude. This test runs in the
 /// unoptimized test profile (local debug p50 about 41 µs and 10 k/s, 2026-12-21, the debug
 /// `bench_secret` example), and CI runners are shared and slower than m3max-shared, so the
@@ -1461,13 +1463,13 @@ fn secret_model_decision_latency_stays_within_the_published_tolerance() {
     }
     ns.sort_unstable();
     let p50 = ns[ns.len() / 2];
-    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is 3.46 µs)");
+    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is 3.17 µs)");
     let t = std::time::Instant::now();
     for i in 0..20_000 {
         let _ = std::hint::black_box(model.decide(std::hint::black_box(&candidates[i % candidates.len()])).expect("decision"));
     }
     let per_sec = 20_000.0 / t.elapsed().as_secs_f64();
-    assert!(per_sec >= 1_500.0, "throughput {per_sec:.0}/s is under the 1.5k/s debug-profile tolerance (published release S1 is 82 k/s)");
+    assert!(per_sec >= 1_500.0, "throughput {per_sec:.0}/s is under the 1.5k/s debug-profile tolerance (published release S1 is 94 k/s)");
 }
 
 /// The library classify seam erk#27 agreed to: an entropy candidate with bounded context gets a
@@ -1594,6 +1596,160 @@ fn short_tokens_in_neutral_quoted_literals_score_above_erks_threshold() {
         }
     }
     assert!(low.is_empty(), "{} of 168 short tokens score below erk's 0.10:\n{}", low.len(), low.join("\n"));
+}
+
+/// The lines erk scans passwords and tokens in, as (name, text before the candidate, the part of the
+/// candidate before the value, text after it, the value kinds tried in it). `-p` belongs to the
+/// candidate: erk reads `-p<password>` as one word.
+const ERK_SHAPES: &[(&str, &str, &str, &str, &[ShapeValue])] = {
+    use ShapeValue::{Alnum, AlnumLong, Hex, Symbols};
+    const ALL: &[ShapeValue] = &[Symbols, Alnum, AlnumLong, Hex];
+    &[
+        ("prose `pw <v>`", "pw ", "", "", ALL),
+        ("prose `log in with <v> …`", "log in with ", "", " for the staging box", ALL),
+        ("prose `it's <v> i think`", "it's ", "", " i think", ALL),
+        ("prose `the password is <v>`", "the password is ", "", " until friday", ALL),
+        ("markdown `` `<v>` ``", "Use `", "", "` to sign in.", ALL),
+        ("cli `mysql -p<v>`", "mysql -u root ", "-p", " app", ALL),
+        ("cli `curl -u user:<v>`", "curl -u admin:", "", " https://api.example.invalid/v1/status", ALL),
+        ("cli `--password <v>`", "deploy login --user ci --password ", "", "", ALL),
+        ("cli `sshpass -p <v>`", "sshpass -p ", "", " ssh deploy@build.example.invalid", ALL),
+        ("conn `postgres://u:<v>@h/db`", "postgres://app:", "", "@db.example.invalid/prod", ALL),
+        ("conn `DATABASE_URL=…`", "DATABASE_URL=mysql://root:", "", "@127.0.0.1:3306/app", ALL),
+        ("env `PW=<v>`", "PW=", "", "", ALL),
+        ("env `export DB_PASSWORD=<v>`", "export DB_PASSWORD=", "", "", ALL),
+        ("yaml `password: <v>`", "  password: ", "", "", ALL),
+        ("yaml `value: <v>`", "  value: ", "", "", ALL),
+        ("json `\"password\": \"<v>\"`", "  \"password\": \"", "", "\",", ALL),
+        ("json `\"value\": \"<v>\"`", "  \"value\": \"", "", "\",", ALL),
+        ("toml `password = \"<v>\"`", "password = \"", "", "\"", ALL),
+        ("toml `body = \"<v>\"`", "body = \"", "", "\"", ALL),
+        ("rust `let password = \"<v>\"`", "    let password = \"", "", "\";", ALL),
+        ("rust `const BODY: &str = \"<v>\"`", "    const BODY: &str = \"", "", "\";", ALL),
+        ("rust `let token = \"<v>\"`", "    let token = \"", "", "\";", ALL),
+        ("python `PASSWORD = '<v>'`", "    PASSWORD = '", "", "'", ALL),
+        ("python `check('<v>')`", "    check('", "", "')", ALL),
+        ("js `const password = \"<v>\"`", "const password = \"", "", "\";", ALL),
+        ("js `fetch(…, { body: \"<v>\" })`", "  fetch(url, { body: \"", "", "\" });", ALL),
+        ("bare `<v>`", "", "", "", ALL),
+    ]
+};
+
+/// What a value of an [`ERK_SHAPES`] line is: a password with symbols (14 to 24 bytes, two or more
+/// of `!#$%&*?@^~`, as erk's own examples), a random alphanumeric token, short (20 to 24 bytes, erk's
+/// base64 minimum is 20) or long (32 to 64), or lower-case hex (32 to 64, erk's hex minimum is 32).
+#[derive(Clone, Copy, Debug)]
+enum ShapeValue {
+    Symbols,
+    Alnum,
+    AlnumLong,
+    Hex,
+}
+
+/// erk's examples of passwords its entropy detector redacts, in the lines erk shows them in
+/// (erk crates/erk-scan/src/entropy.rs and entropy/tests.rs, as (before, candidate, after)).
+const ERK_EXAMPLE_PASSWORDS: &[(&str, &str, &str)] = &[
+    ("//!   was a hit, for passwords such as `", "x7$Kq!2@pL#9vZm4", "` and `qIoK.Ri?vlL5=Xs`; the word must hold"),
+    ("//!   was a hit, for passwords such as `x7$Kq!2@pL#9vZm4` and `", "qIoK.Ri?vlL5=Xs", "`; the word must hold"),
+    ("//! is read whole as a password too (`", "x7(Kq!2@pL,9vZm4", "`), when it has two of `!#$%&*?@^~` and none of"),
+    ("pw ", "xK9#mQ2$vL7!pR4@wZ", ""),
+];
+
+/// How many more of a shape's 100 values the committed model may suppress than the model before #108.
+const SHAPE_TOLERANCE: usize = 3;
+
+/// No line shape erk scans loses secrets to the classifier (#111): for each of [`ERK_SHAPES`] and
+/// each kind of value, 100 values drawn here from a fixed counter are scored with the context erk
+/// passes, and the committed model may suppress (score below erk's 0.10) at most
+/// [`SHAPE_TOLERANCE`] more of them than the model before #108 (`tests/models/secret-1.0.0.json`,
+/// `sha256:a9045641…`, committed as the reference). Each fix pass of #111 moved a regression to a
+/// context nothing measured (quoted tokens, then plain-text passwords at about half suppressed);
+/// this covers the contexts erk exists for. erk's own example passwords must score 0.10 or more.
+/// The values are generated, so no committed look-alike and no real secret.
+#[test]
+fn secret_model_suppresses_no_erk_shape_more_than_the_model_before_108() {
+    use tot_model::Limits;
+    use tot_model::classify::{CONTEXT_BYTES, Classifier, Context};
+    const ALNUM: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    const SYMBOLS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&*?@^~";
+    const HEX: &[u8] = b"0123456789abcdef";
+    const PER_SHAPE: usize = 100;
+    let load = |path: &str| {
+        let bytes = std::fs::read(repo_root().join(path)).expect("model");
+        let limits = Limits::default();
+        let pin = tot_model::id_of(&bytes, &limits).expect("model id");
+        Classifier::load(&bytes, &pin, &limits).expect("classifier")
+    };
+    let (before, now) = (load("apps/tot/tests/models/secret-1.0.0.json"), load("models/secret.json"));
+    let score = |classifier: &Classifier, input: &str, range: std::ops::Range<usize>| {
+        let context = Context::around(input.as_bytes(), range.clone(), "high-entropy", CONTEXT_BYTES);
+        classifier.classify(&input.as_bytes()[range], &context).expect("decision").score
+    };
+    let mut state = 0x0065_726b_7368_6170_u64;
+    let mut next = |below: usize| {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(state >> 33).expect("31 bits") % below
+    };
+    let mut value = |kind: ShapeValue| loop {
+        let (alphabet, len) = match kind {
+            ShapeValue::Symbols => (SYMBOLS, 14 + next(11)),
+            ShapeValue::Alnum => (ALNUM, 20 + next(5)),
+            ShapeValue::AlnumLong => (ALNUM, 32 + next(33)),
+            ShapeValue::Hex => (HEX, 32 + next(33)),
+        };
+        let v: String = (0..len).map(|_| char::from(alphabet[next(alphabet.len())])).collect();
+        let has = |f: fn(&u8) -> bool| v.as_bytes().iter().any(f);
+        let ok = match kind {
+            ShapeValue::Symbols => {
+                v.bytes().filter(|b| b"!#$%&*?@^~".contains(b)).count() >= 2
+                    && has(u8::is_ascii_digit)
+                    && has(u8::is_ascii_lowercase)
+                    && has(u8::is_ascii_uppercase)
+            }
+            ShapeValue::Alnum | ShapeValue::AlnumLong => {
+                has(u8::is_ascii_digit) && has(u8::is_ascii_lowercase) && has(u8::is_ascii_uppercase)
+            }
+            ShapeValue::Hex => has(u8::is_ascii_digit) && has(u8::is_ascii_lowercase),
+        };
+        if ok {
+            break v;
+        }
+    };
+    let mut table = String::from("shape | value | suppressed before #108 | suppressed now\n");
+    let mut worse = Vec::new();
+    for (name, head, lead, tail, kinds) in ERK_SHAPES {
+        for kind in *kinds {
+            let (mut was, mut is) = (0, 0);
+            for _ in 0..PER_SHAPE {
+                let input = format!("{head}{lead}{}{tail}", value(*kind));
+                let range = head.len()..input.len() - tail.len();
+                was += usize::from(score(&before, &input, range.clone()) < 0.10);
+                is += usize::from(score(&now, &input, range) < 0.10);
+            }
+            let row = format!("{name} | {kind:?} | {was} | {is}");
+            table.push_str(&row);
+            table.push('\n');
+            if is > was + SHAPE_TOLERANCE {
+                worse.push(row);
+            }
+        }
+    }
+    eprintln!("{table}");
+    let mut low = Vec::new();
+    for (head, candidate, tail) in ERK_EXAMPLE_PASSWORDS {
+        let input = format!("{head}{candidate}{tail}");
+        let s = score(&now, &input, head.len()..head.len() + candidate.len());
+        if s < 0.10 {
+            low.push(format!("{candidate} in {input:?} scores {s:.3}"));
+        }
+    }
+    assert!(
+        worse.is_empty(),
+        "{} shapes lose more than {SHAPE_TOLERANCE} of {PER_SHAPE} values to the classifier against the model before #108:\n{}",
+        worse.len(),
+        worse.join("\n")
+    );
+    assert!(low.is_empty(), "erk's example passwords score below its 0.10:\n{}", low.join("\n"));
 }
 
 /// README "Commands" names every `tot` subcommand and no other: a hand-kept table that mirrors the

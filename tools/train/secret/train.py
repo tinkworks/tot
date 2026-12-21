@@ -24,12 +24,12 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 RECIPE = (
-    "logistic regression on standardized features, Adam lr=0.05, 2000 epochs, L2=0.003; "
+    "logistic regression on standardized features, Adam lr=0.05, 2000 epochs, L2=0.001; "
     "pure Python, deterministic; tools/train/secret/train.py"
 )
 EPOCHS = 2000
 LEARNING_RATE = 0.05
-L2 = 0.003
+L2 = 0.001
 BETA1 = 0.9
 BETA2 = 0.999
 EPS = 1e-8

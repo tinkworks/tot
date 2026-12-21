@@ -107,7 +107,7 @@ non-hermetic build, and whether small nets are needed at all.
 
 ## The secret classifier
 
-`models/secret.json` (id `sha256:06e5a922…`, docs/recipes/secret.md) on the 700-example
+`models/secret.json` (id `sha256:5c3eb4ea…`, docs/recipes/secret.md) on the 800-example
 `datasets/secret-vs-not` version 1.1.0: `bench/secret/run.py` builds the release
 `bench_secret` example and runs five warm rounds (per-decision latency measured on each call,
 throughput over the same 20,000 decisions, peak RSS under `/usr/bin/time -l`), five rounds
@@ -116,7 +116,7 @@ through the host-facing `Classifier::classify(candidate, context)` API
 decision, print, exit). The S1 warm per-decision path is `StringModel::decide` on a prepared
 `Candidate`: feature extraction plus the linear model decision; S3 adds the erk-seam context
 mapping and candidate copy. Values are medians over 5 runs, with the range; load is the
-1-minute load average during the rounds. On a shared machine (load 9.1–10.7 here) latency
+1-minute load average during the rounds. On a shared machine (load 4.8–6.6 here, run alone) latency
 numbers are upper-leaning. Version 1.1.0 of the dataset added values of 256 bytes to 4 KiB
 (#108), and extraction costs about 8 ns a byte, so p99 and throughput over the dataset moved from
 5.54 µs and 402 k/s (2026-12-16, version 1.0.0) to the values below; a decision on a value of a
@@ -124,9 +124,9 @@ given length costs what it did.
 
 | Row | Measure | Value | p99 | 1 row a call | Peak RSS | Runs (range) | Load | Date | Machine | Command |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| S1 | `secret.json`: p50 latency of one decision (features + linear model, warm) | 3.46 µs | 79 µs | 82 k/s (60 k/s–84 k/s) | 6.4 MiB | 5 (3.42 µs–4.79 µs) | 9.6–10.1 | 2026-12-21 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
-| S2 | `secret.json`: cold start (process launch, model load, one decision) | 4.51 ms | — | — | 2.0 MiB | 5 (2.69 ms–6.57 ms) | 9.1–10.1 | 2026-12-21 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
-| S3 | `secret.json`: p50 latency of `classify(candidate, context)` (erk seam: context map + features + linear model, warm) | 3.58 µs | 79 µs | 82 k/s (81 k/s–86 k/s) | 6.7 MiB | 5 (3.42 µs–3.62 µs) | 9.6–10.7 | 2026-12-21 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
+| S1 | `secret.json`: p50 latency of one decision (features + linear model, warm) | 3.17 µs | 76 µs | 94 k/s (92 k/s–94 k/s) | 6.3 MiB | 5 (3.17 µs–3.21 µs) | 4.8–6.6 | 2026-12-21 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
+| S2 | `secret.json`: cold start (process launch, model load, one decision) | 2.66 ms | — | — | 2.0 MiB | 5 (2.42 ms–2.74 ms) | 4.8–6.6 | 2026-12-21 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
+| S3 | `secret.json`: p50 latency of `classify(candidate, context)` (erk seam: context map + features + linear model, warm) | 3.46 µs | 77 µs | 92 k/s (91 k/s–93 k/s) | 6.6 MiB | 5 (3.42 µs–3.54 µs) | 4.8–6.4 | 2026-12-21 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
 
 A regression in S1 fails CI: `secret_model_decision_latency_stays_within_the_published_tolerance`
 in `apps/tot/tests/e2e.rs` measures 20,000 warm decisions in the unoptimized test profile and
