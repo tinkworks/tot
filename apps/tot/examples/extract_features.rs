@@ -21,7 +21,7 @@ fn main() -> anyhow::Result<()> {
     let dir = std::env::args().nth(1).unwrap_or_else(|| "datasets/secret-vs-not".to_owned());
     let ds = load(&PathBuf::from(&dir), None, &Limits::default())?;
     for ex in ds.examples() {
-        let features = extract(ex.input.as_bytes(), &context(&ex.meta));
+        let features = extract(ex.input.as_deref().unwrap_or_default().as_bytes(), &context(&ex.meta));
         let named: Vec<serde_json::Value> =
             features.iter().map(|(name, value)| serde_json::json!({"name": name, "value": value})).collect();
         let row = serde_json::json!({

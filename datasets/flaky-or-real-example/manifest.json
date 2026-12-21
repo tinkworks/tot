@@ -1,0 +1,77 @@
+{
+  "format": 1,
+  "name": "flaky-or-real-example",
+  "version": "1.0.0",
+  "description": "Synthetic, hand-written records of red tests: was it a flake or a real failure? A small example of a dataset of records, for docs and tests.",
+  "labels": [
+    "flake",
+    "real"
+  ],
+  "provenance": {
+    "source": "hand-written for tot's docs and tests (no real CI history)",
+    "synthetic": true,
+    "license": "CC0-1.0",
+    "labeled_by": "author",
+    "created": "2026-12-20"
+  },
+  "schema": {
+    "name": "flaky_or_real",
+    "version": 1,
+    "fields": [
+      {
+        "name": "rerun_passed",
+        "type": "bool"
+      },
+      {
+        "name": "flake_rate",
+        "type": "number",
+        "default": 0.0
+      },
+      {
+        "name": "duration_ratio",
+        "type": "number"
+      },
+      {
+        "name": "touches_module",
+        "type": "bool",
+        "default": false
+      },
+      {
+        "name": "os",
+        "type": "category",
+        "values": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "encoding": "one_hot"
+      },
+      {
+        "name": "change_size",
+        "type": "category",
+        "values": [
+          "small",
+          "medium",
+          "large"
+        ],
+        "encoding": "ordinal",
+        "default": "small"
+      },
+      {
+        "name": "changed",
+        "type": "paths",
+        "prefixes": [
+          "crates/",
+          "docs/",
+          ".github/"
+        ],
+        "max": 64
+      }
+    ]
+  },
+  "examples": {
+    "file": "examples.jsonl",
+    "count": 24,
+    "id": "sha256:f28a1b321243136f3fc20d9f3056685417b630a3c977955044602808ce38cf5e"
+  }
+}

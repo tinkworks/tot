@@ -54,7 +54,7 @@ fn bench_classify(model_path: &str, dataset_path: &str, start: Instant) -> anyho
         .map(|ex| {
             let before = ex.meta.get("prefix").map_or_else(Vec::new, |v| v.as_bytes().to_vec());
             let after = ex.meta.get("surrounding").map_or_else(Vec::new, |v| v.as_bytes().to_vec());
-            (ex.input.as_bytes().to_vec(), before, after)
+            (ex.input.as_deref().unwrap_or_default().as_bytes().to_vec(), before, after)
         })
         .collect();
     anyhow::ensure!(!cases.is_empty(), "dataset has no examples");
@@ -121,7 +121,8 @@ fn main() -> anyhow::Result<()> {
     }
     let dataset_path = args.get(1).map_or("datasets/secret-vs-not", String::as_str);
     let ds = load_dataset(Path::new(dataset_path), None, &Limits::default()).with_context(|| format!("dataset {dataset_path}"))?;
-    let candidates: Vec<Candidate> = ds.examples().iter().map(|ex| Candidate::new(ex.input.as_bytes(), &context(&ex.meta))).collect();
+    let candidates: Vec<Candidate> =
+        ds.examples().iter().map(|ex| Candidate::new(ex.input.as_deref().unwrap_or_default().as_bytes(), &context(&ex.meta))).collect();
     anyhow::ensure!(!candidates.is_empty(), "dataset has no examples");
     let load_us = start.elapsed().as_micros();
 

@@ -23,10 +23,14 @@ Loads a model file ([model-format.md](model-format.md)) and a dataset, its direc
 Each example's `input` is the candidate value and the reserved `meta` keys `name`, `prefix`,
 `path` and `surrounding` are its context ([datasets.md](datasets.md#feature-context)); the
 features are `tot_model::features` ([features.md](features.md)), scored through a
-`StringModel`.
+`StringModel`. In a dataset of records (a manifest with a `schema`,
+[datasets.md](datasets.md#records)) each example's `record` is scored instead, through a
+`RecordModel` ([features.md](features.md#records)).
 
 - The model must read tot's string features (`features::fits`): any other is refused, saying why
-  (another feature count, another name, no `features` tag). It is pinned to its own id, which the
+  (another feature count, another name, no `features` tag). For a dataset of records it must have
+  been trained on the dataset's schema and version (`record::fits`): any other is refused, naming
+  the field that was added, removed, changed or moved. It is pinned to its own id, which the
   report names; the dataset is verified against the id in its manifest.
 - `--positive` is required and must be one of the dataset's labels.
 - The dataset's manifest must mark it synthetic (`provenance.synthetic: true`); the loader refuses

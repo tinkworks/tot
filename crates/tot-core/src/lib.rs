@@ -14,6 +14,7 @@ pub mod paginator;
 pub mod quota;
 pub mod random;
 pub mod ratelimit;
+pub mod record;
 pub mod retry;
 pub mod stats;
 pub mod wait;

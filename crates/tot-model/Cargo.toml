@@ -27,6 +27,8 @@ serde.workspace = true
 # fixed point. Declared here too, so the crate does not rely on the workspace line alone.
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror.workspace = true
+# The record schema and its values (`record`), shared with the dataset format.
+tot-core.workspace = true
 
 # docs.rs: document every feature, with feature badges on gated items.
 [package.metadata.docs.rs]

@@ -28,6 +28,7 @@ fn manifest() -> Manifest {
             labeled_by: "props".to_owned(),
             created: "2026-12-15".to_owned(),
         },
+        schema: None,
         examples: Examples {
             file: "examples.jsonl".to_owned(),
             count: 0,
@@ -122,7 +123,8 @@ fn the_version_id_covers_the_header_and_the_examples() {
             .enumerate()
             .map(|(i, (input, pick))| Example {
                 id: format!("e{i}"),
-                input: input.clone(),
+                input: Some(input.clone()),
+                record: None,
                 label: if *pick == 0 { "ham" } else { "spam" }.to_owned(),
                 meta: BTreeMap::new(),
             })
@@ -139,7 +141,7 @@ fn the_version_id_covers_the_header_and_the_examples() {
         prop_assert_ne!(version_id(&other_header, &examples), id, "the header is covered");
         if let Some(first) = examples.first() {
             let mut by_input = examples.clone();
-            by_input[0].input = format!("{}x", first.input);
+            by_input[0].input = Some(format!("{}x", first.input.as_deref().unwrap_or_default()));
             prop_assert_ne!(version_id(&m, &by_input), id, "the examples are covered");
             let mut by_meta = examples.clone();
             by_meta[0].meta.insert("k".to_owned(), "v".to_owned());

@@ -21,6 +21,8 @@ use std::path::Path;
 use ring::digest;
 use serde::{Deserialize, Serialize};
 
+use crate::record::{Record, Schema};
+
 /// The manifest `format` this code reads and writes.
 pub const FORMAT: u32 = 1;
 /// The manifest's file name inside a dataset directory.
@@ -59,13 +61,20 @@ impl Default for Limits {
     }
 }
 
-/// One labeled example. `input` is text; features are derived from it by the model, never stored.
+/// One labeled example: text in `input`, or a [`Record`] in `record` when the manifest has a
+/// schema (with `input` beside it or not). Features are derived from them by the model, never
+/// stored.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Example {
     /// Unique within the dataset.
     pub id: String,
-    pub input: String,
+    /// Required in a dataset without a schema.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
+    /// Required in a dataset with a schema, and refused in one without; it fits the schema.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record: Option<Record>,
     /// One of the manifest's `labels`.
     pub label: String,
     /// Free-form string notes (a slice name, a generator); sorted by key in the canonical form.
@@ -112,6 +121,10 @@ pub struct Manifest {
     /// The closed set of labels; sorted, no duplicates.
     pub labels: Vec<String>,
     pub provenance: Provenance,
+    /// The record schema, for a dataset of records (docs/datasets.md#records). Absent for a
+    /// dataset of strings, whose header and id are then what they were before records existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<Schema>,
     pub examples: Examples,
 }
 
@@ -252,10 +265,17 @@ fn is_id(s: &str) -> bool {
     s.strip_prefix(ID_PREFIX).is_some_and(|h| h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
 }
 
+/// Parses JSON Lines of [`Example`]s of a dataset without a schema: [`parse_examples_with`] and
+/// no schema.
+pub fn parse_examples(bytes: &[u8], labels: &[String], limits: &Limits) -> Result<Vec<Example>, Error> {
+    parse_examples_with(bytes, labels, None, limits)
+}
+
 /// Parses JSON Lines of [`Example`]s. Every line ends in `\n` (a missing final one is accepted),
 /// is valid UTF-8 and one example with a label from `labels`; ids are unique; blank lines are
-/// refused. Reports the first bad line.
-pub fn parse_examples(bytes: &[u8], labels: &[String], limits: &Limits) -> Result<Vec<Example>, Error> {
+/// refused. Without a `schema` every example has an `input` and none a `record`; with one every
+/// example has a `record` that fits it. Reports the first bad line.
+pub fn parse_examples_with(bytes: &[u8], labels: &[String], schema: Option<&Schema>, limits: &Limits) -> Result<Vec<Example>, Error> {
     if bytes.len() > limits.max_bytes {
         return Err(Error::TooLarge { what: "examples file", limit: limits.max_bytes });
     }
@@ -288,6 +308,17 @@ pub fn parse_examples(bytes: &[u8], labels: &[String], limits: &Limits) -> Resul
         if !known.contains(ex.label.as_str()) {
             return fail("label is not in the manifest's labels");
         }
+        match (schema, &ex.record) {
+            (None, Some(_)) => return fail("a record, and the manifest has no schema"),
+            (None, None) if ex.input.is_none() => return fail("missing field `input`"),
+            (Some(s), None) => return fail(&format!("missing field `record` (the manifest's schema is {})", s.tag())),
+            (Some(s), Some(r)) => {
+                if let Err(e) = s.check(r) {
+                    return fail(&format!("record: {e}"));
+                }
+            }
+            (None, None) => {}
+        }
         if !ids.insert(ex.id.clone()) {
             return fail("duplicate id");
         }
@@ -297,13 +328,15 @@ pub fn parse_examples(bytes: &[u8], labels: &[String], limits: &Limits) -> Resul
 }
 
 /// The canonical form: each example as compact JSON with fields in the order `id`, `input`,
-/// `label`, `meta` (keys sorted, `meta` left out when empty), one per line, each ending in `\n`,
-/// in file order. UTF-8, no BOM, strings escaped the way `serde_json` does.
+/// `record`, `label`, `meta` (`input` and `record` left out when absent, record and meta keys
+/// sorted, a record's missing fields left out, `meta` left out when empty), one per line, each
+/// ending in `\n`, in file order. UTF-8, no BOM, strings and numbers written the way `serde_json`
+/// does.
 #[must_use]
 pub fn canonical(examples: &[Example]) -> Vec<u8> {
     let mut out = Vec::new();
     for ex in examples {
-        // Serializing strings and string maps can't fail.
+        // Serializing strings, string maps and records (finite numbers) can't fail.
         if serde_json::to_writer(&mut out, ex).is_ok() {
             out.push(b'\n');
         }
@@ -321,12 +354,15 @@ struct Header<'a> {
     description: &'a str,
     labels: &'a [String],
     provenance: &'a Provenance,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    schema: Option<&'a Schema>,
 }
 
 /// The canonical header of `manifest`: one line of compact JSON, fields in the order `format`,
 /// `name`, `version`, `description`, `labels`, `provenance` (itself `source`, `synthetic`,
-/// `license`, `labeled_by`, `created`), ending in `\n`. It leaves out `examples`: the file name
-/// and count don't define the dataset, and the id can't contain itself.
+/// `license`, `labeled_by`, `created`), then `schema` in its canonical form when there is one,
+/// ending in `\n`. It leaves out `examples`: the file name and count don't define the dataset,
+/// and the id can't contain itself.
 #[must_use]
 pub fn header(manifest: &Manifest) -> Vec<u8> {
     let h = Header {
@@ -336,9 +372,10 @@ pub fn header(manifest: &Manifest) -> Vec<u8> {
         description: &manifest.description,
         labels: &manifest.labels,
         provenance: &manifest.provenance,
+        schema: manifest.schema.as_ref(),
     };
     let mut out = Vec::new();
-    // Serializing strings, a bool and a number can't fail.
+    // Serializing strings, a bool, a number and a schema can't fail.
     if serde_json::to_writer(&mut out, &h).is_ok() {
         out.push(b'\n');
     }
@@ -377,7 +414,7 @@ pub fn verify(manifest_text: &str, examples_bytes: &[u8], pin: Option<&str>, lim
     if limits.require_synthetic && !manifest.provenance.synthetic {
         return Err(Error::NotSynthetic);
     }
-    let examples = parse_examples(examples_bytes, &manifest.labels, limits)?;
+    let examples = parse_examples_with(examples_bytes, &manifest.labels, manifest.schema.as_ref(), limits)?;
     let actual = version_id(&manifest, &examples);
     if actual != manifest.examples.id {
         return Err(Error::HashMismatch { expected: manifest.examples.id, actual });
@@ -458,6 +495,7 @@ mod tests {
                 labeled_by: "author".to_owned(),
                 created: "2026-12-15".to_owned(),
             },
+            schema: None,
             examples: Examples { file: "examples.jsonl".to_owned(), count: examples.len() as u64, id: String::new() },
         };
         m.examples.id = version_id(&m, &examples);
@@ -825,6 +863,101 @@ mod tests {
         assert_eq!(sample(LINES).examples.id, PINNED);
     }
 
+    const RECORD_SCHEMA: &str = r#"{"name":"flaky","version":1,"fields":[
+        {"name":"reruns","type":"number","default":0},
+        {"name":"os","type":"category","values":["linux","macos"],"encoding":"one_hot"},
+        {"name":"changed","type":"paths","prefixes":["crates/","docs/"],"max":4}
+    ]}"#;
+
+    const RECORD_LINES: &str = concat!(
+        "{\"id\":\"r1\",\"record\":{\"changed\":[\"crates/a.rs\"],\"os\":\"linux\",\"reruns\":2.0},\"label\":\"real\"}\n",
+        "{\"id\":\"r2\",\"input\":\"test_x timed out\",\"record\":{\"reruns\":0.5},\"label\":\"flake\"}\n",
+    );
+
+    fn record_sample(lines: &str) -> Manifest {
+        let mut m = sample("");
+        m.name = "toy-flaky".to_owned();
+        m.labels = vec!["flake".to_owned(), "real".to_owned()];
+        m.schema = Some(Schema::parse(RECORD_SCHEMA).expect("schema"));
+        let examples = parse_examples_with(lines.as_bytes(), &m.labels, m.schema.as_ref(), &Limits::default()).expect("fixture parses");
+        m.examples.count = examples.len() as u64;
+        m.examples.id = version_id(&m, &examples);
+        m
+    }
+
+    #[test]
+    fn a_dataset_of_records_loads_and_its_id_is_pinned() {
+        let dir = Scratch::new("dataset-records");
+        let m = record_sample(RECORD_LINES);
+        std::fs::write(dir.join(MANIFEST_FILE), serde_json::to_string_pretty(&m).expect("serializes")).expect("write");
+        std::fs::write(dir.join("examples.jsonl"), RECORD_LINES).expect("write");
+        let ds = load(&dir, Some(RECORD_PINNED), &Limits::default()).expect("verifies against the pin");
+        assert_eq!(ds.examples().len(), 2);
+        assert_eq!(ds.manifest().schema, m.schema);
+        assert_eq!(ds.examples()[1].input.as_deref(), Some("test_x timed out"));
+        assert_eq!(canonical(ds.examples()), RECORD_LINES.as_bytes(), "the fixture is written canonically");
+        let h = header(&m);
+        assert!(h.ends_with(b",\"schema\":{\"name\":\"flaky\",\"version\":1,\"fields\":[{\"name\":\"reruns\",\"type\":\"number\",\"default\":0.0},{\"name\":\"os\",\"type\":\"category\",\"values\":[\"linux\",\"macos\"],\"encoding\":\"one_hot\"},{\"name\":\"changed\",\"type\":\"paths\",\"prefixes\":[\"crates/\",\"docs/\"],\"max\":4}]}}\n"));
+    }
+
+    #[test]
+    fn a_record_is_normalized_before_it_is_hashed() {
+        let m = record_sample(RECORD_LINES);
+        let messy = concat!(
+            "{\"label\":\"real\",\"record\":{\"reruns\":2,\"os\":\"linux\",\"changed\":[\"crates/a.rs\",\"crates/a.rs\"]},\"id\":\"r1\"}\n",
+            "{\"id\":\"r2\",\"input\":\"test_x timed out\",\"record\":{\"reruns\":5e-1,\"os\":null},\"label\":\"flake\"}",
+        );
+        let text = serde_json::to_string(&m).expect("serializes");
+        let ds = verify(&text, messy.as_bytes(), Some(RECORD_PINNED), &Limits::default()).expect("same dataset");
+        assert_eq!(canonical(ds.examples()), RECORD_LINES.as_bytes());
+    }
+
+    #[test]
+    fn the_id_covers_the_schema_and_the_records() {
+        let m = record_sample(RECORD_LINES);
+        let examples = parse_examples_with(RECORD_LINES.as_bytes(), &m.labels, m.schema.as_ref(), &Limits::default()).expect("parses");
+        let mut other = m.clone();
+        other.schema = Some(Schema::parse(&RECORD_SCHEMA.replace("\"max\":4", "\"max\":5")).expect("schema"));
+        assert_ne!(version_id(&other, &examples), m.examples.id, "the schema is covered");
+        let mut edited = examples.clone();
+        edited[0].record = Some(Record::new());
+        assert_ne!(version_id(&m, &edited), m.examples.id, "the records are covered");
+    }
+
+    #[test]
+    fn records_and_schemas_must_agree() {
+        let m = record_sample(RECORD_LINES);
+        let schema = m.schema.as_ref();
+        let l = Limits::default();
+        let cases: &[(&str, Option<&Schema>, &str)] = &[
+            ("{\"id\":\"a\",\"input\":\"x\",\"label\":\"real\"}\n", schema, "missing field `record`"),
+            ("{\"id\":\"a\",\"record\":{\"reruns\":true},\"label\":\"real\"}\n", schema, "field `reruns` is a boolean, not a number"),
+            ("{\"id\":\"a\",\"record\":{\"os\":\"beos\"},\"label\":\"real\"}\n", schema, "field `os`"),
+            ("{\"id\":\"a\",\"record\":{\"other\":1},\"label\":\"real\"}\n", schema, "field `other` is not a field of tot-record:flaky/v1"),
+            ("{\"id\":\"a\",\"record\":{\"os\":\"linux\",\"os\":\"macos\"},\"label\":\"real\"}\n", schema, "twice"),
+            ("{\"id\":\"a\",\"record\":{},\"label\":\"real\"}\n", None, "no schema"),
+            ("{\"id\":\"a\",\"label\":\"real\"}\n", None, "missing field `input`"),
+        ];
+        for (line, schema, needle) in cases {
+            match parse_examples_with(line.as_bytes(), &m.labels, *schema, &l) {
+                Err(Error::Line { line: 1, reason }) => assert!(reason.contains(needle), "{line}: {reason}"),
+                other => panic!("{line} gave {other:?}"),
+            }
+        }
+        // A record example with neither input nor any field is fine: every field may be missing.
+        assert!(parse_examples_with(b"{\"id\":\"a\",\"record\":{},\"label\":\"real\"}\n", &m.labels, schema, &l).is_ok());
+        assert!(Manifest::parse(&serde_json::to_string(&m).expect("json").replace("\"version\":1", "\"version\":0"), &l).is_err());
+    }
+
+    /// A dataset of strings has the header it had before records existed: no `schema` key.
+    #[test]
+    fn a_dataset_without_a_schema_keeps_its_header() {
+        let h = String::from_utf8(header(&sample(LINES))).expect("utf8");
+        assert!(!h.contains("schema"), "{h}");
+        assert!(!serde_json::to_string(&sample(LINES)).expect("json").contains("schema"));
+    }
+
+    const RECORD_PINNED: &str = "sha256:a633f90dbb5e70eb8fee228e6bb917895432776ce4479aecbd3fc388513d3301";
     const EMPTY: &str = "sha256:02ffa55e863eb806c4516dbcf34e4ba8ace6e9c9b161209a6c0bc5135937d14f";
     const PINNED: &str = "sha256:61aeb47b69ead47303a7f0fbbb1e9b4488d497e597ca587e86f159745fabede5";
 }

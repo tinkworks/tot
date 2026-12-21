@@ -1449,7 +1449,7 @@ fn secret_model_decision_latency_stays_within_the_published_tolerance() {
         .map(|ex| {
             let get = |key: &str| ex.meta.get(key).map_or(&[][..], |v| v.as_bytes());
             let ctx = Context::new().name(get("name")).prefix(get("prefix")).path(get("path")).surrounding(get("surrounding"));
-            Candidate::new(ex.input.as_bytes(), &ctx)
+            Candidate::new(ex.input.as_deref().unwrap_or_default().as_bytes(), &ctx)
         })
         .collect();
     for i in 0..2_000 {
@@ -2133,4 +2133,104 @@ fn the_policy_doc_shows_what_plan_prints() {
         .map(|b| format!("$ tot plan {b}").lines().map(str::to_owned).collect())
         .expect("docs/policy.md has the example block");
     assert_eq!(block, expected, "docs/policy.md example block differs from what `tot plan` prints");
+}
+
+const RECORD_MODEL: &str = "models/flaky-or-real.example.json";
+const RECORD_DATASET: &str = "datasets/flaky-or-real-example";
+/// The committed record dataset's id: a change to the canonical form of records or schemas moves it.
+const RECORD_DATASET_ID: &str = "sha256:f28a1b321243136f3fc20d9f3056685417b630a3c977955044602808ce38cf5e";
+const RECORD_MODEL_ID: &str = "sha256:c110f4a6b763e9af29ff509ceefc63617e555bde43e9b63bc40b8936aca13a57";
+
+/// Records (#100) left the datasets of strings alone: the committed secret-vs-not dataset still
+/// loads under the id it was published with, and its header has no schema.
+#[test]
+fn a_dataset_of_strings_keeps_its_published_id() {
+    use tot_core::dataset::{Limits, header, load};
+    let ds = load(
+        &committed_dataset("datasets/secret-vs-not"),
+        Some("sha256:2153a96a17568ce0d4918717114699c54b2be155044a43f75d08f23196d35896"),
+        &Limits::default(),
+    )
+    .expect("loads under its published id");
+    assert!(ds.manifest().schema.is_none());
+    assert!(ds.examples().iter().all(|ex| ex.input.is_some() && ex.record.is_none()));
+    assert!(!String::from_utf8(header(ds.manifest())).expect("utf-8").contains("schema"));
+}
+
+/// The committed dataset of records loads under its pinned id, carries its schema, and has a
+/// missing value in every field that has no default.
+#[test]
+fn the_record_dataset_loads_under_its_pin() {
+    use tot_core::dataset::{Limits, load};
+    let ds = load(&committed_dataset(RECORD_DATASET), Some(RECORD_DATASET_ID), &Limits::default()).expect("loads under its pin");
+    let schema = ds.manifest().schema.as_ref().expect("a schema");
+    assert_eq!(schema.tag(), "tot-record:flaky_or_real/v1");
+    assert_eq!(ds.manifest().labels, ["flake", "real"]);
+    assert_eq!(ds.examples().len(), 24);
+    assert!(ds.manifest().provenance.synthetic);
+    for f in schema.fields() {
+        let missing = ds.examples().iter().filter(|ex| ex.record.as_ref().is_some_and(|r| r.get(f.name()).is_none())).count();
+        assert!(missing > 0, "field `{}` is never missing", f.name());
+    }
+    assert!(ds.examples().iter().any(|ex| ex.input.is_some()), "an input beside a record");
+}
+
+/// `tot eval` scores the committed record model on the committed record dataset.
+#[test]
+fn tot_eval_scores_a_record_model_on_records() {
+    let out = tot_eval(&[RECORD_MODEL, &committed_dataset(RECORD_DATASET).to_string_lossy(), "--positive", "real"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let text = String::from_utf8(out.stdout).expect("utf-8");
+    assert!(text.contains(&format!("model:      {RECORD_MODEL_ID}")), "{text}");
+    assert!(text.contains(&format!("dataset:    {RECORD_DATASET_ID}")), "{text}");
+    assert!(text.contains("all: 24 examples, 12 positive, 12 negative"), "{text}");
+    assert!(text.contains("confusion:  TP 11  FP 2  TN 10  FN 1"), "{text}");
+    // A string model is refused for records, and the record model for strings.
+    let out = tot_eval(&["models/secret.json", &committed_dataset(RECORD_DATASET).to_string_lossy(), "--positive", "real"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && err.contains("does not read the dataset's records (tot-record:flaky_or_real/v1)"), "{err}");
+    let out = tot_eval(&[RECORD_MODEL, &committed_dataset("datasets/secret-vs-not").to_string_lossy(), "--positive", "secret"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && err.contains("does not read tot's string features"), "{err}");
+}
+
+/// The issue's done-when: a model trained on schema v1 is refused for v2 records, with an error
+/// that names the field that changed, by `tot eval` as by the library.
+#[test]
+fn a_record_model_of_v1_is_refused_for_v2_records_naming_the_field() {
+    use tot_core::dataset::{Limits, Manifest, load, parse_examples_with, version_id};
+    use tot_core::record::Schema;
+    let ds = load(&committed_dataset(RECORD_DATASET), Some(RECORD_DATASET_ID), &Limits::default()).expect("loads");
+    let v1 = ds.manifest().schema.clone().expect("schema");
+    let v2_text = String::from_utf8(v1.canonical())
+        .expect("utf-8")
+        .replace(r#""version":1"#, r#""version":2"#)
+        .replace(r#"["linux","macos","windows"]"#, r#"["linux","macos","windows","freebsd"]"#);
+    let v2 = Schema::parse(&v2_text).expect("v2");
+
+    let bytes = std::fs::read(repo_root().join(RECORD_MODEL)).expect("model");
+    let id = tot_model::id_of(&bytes, &tot_model::Limits::default()).expect("checks");
+    assert_eq!(id.as_str(), RECORD_MODEL_ID);
+    let model = tot_model::load(&bytes, &id, &tot_model::Limits::default()).expect("loads");
+    assert!(tot_model::record::fits(model.clone(), &v1).is_ok(), "the model fits the schema it was written for");
+    let err = tot_model::record::fits(model, &v2).expect_err("v2 is another schema");
+    assert_eq!(
+        err.to_string(),
+        "field `os` was changed: the model was trained on tot-record:flaky_or_real/v1, the records are tot-record:flaky_or_real/v2"
+    );
+
+    // The same dataset under v2, scored by `tot eval`.
+    let tmp = scratch("record-v2");
+    let (mut m, _) = ds.into_parts();
+    m.schema = Some(v2);
+    let lines = repo_file(&format!("{RECORD_DATASET}/examples.jsonl"));
+    let examples = parse_examples_with(lines.as_bytes(), &m.labels, m.schema.as_ref(), &Limits::default()).expect("v1 records fit v2");
+    m.examples.id = version_id(&m, &examples);
+    let text = serde_json::to_string_pretty(&m).expect("manifest json");
+    Manifest::parse(&text, &Limits::default()).expect("v2 manifest parses");
+    std::fs::write(tmp.join("manifest.json"), text).expect("write manifest");
+    std::fs::write(tmp.join("examples.jsonl"), lines).expect("write examples");
+    let out = tot_eval(&[RECORD_MODEL, &tmp.path().to_string_lossy(), "--positive", "real"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && err.contains("field `os` was changed"), "{err}");
 }

@@ -1,6 +1,6 @@
 # Fuzzing
 
-The parsers and the string feature extractor have coverage-guided fuzz targets (`cargo fuzz`, libFuzzer)
+The parsers and the string and record feature extractors have coverage-guided fuzz targets (`cargo fuzz`, libFuzzer)
 in `fuzz/`. A panic in one is a denial of service, and a fuzzer finds the inputs that hand-written
 and property tests miss.
 
@@ -9,6 +9,7 @@ and property tests miss.
 | `cursor_decode` | `tot_core::paginator::decode`                    | a decoded cursor re-encodes to the same value    |
 | `string_features` | `tot_model::features::extract`, on bytes cut into a value and four context fields, each up to twice its cap (inputs up to 20 KiB) | one finite, non-negative value per name, the same bits twice, and the same from a `Candidate` |
 | `dataset_parse` | `tot_core::dataset::parse_examples`, `Manifest::parse` | parsed examples round-trip through the canonical form with the same version id |
+| `record_parse` | `tot_core::dataset::parse_examples_with` under a fixed record schema, `Schema::parse`, then `tot_model::record::extract` | parsed records round-trip through the canonical form with the same version id, and give one value per feature name, finite or NaN; a parsed schema's canonical form parses to the same schema |
 | `model_parse` | `tot_model::id_of` + `load`, then `LoadedModel::margin` on a zero input | a file loads under the pin `id_of` computes from it, and scores finitely and deterministically |
 | `policy_parse` | `tot_model::policy::Policy::parse`, then `plan` at every level | a parsed policy plans every level at budgets 0 and `u64::MAX` with a line for every check and none of the required ones skipped, and writes back to an equal policy |
 | `report_parse` | `tot_model::metrics::file::ReportFile::parse` | a parsed file's JSON parses back to the same file |

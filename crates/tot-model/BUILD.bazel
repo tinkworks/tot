@@ -6,6 +6,9 @@ tot_library(
     name = "tot-model",
     # The golden models and rows the unit tests embed (`include_str!`).
     compile_data = glob(["tests/golden/**"]),
+    deps = [
+        "//crates/tot-core",
+    ],
     dev_deps = [
         "//crates/tot-testkit",
     ],

@@ -1,10 +1,12 @@
-//! `tot eval`: score every example of a dataset with a string model and report the metrics
-//! (docs/evals.md).
+//! `tot eval`: score every example of a dataset with a string or record model and report the
+//! metrics (docs/evals.md).
 //!
-//! Each example's `input` is the candidate value; the reserved `meta` keys `name`, `prefix`,
-//! `path` and `surrounding` are its context (docs/datasets.md), a missing key an empty one. The
-//! model must read tot's string features (`tot_model::features::fits`); the report is
-//! `tot_model::metrics`, deterministic to the bit.
+//! In a dataset of strings, each example's `input` is the candidate value; the reserved `meta`
+//! keys `name`, `prefix`, `path` and `surrounding` are its context (docs/datasets.md), a missing key
+//! an empty one, and the model must read tot's string features (`tot_model::features::fits`). In a
+//! dataset of records (a manifest with a `schema`), each example's `record` is scored, and the
+//! model must have been trained on that schema and version (`tot_model::record::fits`). The report
+//! is `tot_model::metrics`, deterministic to the bit.
 //!
 //! `--save` also writes the report file in the model's eval directory
 //! (`tot_model::metrics::file`) and reads it back; `--accept` makes it the baseline too. Runs on one
@@ -21,6 +23,7 @@ use tot_model::Model as _;
 use tot_model::features::{self, Candidate, Context, StringModel};
 use tot_model::metrics::file::{self as report_file, BASELINE_FILE, FileError, REPORT_FILE, ReportFile};
 use tot_model::metrics::{self, Config, Costs, Report, Row};
+use tot_model::record::RecordModel;
 
 /// The `meta` keys read as the candidate's context, in `Context` field order.
 pub(crate) const CONTEXT_KEYS: &[&str] = &["name", "prefix", "path", "surrounding"];
@@ -35,7 +38,8 @@ enum Format {
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
-    /// The model file (tot's model format); it must read tot's string features.
+    /// The model file (tot's model format); it must read tot's string features, or the dataset's
+    /// record schema.
     model: PathBuf,
     /// The dataset: its directory, or the `manifest.json` in it.
     dataset: PathBuf,
@@ -87,8 +91,8 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     {
         bail!("--fp-cost and --fn-cost must be 0 or more, got --fp-cost {fp} and --fn-cost {fn_}");
     }
-    let model = load_model(&a.model)?;
     let ds = load_dataset(&a.dataset)?;
+    let model = load_model(&a.model, &ds)?;
     let threshold = a.threshold.unwrap_or_else(|| model.model().margin_threshold());
     let mut config = Config::new(model.model().id().as_str(), ds.id(), a.positive, threshold).with_slices(a.slices);
     if let (Some(fp), Some(fn_)) = (a.fp_cost, a.fn_cost) {
@@ -283,9 +287,35 @@ fn record(model: &Path, report: &Report, commit: Option<String>, accept: bool) -
     Ok(())
 }
 
+/// A model checked against what a dataset holds: tot's string features, or the dataset's record
+/// schema.
+pub(crate) enum Fitted {
+    String(StringModel),
+    Record(RecordModel),
+}
+
+impl Fitted {
+    /// The model inside.
+    pub(crate) fn model(&self) -> &tot_model::LoadedModel {
+        match self {
+            Fitted::String(m) => m.model(),
+            Fitted::Record(m) => m.model(),
+        }
+    }
+
+    /// The margin for one example: its `input` and context, or its `record`.
+    fn margin(&self, ex: &dataset::Example) -> anyhow::Result<f64> {
+        let decision = match self {
+            Fitted::String(m) => m.decide(&Candidate::new(ex.input.as_deref().unwrap_or_default().as_bytes(), &context(&ex.meta))),
+            Fitted::Record(m) => m.decide(ex.record.as_ref().unwrap_or(&tot_model::record::Record::new())),
+        };
+        Ok(decision.with_context(|| format!("example {:?}", ex.id))?.margin())
+    }
+}
+
 /// Reads `path` (at most one byte past the format's size limit), pins it to its own id and checks
-/// that it reads tot's string features.
-pub(crate) fn load_model(path: &Path) -> anyhow::Result<StringModel> {
+/// that it reads what `ds` holds: tot's string features, or the dataset's record schema.
+pub(crate) fn load_model(path: &Path, ds: &dataset::Dataset) -> anyhow::Result<Fitted> {
     let limits = tot_model::Limits::default();
     let file = std::fs::File::open(path).with_context(|| format!("model {}", path.display()))?;
     let cap = u64::try_from(limits.max_bytes).unwrap_or(u64::MAX).saturating_add(1);
@@ -293,7 +323,14 @@ pub(crate) fn load_model(path: &Path) -> anyhow::Result<StringModel> {
     file.take(cap).read_to_end(&mut bytes).with_context(|| format!("model {}", path.display()))?;
     let id = tot_model::id_of(&bytes, &limits).with_context(|| format!("model {}", path.display()))?;
     let loaded = tot_model::load(&bytes, &id, &limits).with_context(|| format!("model {}", path.display()))?;
-    features::fits(loaded).with_context(|| format!("model {} does not read tot's string features ({})", path.display(), features::TAG))
+    match &ds.manifest().schema {
+        None => features::fits(loaded)
+            .map(Fitted::String)
+            .with_context(|| format!("model {} does not read tot's string features ({})", path.display(), features::TAG)),
+        Some(schema) => tot_model::record::fits(loaded, schema)
+            .map(Fitted::Record)
+            .with_context(|| format!("model {} does not read the dataset's records ({})", path.display(), schema.tag())),
+    }
 }
 
 /// Loads the dataset in `path`, a directory or the `manifest.json` in one.
@@ -316,16 +353,14 @@ fn context(meta: &BTreeMap<String, String>) -> Context<'_> {
 
 /// Scores every example and reports the metrics. Refuses a positive label the dataset does not
 /// have.
-pub(crate) fn evaluate(model: &StringModel, ds: &dataset::Dataset, config: &Config) -> anyhow::Result<Report> {
+pub(crate) fn evaluate(model: &Fitted, ds: &dataset::Dataset, config: &Config) -> anyhow::Result<Report> {
     let labels = &ds.manifest().labels;
     if !labels.contains(&config.positive) {
         bail!("--positive {:?} is not one of the dataset's labels: {}", config.positive, labels.join(", "));
     }
     let mut margins = Vec::with_capacity(ds.examples().len());
     for ex in ds.examples() {
-        let candidate = Candidate::new(ex.input.as_bytes(), &context(&ex.meta));
-        let decision = model.decide(&candidate).with_context(|| format!("example {:?}", ex.id))?;
-        margins.push(decision.margin());
+        margins.push(model.margin(ex)?);
     }
     let rows: Vec<Row<'_>> = ds.examples().iter().zip(&margins).map(|(ex, m)| Row::new(*m, &ex.label, &ex.meta)).collect();
     Ok(metrics::report(&rows, config)?)
