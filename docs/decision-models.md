@@ -1,7 +1,7 @@
 # Decision models from the owner's sessions
 
-Status: concept plan, 2026-12-21. Nothing here is built. The owner has decided four things, listed
-under "Decided"; the questions still open are at the end.
+Status: concept plan, 2026-12-21. Nothing here is built. The owner's decisions are listed under
+"Decided"; no question is open.
 
 The owner wants models that make the decisions the owner makes today in sessions with a coding
 assistant, and wants to hand most of those decisions to them over time. The training data is the
@@ -35,6 +35,9 @@ The owner's answers of 2026-12-21:
 10. A pending decision has no label until it resolves.
 11. Training and inference run on the GPU through Rust-native code, built on Rune's GPU crates,
     with tinkworks crates where those leave a gap (section 7).
+12. The corpus is every project, with the repository as a feature.
+13. The first live stage is shadow: the model predicts silently for the first 200 decisions, and
+    suggestions are shown after that.
 
 ## How this was measured
 
@@ -483,8 +486,7 @@ and use no newer feature. Two things follow:
 
 ## Open questions
 
-Asked one at a time through the tinkworks-issues session: which sessions are in the corpus, and
-whether the first live stage is silent.
+None. The owner answered every question on 2026-12-21; the answers are under "Decided".
 
 ## Limits of this measurement
 
