@@ -547,6 +547,7 @@ dependencies = [
  "serde_json",
  "tear-pbt",
  "thiserror",
+ "tot-core",
  "tot-testkit",
 ]
 

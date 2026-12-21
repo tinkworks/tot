@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "features": 11,
+  "input_precision": "f64",
+  "feature_names": [
+    "rerun_passed",
+    "flake_rate",
+    "duration_ratio",
+    "touches_module",
+    "os=linux",
+    "os=macos",
+    "os=windows",
+    "change_size",
+    "changed:crates/",
+    "changed:docs/",
+    "changed:.github/"
+  ],
+  "margin_threshold": 0.0,
+  "meta": {
+    "dataset": "sha256:f28a1b321243136f3fc20d9f3056685417b630a3c977955044602808ce38cf5e",
+    "features": "tot-record:flaky_or_real/v1",
+    "recipe": "hand-written example of a record model for docs and tests; not trained, not for use",
+    "record_fields": "d583ecded573,b7df3bf5c50c,33aa586522f2,8116d9afc213,c021e7c850e7,96315e02978a,1bb952e5868a"
+  },
+  "model": {"trees": {"base_score": 0.0, "trees": [
+    {"nodes": [
+      {"split": {"feature": 0, "threshold": 0.5, "left": 1, "right": 2, "missing": "left"}},
+      {"leaf": 1.5},
+      {"leaf": -1.5}
+    ]},
+    {"nodes": [
+      {"split": {"feature": 3, "threshold": 0.5, "left": 1, "right": 2, "missing": "left"}},
+      {"leaf": -0.5},
+      {"leaf": 0.75}
+    ]},
+    {"nodes": [
+      {"split": {"feature": 1, "threshold": 0.2, "left": 1, "right": 2, "missing": "left"}},
+      {"leaf": 0.5},
+      {"split": {"feature": 8, "threshold": 0.5, "left": 3, "right": 4, "missing": "left"}},
+      {"leaf": -1.0},
+      {"leaf": -0.25}
+    ]}
+  ]}}
+}

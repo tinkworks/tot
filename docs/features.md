@@ -154,9 +154,105 @@ docs say how to regenerate both pins for a deliberate change.
   nothing but `len_truncated` and `utf8_valid`.
 - The `string_features` fuzz target ([fuzzing.md](fuzzing.md)).
 
+## Records
+
+Models that read structured inputs, not text (test selection #102, flaky-or-real triage, culprit
+ranking #112, release timing, reviewer ranking and the others blocked on
+[#100](https://github.com/tinkworks/tot/issues/100)), read a record: named, typed values under a
+versioned schema ([datasets.md](datasets.md#records) specifies both). `tot_model::record`
+(`crates/tot-model/src/record.rs`) turns a record into the model's numbers, the same way at
+training and at run time:
+
+```rust
+use tot_model::record::{Record, Value, extract, fits};
+
+let model = fits(loaded, &schema)?;    // Err(Unfit) unless the model was trained on this schema and version
+let record = Record::new().with("rerun_passed", Value::Bool(true)).with("os", Value::Category("linux".into()));
+let decision = model.evaluate(&extract(&schema, &record)?)?;   // or model.decide(&record)
+```
+
+`extract` checks the record against the schema first ([datasets.md](datasets.md#records)) and
+names the field that doesn't fit. A `RecordModel` scores only `Features` extracted under its own
+schema (`EvalError::OtherSchema` otherwise), and implements `Model` with a `Record` as its input.
+
+### The features
+
+Each field gives its features in schema order; their names are the model's `feature_names`
+(`record::feature_names`):
+
+| Field | Features | Value |
+| --- | --- | --- |
+| `number` | `<field>` | the number |
+| `bool` | `<field>` | 1 or 0 |
+| `category`, `ordinal` | `<field>` | the value's position in `values`, from 0 |
+| `category`, `one_hot` | `<field>=<value>` for each value | 1 for the record's value, 0 for the others |
+| `paths` | `<field>:<prefix>` for each prefix | 1 if a path of the set starts with the prefix (bytes, so end a directory's prefix in `/`), 0 if none does |
+
+A field name can't hold `=` or `:`, so a feature's name says which field it is.
+
+### Missing values
+
+A field the record leaves out reads as its schema `default` when the field has one. When it has
+none it reads as NaN, in every feature of the field: a tree sends NaN down each split's `missing`
+side ([model-format.md](model-format.md#evaluation)), which the trainer chose. A linear model has
+no rule for a missing value, so `fits` refuses a linear model for a schema with a field that has no
+default (`Unfit::NoDefault`, naming the field). An empty path set is not missing: every prefix
+reads 0.
+
+### Versions
+
+A model trained on a schema records in its `meta` (`record::meta`):
+
+| Key | Value |
+| --- | --- |
+| `features` | `tot-record:<schema name>/v<version>` (`Schema::tag`) |
+| `record_fields` | one digest per field, in order, comma-separated: the first 12 hex digits of the SHA-256 of the field's canonical JSON (`Schema::field_digests`) |
+
+`features` is the key the string features use, so a string model never fits a schema and a record
+model never fits the string features. `fits(model, schema)` reads the model's fields from its
+feature names and `record_fields`, and refuses, in this order: a model with no record schema
+(`NotRecord`); the first field of the given schema that the model lacks (`added`) or has written
+differently (`changed`: type, values or their order, encoding, prefixes, max, default), then one
+the schema lacks (`removed`), then one at another position (`moved`), each an `Unfit::Field` whose
+message names the field and both tags:
+
+```text
+field `os` was changed: the model was trained on tot-record:flaky_or_real/v1, the records are tot-record:flaky_or_real/v2
+```
+
+Then the same fields under another name or version (`Unfit::Version`), and feature names that
+don't follow from the schema (`Unfit::Name`). Any change to a field is a new `version`; the
+digests catch an edit that kept the version too. A model's `meta` value is at most 1024 bytes, so
+the digests are short and a schema has at most 64 fields (64 × 13 bytes); a schema's full identity,
+for datasets, is its `id`, the SHA-256 of `tot-record-schema-v1`, `\n` and its canonical form.
+
+### Trust signals (#19)
+
+They stay out of this change. #19 asks for the list of signals a trust score may use and the ones
+it must never use; that list is the owner's decision and doesn't exist yet, so there is nothing to
+port. When it is decided, it should be a record schema: its counts, ages and rates are `number`
+fields and its levels `ordinal` categories, and its "never a feature" rule is a check over a
+schema's field names, which this format makes possible because every feature is named and
+versioned. The hosted mek's weights and thresholds still never enter this repository.
+
+### Tests
+
+- `tot-core` `record` (unit and property tests): schemas and records parse or are refused with the
+  field named, round-trip through their canonical forms, and the schema id is pinned.
+- `tot-core` `dataset`: a dataset of records loads under a pinned id, its records are normalized
+  before hashing, and a dataset without a schema keeps its header.
+- `tot-model` `record/tests.rs`: features worked out by hand, missing values as default or NaN, a
+  tree's `missing` branch, every refusal of `fits`, and a property test that any fitting record gives
+  one value per name, NaN exactly where a field is missing without a default.
+- End-to-end: the committed record dataset loads under its pin, `tot eval` scores the committed
+  record model on it, and the model is refused for the same records under a v2 schema with the
+  field named; secret-vs-not keeps its published id.
+- The `record_parse` fuzz target ([fuzzing.md](fuzzing.md)).
+
 ## Not here
 
 The command that loads a dataset and a model and reports the metrics is `tot eval`
-([evals.md](evals.md#tot-eval)). The dataset is
+([evals.md](evals.md#tot-eval)); it scores a string model on a dataset of strings and a record
+model on a dataset of records. The dataset is
 [#9](https://github.com/tinkworks/tot/issues/9) and the threshold policy
 [#13](https://github.com/tinkworks/tot/issues/13).

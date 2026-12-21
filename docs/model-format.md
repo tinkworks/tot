@@ -39,7 +39,7 @@ A linear model has `"model": {"linear": {"bias": 0.5, "weights": [1.0, -2.0]}}` 
 | `input_precision` | `"f32"` or `"f64"`, required | How each input value is read: rounded to the nearest `f32`, or as given ([Input precision](#input-precision)). |
 | `feature_names` | array of strings, optional | One unique, non-empty name per feature, for explanations. |
 | `margin_threshold` | number | The decision threshold, on the raw margin: positive when `margin >= margin_threshold`. |
-| `meta` | object of strings, optional | Free-form notes: the training dataset's id, the recipe, the exporter. No key twice. |
+| `meta` | object of strings, optional | Free-form notes: the training dataset's id, the recipe, the exporter. No key twice. A model of tot's string or record features names them under `features` (and a record model its fields under `record_fields`, [features.md](features.md#versions-1)). |
 | `model` | object | Exactly one of `linear` or `trees`. |
 | `model.linear.bias` | number | Where the margin starts. |
 | `model.linear.weights` | array of numbers | One weight per feature. |

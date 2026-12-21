@@ -62,6 +62,13 @@ pub enum EvalError {
     /// [`Decision::new`]: crate::Decision::new
     #[error("the margin threshold is not finite")]
     ThresholdNotFinite,
+    /// A record does not fit the schema of the [`RecordModel`](crate::record::RecordModel) that was
+    /// asked to decide it.
+    #[error("the record's field `{field}` {reason}")]
+    InvalidRecord { field: String, reason: String },
+    /// Record features extracted under one schema, given to a model of another.
+    #[error("the features were extracted under the record schema {got}, the model reads {expected}")]
+    OtherSchema { expected: String, got: String },
     /// A node index the loader should have refused. Never returned for a loaded model; it stands
     /// where an index would otherwise panic.
     #[error("tree {tree} reaches node {node}, which does not exist")]

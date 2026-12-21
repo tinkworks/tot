@@ -1,0 +1,3 @@
+- Datasets of records: a manifest may carry a versioned `schema` of named, typed fields (number, boolean, category one-hot or ordinal, a capped set of paths matched against prefixes), and each example a `record` that fits it, beside or instead of `input`. The version id covers both; datasets of strings keep their ids.
+- `tot_model::record` turns a record into a model's named features (`extract`), with a missing value read as the field's default or as NaN for a tree's `missing` branch, and `fits` refuses a model trained on another schema or version, naming the field that was added, removed, changed or moved.
+- `tot eval` scores a record model on a dataset of records; `models/flaky-or-real.example.json` and `datasets/flaky-or-real-example` are a small example of both.

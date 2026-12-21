@@ -25,6 +25,10 @@
 //! [`features`] turns a candidate string and its context into a fixed, named, versioned feature
 //! vector for the secret classifier (docs/features.md), with entropies from [`math`]'s own `ln`.
 //!
+//! [`record`] turns a record (named, typed fields under a versioned schema: numbers, booleans,
+//! categories, path sets) into a model's numbers, and refuses a model trained on another schema or
+//! version, naming the field that changed (docs/features.md#records).
+//!
 //! [`policy`] says how closely to check an input: from the sender's trust level and a cost budget, which
 //! checks run and why, never fewer for less trust and never skipping a required one (docs/policy.md).
 //!
@@ -43,6 +47,7 @@ pub mod math;
 pub mod metrics;
 mod model;
 pub mod policy;
+pub mod record;
 
 pub use decision::{DEFAULT_DRIVERS, Decision, Driver, ExplainConfig, Explanation, Model, Step, TreePath};
 pub use decision_log::{DecisionRecord, NamedValue, RECORD_VERSION, RecordDriver, RecordError};

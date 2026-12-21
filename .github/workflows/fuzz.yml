@@ -19,6 +19,7 @@ on:
       - .github/workflows/fuzz.yml
       - crates/tot-core/src/paginator.rs
       - crates/tot-core/src/dataset.rs
+      - crates/tot-core/src/record.rs
       - crates/tot-model/src/features.rs
       - crates/tot-model/src/features/**
       - crates/tot-model/src/math.rs
@@ -26,6 +27,7 @@ on:
       - crates/tot-model/src/file.rs
       - crates/tot-model/src/id.rs
       - crates/tot-model/src/metrics/file.rs
+      - crates/tot-model/src/record.rs
 
 concurrency:
   group: fuzz-${{ github.ref }}
@@ -52,6 +54,7 @@ jobs:
           - cursor_decode
           - string_features
           - dataset_parse
+          - record_parse
           - model_parse
           - policy_parse
           - report_parse

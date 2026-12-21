@@ -70,7 +70,8 @@ One JSON object per line, UTF-8, each line ending in `\n`:
 
 `id` is unique and non-empty; `input` is text (features are derived by the model, not stored);
 `label` is one of the manifest's labels; `meta` is an optional map of strings. Blank lines,
-unknown fields, non-string values and duplicate ids are errors that name the line.
+unknown fields, non-string values and duplicate ids are errors that name the line. A dataset of
+[records](#records) has a `record` in each example, and `input` is optional there.
 
 ### Feature context
 
@@ -94,6 +95,63 @@ free. They are ordinary `meta` entries: the format, the canonical form and the v
 unchanged, and they can be slice columns like any other ([evals.md](evals.md#slices)). `tot eval`
 reads them ([evals.md](evals.md#tot-eval)).
 
+## Records
+
+A dataset of records ([#100](https://github.com/tinkworks/tot/issues/100)) holds named, typed
+values instead of, or beside, a string: counts, durations, rates, flags, categories and sets of
+paths. Its manifest has a `schema`, and every example a `record` that fits it:
+
+```json
+{
+  "format": 1,
+  "name": "flaky-or-real-example",
+  "version": "1.0.0",
+  "…": "…",
+  "schema": {
+    "name": "flaky_or_real",
+    "version": 1,
+    "fields": [
+      {"name": "rerun_passed", "type": "bool"},
+      {"name": "flake_rate", "type": "number", "default": 0.0},
+      {"name": "os", "type": "category", "values": ["linux", "macos", "windows"], "encoding": "one_hot"},
+      {"name": "change_size", "type": "category", "values": ["small", "medium", "large"], "encoding": "ordinal", "default": "small"},
+      {"name": "changed", "type": "paths", "prefixes": ["crates/", "docs/", ".github/"], "max": 64}
+    ]
+  },
+  "examples": {"file": "examples.jsonl", "count": 2, "id": "sha256:…"}
+}
+```
+
+```json
+{"id":"r1","record":{"changed":["crates/core/src/retry.rs"],"os":"linux","rerun_passed":false},"label":"real"}
+{"id":"r2","input":"net::tests::reconnects","record":{"flake_rate":0.4,"rerun_passed":true},"label":"flake"}
+```
+
+The schema (`tot_core::record::Schema`):
+
+| Key | Meaning |
+| --- | --- |
+| `name` | `[a-z][a-z0-9_]*`, at most 64 bytes |
+| `version` | an integer from 1; any change to a field is a new version, so a model trained on the old one is refused ([features.md](features.md#records)) |
+| `fields` | 1 to 64 fields, names unique, each `name` (as the schema's) and `type` |
+| `type: "number"` | a finite number; an integer is read as an `f64` |
+| `type: "bool"` | `true` or `false` |
+| `type: "category"` | one of `values` (1 to 256 strings, each 1 to 256 bytes, none twice), with `encoding` `one_hot` or `ordinal` (the position in `values`, so their order is part of the field) |
+| `type: "paths"` | a list of at most `max` (1 to 4096) paths, each 1 to 4096 bytes, matched against `prefixes` (1 to 256) |
+| `default` | optional: what a missing value stands for, a value of the field's type |
+
+Unknown keys, a key a type doesn't take (`max` on a number) and a missing one it needs (`encoding`
+on a category) are refused with the field's name. In a record, a field left out or given `null` is
+missing; a key that is not a field, a value of another type, a category outside its values, too
+many paths and a key given twice are errors that name the line and the field. A record may leave
+out every field. In a dataset without a schema a `record` is refused and `input` is required, as
+before records existed.
+
+A record's canonical form sorts its keys, leaves out missing fields, writes numbers the way
+`serde_json` does (`2` and `2.0` are both `2.0`, `-0` is `0.0`) and a path list sorted without
+duplicates: a path list is a set. How a record becomes a model's numbers, and how a missing value
+reaches it, is [features.md](features.md#records).
+
 ## Version id
 
 The id is the SHA-256 of three things, in order:
@@ -101,11 +159,15 @@ The id is the SHA-256 of three things, in order:
 1. the domain tag `tot-dataset-v1` and `\n`;
 2. the **canonical header**: one line of compact JSON with the fields `format`, `name`, `version`,
    `description`, `labels` (in order) and `provenance` (`source`, `synthetic`, `license`,
-   `labeled_by`, `created`), ending in `\n`. It leaves out `examples`: the file name and count don't
+   `labeled_by`, `created`), then `schema` when there is one, ending in `\n`. The schema is
+   written in its canonical form: `name`, `version`, `fields`, each field's `name`, `type`, then
+   `values`, `encoding`, `prefixes`, `max` and `default` where given. A dataset without a schema
+   has no `schema` key, so its header and id are those it had before records. It leaves out `examples`: the file name and count don't
    define the dataset (the count is checked separately), and the id can't contain itself. JSON has
    no raw newline in a string, so the header ends at its first `\n`;
 3. the **canonical form** of the examples: each example as compact JSON, fields in the order `id`,
-   `input`, `label`, `meta` (`meta` keys sorted, `meta` omitted when empty), one per line, each
+   `input`, `record`, `label`, `meta` (`input` and `record` omitted when absent, the record in its
+   [canonical form](#records), `meta` keys sorted, `meta` omitted when empty), one per line, each
    ending in `\n`, in file order.
 
 Reformatting either file, reordering keys or dropping the final newline doesn't change the id;
@@ -113,7 +175,11 @@ changing the name, version, description, labels or any provenance field, or chan
 removing or reordering an example, does. The empty dataset has the id of its header alone. Unit
 tests pin the id of the example above and of its empty form, and check that editing each header
 field changes the id, so the canonical form can't change unnoticed; a change to it is a new
-manifest `format`.
+manifest `format`. Records kept `format` 1: they add keys that only a dataset of records has, and a
+reader from before records refuses such a manifest (`unknown field schema`) instead of misreading
+it. The ids of the committed datasets are pinned too: secret-vs-not's (which records left as it
+was), the record fixture's in `tot-core`, and the committed record dataset's in the end-to-end
+tests.
 
 Order is part of the identity on purpose: a split by position is then reproducible.
 
@@ -132,7 +198,7 @@ let ds = load(dir, Some("sha256:ac1e…"), &Limits::default())?;
 2. if a pin is given, it equals `examples.id` (checked before the examples are parsed);
 3. `provenance.synthetic` is `true`, unless `Limits::require_synthetic` is off;
 4. every line is a valid example (labels are looked up in a set, so a huge label list costs no more
-   per line);
+   per line), and with a schema its record fits it;
 5. the hash described above equals `examples.id` and the count equals `examples.count`.
 
 A `Dataset` has no public fields and only `load` and `verify` make one, so a value means these
@@ -142,7 +208,7 @@ Pass a pin whenever the dataset came from somewhere you don't control: the manif
 swapped together with the data, the pin can't. The pin covers the labels and provenance too, not
 only the examples. The symlink check is made before the open and on the open handle; swapping the
 file in between needs write access to the dataset directory, which already decides its content. Errors are `dataset::Error`; nothing panics on bad
-input, and `fuzz/fuzz_targets/dataset_parse.rs` ([fuzzing.md](fuzzing.md)) checks that.
+input, and `fuzz/fuzz_targets/dataset_parse.rs` and `record_parse.rs` ([fuzzing.md](fuzzing.md)) check that.
 
 ## Where datasets live
 
@@ -160,6 +226,10 @@ input, and `fuzz/fuzz_targets/dataset_parse.rs` ([fuzzing.md](fuzzing.md)) check
   800 examples in 40 generator families, values up to 4 KiB long
   ([#108](https://github.com/tinkworks/tot/issues/108)), with a datasheet. Its generator,
   `tools/datasets/gen_secret_vs_not.py`, writes the files and the id.
+- [`datasets/flaky-or-real-example/`](../datasets/flaky-or-real-example/DATASHEET.md), version
+  1.0.0: 24 hand-written records of red tests labeled `flake` or `real`, the example of a
+  [dataset of records](#records), with a missing value in every field. It is a fixture, not
+  training data: the example model `models/flaky-or-real.example.json` is written by hand.
 
 ## Private data
 
