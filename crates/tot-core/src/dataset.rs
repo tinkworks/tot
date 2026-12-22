@@ -893,6 +893,17 @@ mod tests {
         assert!(matches!(load_real(&parent.join("real"), None, &Limits::default()), Err(Error::RealInRepository(_))));
     }
 
+    /// A `.git` that can't be looked up, for a reason other than that there is none, decides nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_git_entry_that_cannot_be_looked_up_is_undecided() {
+        let tmp = Scratch::new("dataset-real-undecided");
+        let file = tmp.join("file");
+        std::fs::write(&file, "").expect("write");
+        // `file/.git` fails with "not a directory".
+        assert!(matches!(work_tree_around(&file), Err(Error::Undecided(_))));
+    }
+
     /// A line error in a dataset that is not synthetic says what kind of error and where, never
     /// what the line holds; in a synthetic one it keeps the detail.
     #[test]

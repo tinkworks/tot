@@ -1259,6 +1259,29 @@ fn gate_output(out: &std::process::Output) -> String {
     format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
 }
 
+/// A dataset that is not synthetic is refused, outside every work tree too, where `tot eval
+/// --allow-real` would read it.
+#[test]
+fn gate_refuses_a_real_dataset_outside_a_work_tree() {
+    let tmp = scratch_outside_work_trees("gate-real");
+    gate_repo(&tmp);
+    let ds = tmp.join("ds");
+    let id = || {
+        let m: Value = serde_json::from_slice(&std::fs::read(ds.join("manifest.json")).expect("manifest")).expect("json");
+        m["examples"]["id"].as_str().expect("an id").to_owned()
+    };
+    let synthetic = id();
+    eval_dataset_marked(&ds, &repo_file(&format!("{EVAL_DATASET}/examples.jsonl")), false);
+    let baseline = tmp.join("m/model.json.eval/baseline.json");
+    let text = std::fs::read_to_string(&baseline).expect("baseline");
+    assert!(text.contains(&synthetic), "the baseline names the dataset");
+    std::fs::write(&baseline, text.replace(&synthetic, &id())).expect("write baseline");
+
+    let out = tot_gate(tmp.path());
+    assert_eq!(out.status.code(), Some(1), "{}", gate_output(&out));
+    assert!(gate_output(&out).contains("dataset is not marked synthetic"), "{}", gate_output(&out));
+}
+
 /// An unchanged model passes. A retrained model that is better passes too, saying what improved
 /// and how a person would accept it; nothing is written.
 #[test]

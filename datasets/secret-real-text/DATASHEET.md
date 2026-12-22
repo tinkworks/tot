@@ -160,9 +160,10 @@ key.
 - **As erk's whole-input scan reads a diff.** In `git log -p` the `+`, `-` or space of a diff line
   is in the text, and on a line that starts with a base64 value the marker is part of the token erk
   reports (`-MIIB…`). erk's `--diff` mode strips markers; this set is `erk scan --json`.
-- **Not readable by `tot eval` yet.** It is `synthetic: false`, which `tot eval` and the
-  `extract_features` example refuse; `tot_core::dataset::load` reads it with
-  `Limits::require_synthetic` off ([#168](https://github.com/tinkworks/tot/issues/168)).
+- **Read by tot's tools only when asked.** It is `synthetic: false`: `tot eval` and the
+  `extract_features` example read it with `--allow-real`, from outside every git work tree, and
+  refuse it without ([datasets.md](../../docs/datasets.md#datasets-built-locally)). `tot gate`
+  always refuses it.
 - **No threshold.** The operating point is [#13](https://github.com/tinkworks/tot/issues/13).
 
 ## Rebuilding it
