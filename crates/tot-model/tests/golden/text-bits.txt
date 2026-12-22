@@ -1,0 +1,46 @@
+one_word "c: fr" 3fe0da586aa0a0e3
+one_word "c:fre" 3fe3c38cecc10726
+one_word "w:free" 3fe2b1005105eef2
+one_word margin 3fe83ada1d7d83b4
+repeats "c: fr" 3fdad5b46164b8b4
+repeats "c:ee m" 3fcfc93e68ab5d88
+repeats "c:fre" 3fdf784a3a5c84d2
+repeats "c:ney" 3fd651a1b06ae9a5
+repeats "w:click" 3fd14b9e316c4d3f
+repeats "w:free" 3fddc3207ea2e8c5
+repeats "w:money" 3fd535f9e392feba
+repeats margin 3ff21aa76016924b
+url "c: fr" 3fcafc135977d4f7
+url "c:ee m" 3fd4da0ef3ae0d4a
+url "c:fre" 3fcfa549e444627a
+url "c:ney" 3fd14b72cd1f6b66
+url "h:example.com" 3fe2e3a725071513
+url "m:url" 3fd28573ae47c689
+url "w:click" 3fd6b110456a95fe
+url "w:free" 3fcdedaf0f724949
+url "w:here" 3fc8881197271eb2
+url "w:money" 3fd06fa562b65ece
+url margin 3ffcb4db9fc5ebef
+fence "c: fr" 3fcf381ef6ca8dc4
+fence "c:fre" 3fd24e4a02beea66
+fence "m:code_fence" 3fe710cd3755d344
+fence "w:free" 3fd14ffe8d82f186
+fence "w:here" 3fcc61908343c6b2
+fence "w:let" 3fddccd7bd072a3b
+fence margin bfe992be2ae22de5
+non_ascii "c: fr" 3fc18dd22a9d6d9d
+non_ascii "c:café" 3fe341bae3a87ca7
+non_ascii "c:ee m" 3fcb20fefc0a9221
+non_ascii "c:fre" 3fc49606c24441b6
+non_ascii "c:ney" 3fc68042ec26e29d
+non_ascii "w:café" 3fe5da2c0257aed8
+non_ascii "w:free" 3fc3780e54800e84
+non_ascii "w:money" 3fc5624a7e62af6c
+non_ascii margin bfd2f1f3d16dbac4
+cut_at_cap "c: fr" 3fd5314dcbd6f650
+cut_at_cap "c:ee m" 3fe05ff1026fcfdf
+cut_at_cap "c:fre" 3fd8da66dec1e902
+cut_at_cap "c:ney" 3fdb29b0ebf2b32d
+cut_at_cap "w:free" 3fd78127bcd723cd
+cut_at_cap "w:money" 3fd9d078eec256c4
+cut_at_cap margin 3fec244a359b6833

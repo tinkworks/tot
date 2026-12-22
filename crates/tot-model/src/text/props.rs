@@ -1,0 +1,170 @@
+//! Property tests (tear-pbt) of the tokenizer and the vector: on arbitrary bytes and on texts
+//! assembled from pieces that reach every rule, [`terms`] never panics and refuses only text that is
+//! not UTF-8, every term it gives is one [`fits`] accepts in a vocabulary, and the vector is finite,
+//! non-negative, of norm 1 or all zeros, and the same bits twice. A failure prints a
+//! `PBT_REPLAY=tpbt2_...` line that replays it.
+
+#![expect(clippy::arithmetic_side_effects, reason = "test arithmetic on small constants")]
+
+use tear_pbt::prelude::*;
+use tear_pbt::property;
+
+use super::tests::model;
+use super::{MAX_TEXT, TextModel, bad_term, terms};
+use crate::EvalError;
+
+/// Pieces that reach the normalization, word, URL, host, fence and n-gram rules.
+const PIECES: &[&str] = &[
+    "Free",
+    "money",
+    " ",
+    "\n",
+    "\r\n",
+    "\t",
+    "\u{a0}",
+    "\u{3000}",
+    "\u{200b}",
+    "\u{ad}",
+    "\u{0}",
+    "\u{85}",
+    "https://",
+    "http://",
+    "www.",
+    "User@",
+    "Example.COM",
+    ":8080",
+    "/path?q=1#f",
+    ".",
+    "[link](",
+    ")",
+    "<",
+    "`",
+    "```",
+    "~~~",
+    "   ",
+    "été",
+    "ＦＲＥＥ",
+    "€",
+    "_",
+    "-",
+    "'",
+    "@",
+    "1234",
+];
+
+fn assemble(picks: &[u64]) -> String {
+    picks.iter().map(|i| PIECES[usize::try_from(*i).unwrap_or(0) % PIECES.len()]).collect()
+}
+
+/// A model whose vocabulary is every term of all the pieces together, so assembled texts match it.
+fn piece_model() -> TextModel {
+    let all: String = PIECES.concat();
+    let all = format!("{all} {}", PIECES.join(" "));
+    let found = terms(all.as_bytes()).expect("utf-8");
+    let names: Vec<&str> = found.counts().keys().map(String::as_str).collect();
+    let idf: Vec<f64> = (0..names.len()).map(|i| 1.0 + f64::from(u32::try_from(i % 7).unwrap_or(0)) / 3.0).collect();
+    let weights: Vec<f64> = (0..names.len()).map(|i| f64::from(u32::try_from(i % 5).unwrap_or(0)) - 2.0).collect();
+    model(&names, &idf, &weights)
+}
+
+fn bits(v: &[f64]) -> Vec<u64> {
+    v.iter().map(|x| x.to_bits()).collect()
+}
+
+/// Checks one text against the model: the vector's invariants and that every term is valid.
+fn check(m: &TextModel, text: &[u8]) -> Result<bool, String> {
+    let found = match terms(text) {
+        Ok(t) if text.len() <= MAX_TEXT && std::str::from_utf8(text).is_err() => {
+            return Err(format!("read a text that is not UTF-8 as {:?}", t.counts().keys().take(3).collect::<Vec<_>>()));
+        }
+        Ok(t) => t,
+        Err(EvalError::NotUtf8 { .. }) => {
+            if text.len() <= MAX_TEXT && std::str::from_utf8(text).is_ok() {
+                return Err("refused a text that is UTF-8".to_owned());
+            }
+            return Ok(false);
+        }
+        Err(e) => return Err(format!("unexpected error {e}")),
+    };
+    for (t, c) in found.counts() {
+        if let Some(reason) = bad_term(t) {
+            return Err(format!("the tokenizer made {t:?}, which fits refuses: {reason}"));
+        }
+        if *c == 0 {
+            return Err(format!("{t:?} counted 0 times"));
+        }
+    }
+    let x = m.extract(text).map_err(|e| e.to_string())?;
+    let mut squares = 0.0;
+    for v in x.values() {
+        if !(v.is_finite() && *v >= 0.0 && *v <= 1.0) {
+            return Err(format!("value {v}"));
+        }
+        squares += v * v;
+    }
+    if x.matched() == 0 {
+        if squares != 0.0 {
+            return Err("no match but a nonzero vector".to_owned());
+        }
+    } else if (squares - 1.0).abs() > 1e-12 {
+        return Err(format!("norm squared {squares}"));
+    }
+    if bits(m.extract(text).map_err(|e| e.to_string())?.values()) != bits(x.values()) {
+        return Err("not the same bits twice".to_owned());
+    }
+    Ok(x.matched() > 0)
+}
+
+#[test]
+fn any_bytes_are_read_or_refused_and_give_valid_terms() {
+    let m = piece_model();
+    property(gens::bytes_len(0..=256), |cx, text: Vec<u8>| {
+        let matched = check(&m, &text);
+        prop_assert!(matched.is_ok(), "{:?}", matched);
+        if std::str::from_utf8(&text).is_ok() {
+            cx.collect("utf-8");
+        }
+    })
+    .check();
+}
+
+#[test]
+fn assembled_texts_give_valid_terms_and_unit_vectors() {
+    let m = piece_model();
+    property(gens::vec(gens::u64_range(0..=u64::MAX), 0..=40), |cx, picks: Vec<u64>| {
+        let text = assemble(&picks);
+        let matched = check(&m, text.as_bytes());
+        prop_assert!(matched.is_ok(), "{text:?}: {:?}", matched);
+        if matched == Ok(true) {
+            cx.collect("matched");
+        }
+        let t = terms(text.as_bytes()).expect("utf-8");
+        for kind in ["h:", "m:url", "m:code_fence"] {
+            if t.counts().keys().any(|k| k.starts_with(kind)) {
+                cx.collect(kind);
+            }
+        }
+    })
+    .check();
+}
+
+/// Bytes past the cap change nothing but `truncated`, whatever they are.
+#[test]
+fn bytes_past_the_cap_are_not_read() {
+    let m = piece_model();
+    property((gens::vec(gens::u64_range(0..=u64::MAX), 0..=40), gens::bytes_len(1..=16)), |_cx, (picks, more): (Vec<u64>, Vec<u8>)| {
+        let mut text = assemble(&picks);
+        while text.len() < MAX_TEXT {
+            text.push_str("free money ");
+        }
+        let cut = text.char_indices().map(|(i, _)| i).take_while(|i| *i <= MAX_TEXT).last().unwrap_or(0);
+        let head = text.as_bytes()[..cut].to_vec();
+        let mut longer = text.as_bytes()[..MAX_TEXT].to_vec();
+        longer.extend(&more);
+        let (a, b) = (terms(&head).expect("utf-8"), terms(&longer).expect("the part read is utf-8"));
+        prop_assert!(b.truncated());
+        prop_assert_eq!(a.counts(), b.counts());
+        prop_assert_eq!(bits(m.extract(&head).expect("utf-8").values()), bits(m.extract(&longer).expect("utf-8").values()));
+    })
+    .check();
+}

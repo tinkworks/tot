@@ -1,6 +1,9 @@
 # typos (scripts/lint.sh): spelling in code, docs and configs, in US English.
 [default]
 locale = "en-us"
+# Character n-gram terms of the text features (`c:fre`, docs/features.md#text) are word fragments
+# by design.
+extend-ignore-re = ["c:\\w+"]
 
 [default.extend-words]
 # mek, the source-control service in tinkworks.
@@ -20,6 +23,7 @@ extend-exclude = [
     # Hex bit patterns of margins: no words in them.
     "crates/tot-model/tests/golden/bits.json",
     "crates/tot-model/tests/golden/feature-bits.txt",
+    "crates/tot-model/tests/golden/text-bits.txt",
     # Generated dataset examples carry random tokens; only the datasheet and generator are prose.
     "datasets/*/examples.jsonl",
 ]

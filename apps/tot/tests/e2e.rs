@@ -2279,3 +2279,24 @@ fn tot_lanes_writes_a_dataset_of_lane_outcomes() {
     assert_eq!(ds.examples().len(), 2);
     assert_eq!(std::fs::read_to_string(out.join("unlabeled.jsonl")).expect("the unknown rows").lines().count(), 1);
 }
+
+/// The text model in docs/model-format.md#text-models is a real one: it loads, fits the text
+/// features, scores a text by its terms and names them, and refuses what it cannot read
+/// (docs/features.md#text).
+#[test]
+fn the_documented_text_model_loads_and_scores_by_its_terms() {
+    use tot_model::Model as _;
+    let doc = repo_file("docs/model-format.md");
+    let section = &doc[doc.find("## Text models").expect("a Text models section")..];
+    let start = section.find("```json\n").expect("an example") + "```json\n".len();
+    let json = &section[start..start + section[start..].find("```").expect("closed")];
+    let limits = tot_model::Limits::default();
+    let pin = tot_model::id_of(json.as_bytes(), &limits).expect("the example is a valid model");
+    let model = tot_model::text::fits(tot_model::load(json.as_bytes(), &pin, &limits).expect("loads")).expect("fits");
+    let d = model.decide(b"FREE free stuff").expect("scores");
+    assert!(d.positive(), "{}", d.margin());
+    let names: Vec<&str> = d.drivers(2).iter().map(|dr| model.model().feature_name(dr.feature() as usize).expect("named")).collect();
+    assert_eq!(names, ["w:free", "c:fre"]);
+    assert!(matches!(model.decide(b"hello"), Err(tot_model::EvalError::NoKnownTerms)));
+    assert!(matches!(model.decide(b"free \xff"), Err(tot_model::EvalError::NotUtf8 { valid_up_to: 5 })));
+}

@@ -249,6 +249,146 @@ versioned. The hosted mek's weights and thresholds still never enter this reposi
   field named; secret-vs-not keeps its published id.
 - The `record_parse` fuzz target ([fuzzing.md](fuzzing.md)).
 
+## Text
+
+Models that read prose (the spam model of [#15](https://github.com/tinkworks/tot/issues/15): issue
+and request bodies) read a text as a TF-IDF vector over its words and character n-grams.
+`tot_model::text` (`crates/tot-model/src/text.rs`) defines it, [#128](https://github.com/tinkworks/tot/issues/128).
+The vocabulary and the IDF weights are in the model file (a format-2 model,
+[model-format.md](model-format.md#text-models)), so a trainer chooses them and nothing but Rust
+runs to score a text:
+
+```rust
+use tot_model::text::fits;
+
+let model = fits(loaded)?;                       // Err(Unfit) unless the model reads these features
+let decision = model.evaluate(body.as_bytes())?; // Err(NotUtf8) or Err(NoKnownTerms): not scored
+let drivers = decision.drivers(8);               // the terms that moved the score, by name
+```
+
+This is version 1, `tot-text-features-v1`. Every rule below is fixed by the version: the model file
+supplies only the vocabulary, the IDFs and the weights.
+
+### Reading
+
+- **A byte limit.** The first 16,384 bytes (`MAX_TEXT`) are read; the rest is not, whatever it
+  holds. If the limit cuts a character, the part of it that was read is dropped. `truncated()` says
+  bytes were left.
+- **UTF-8 or nothing.** The part read must be UTF-8. If it is not, the text is refused
+  (`EvalError::NotUtf8`, with the first bad byte's offset), never scored with its bad bytes
+  replaced.
+
+### Normalization
+
+Each code point, in order:
+
+1. Removed: U+00AD (soft hyphen), U+200B, U+200C, U+200D (zero-width space, non-joiner, joiner),
+   U+2060 (word joiner) and U+FEFF (byte order mark). `fr\u{200b}ee` is `free`.
+2. Read as a space: the ASCII space, every control (U+0000 to U+001F and U+007F to U+009F, so tab,
+   CR and LF too), and Unicode's other `White_Space` code points, fixed as a list: U+0085, U+00A0,
+   U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F and U+3000.
+3. ASCII letters `A` to `Z` become `a` to `z`.
+4. Every other code point stays as it is.
+
+There is no Unicode normalization (no NFC or NFKC) and no Unicode case mapping: `Été` stays
+`Été` and fullwidth `ＦＲＥＥ` is not `free`. Both need Unicode's tables, which change between
+Unicode versions and Rust releases, so a term could change without a new feature version. A later
+version can add NFKC with the Unicode version in its tag
+([#167](https://github.com/tinkworks/tot/issues/167)).
+
+### Markdown, URLs and code blocks
+
+The text is read line by line (lines end at LF, CR or both).
+
+- **Code fences.** A line with at most 3 spaces, then at least 3 backticks or at least 3 tildes,
+  is a fence line, whatever follows (an info string such as `rust`), except that a line of
+  backticks with another backtick after them is inline code, not a fence (CommonMark 4.5). Each
+  fence line counts one `m:code_fence` and is replaced by a space, its info string with it. The
+  lines between fences are text like any other.
+- **URLs.** After normalization, `http://`, `https://` or `www.` starts a URL unless the code point
+  before it is an ASCII letter or digit (`foohttp://` is not one). The URL runs to a space, the end
+  of the line, or one of `"` `'` `(` `)` `<` `>` `[` `]` `` ` `` `{` `}`, so a Markdown link's
+  `)` ends it. Each URL counts one `m:url` and is replaced by a space; its words and characters are
+  not terms of the text. Its host is a term `h:<host>`: after a leading `http://` or `https://` and
+  any `user@`, before the first `/`, `?`, `#` or `:`, with a leading `www.` and trailing ASCII
+  punctuation removed, if it is 1 to 253 bytes. `https://User@WWW.Example.com.:8080/p` gives `h:example.com`.
+- **Other Markdown** (`#`, `*`, `_`, `>`, list markers, link brackets, inline backticks) is not
+  parsed. Its characters separate words and appear in n-grams like any other punctuation.
+
+What is left, every run of spaces as one space, with one space added before and after, is the
+**normalized text**. A text with nothing left has none.
+
+### Terms
+
+Each term is a string with a prefix that says its kind, and is a feature name in the model:
+
+| Term | What it is |
+| --- | --- |
+| `w:<word>` | a maximal run of ASCII letters and digits and of non-ASCII code points that are not spaces, in the normalized text, of 1 to 64 bytes (`MAX_WORD`); a longer run is no word term |
+| `c:<gram>` | every run of 3, 4 and 5 consecutive code points of the normalized text (`NGRAM_MIN`, `NGRAM_MAX`), spaces included: `ab` is ` ab `, so `c: ab`, `c:ab ` and `c: ab ` |
+| `h:<host>` | a URL's host, as above |
+| `m:url`, `m:code_fence` | one per URL and one per code fence line |
+
+`tot_model::text::terms` lists every term of a text with its count: what a trainer builds a
+vocabulary and document frequencies from. `fits` refuses a model with a feature name this version
+cannot produce (an upper-case ASCII letter, a 6-code-point n-gram, an unknown prefix), since it
+would never match.
+
+### The vector
+
+For each vocabulary term `i` the text has `tf_i` times, in vocabulary order (the model's feature
+order):
+
+1. `x_i = (1 + ln tf_i) * idf_i`: sublinear term frequency, so a term repeated 100 times weighs
+   about 5.6 times one seen once, not 100. A term the text lacks is 0.
+2. `s = x_i * x_i` summed in increasing `i`, from 0.
+3. `x_i / sqrt(s)` is the input: an L2 norm of 1.
+
+`ln` is `tot_model::math::ln` ([Entropy](#entropy)); `sqrt` and `/` are IEEE 754 basic
+operations, correctly rounded on every platform, and nothing is fused, so the vector is the same
+bits everywhere. A text with no vocabulary term has an all-zero vector; `TextModel::evaluate` refuses
+it (`EvalError::NoKnownTerms`): its score would be the bias alone, which says nothing about the
+text. `TextFeatures::matched` gives the number of vocabulary terms a text has.
+
+The IDFs come from the trainer, which computes them as it likes (sklearn's smoothed
+`ln((1 + n) / (1 + df)) + 1` is a fine choice); the loader takes any IDF from 1e-6 to 1e6.
+
+### Cost
+
+The work is linear in the bytes read: at most 16,384 bytes give at most about 50,000 n-gram terms,
+each one hash lookup in the vocabulary. The vocabulary is at most 32,768 terms
+([model-format.md](model-format.md#what-the-loader-refuses)), and a decision holds one
+contribution per term. A hostile model file cannot slow the lookups: they use the standard
+library's randomly keyed hash. [X1](benchmarks.md#text-features) gives the time for a 2 KiB body.
+
+### Training
+
+`apps/tot/examples/extract_text_features.rs` prints what a trainer reads, from this code:
+`terms <dataset>` every term of every text with its count, and `vectors <model.json> <dataset>`
+each text's vector under a model file's vocabulary and IDFs. A trainer picks the vocabulary and
+IDFs from the first, writes them in a model file, fits the weights on the second and writes them
+in the same file, so it trains on the bits the model is scored on. A text that is not UTF-8 stops
+the run, naming the example; a vector with `matched` 0 has to be dropped, as the model refuses to
+score it. No trainer or text model is in the repository yet ([#15](https://github.com/tinkworks/tot/issues/15)).
+
+### Versions and tests
+
+A text model records `"features": "tot-text-features-v1"` in its `meta`, like the string
+features; `fits` checks it and that the model reads its input at `f64`. Any change to a rule above
+is a new version. `the_spec_is_pinned` hashes every cap, prefix and list; its failure says to bump
+the version.
+
+- Unit tests (`text/tests.rs`): terms and values worked out by hand for each rule, every refusal
+  of `fits` and of the loader, and drivers named by terms.
+- Property tests (`text/props.rs`): on arbitrary bytes and on texts assembled from pieces that
+  reach every rule, the tokenizer never panics, refuses only text that is not UTF-8, makes only
+  terms `fits` accepts, and gives a vector that is finite, non-negative, of norm 1 or all zeros,
+  and the same bits twice; bytes past the limit change nothing.
+- `text::bit_exact` pins the vectors and margins of a toy model on six texts, bit for bit, in
+  `crates/tot-model/tests/golden/text-bits.txt`; CI runs it on x86 and ARM with the other
+  `bit_exact` tests.
+- The `text_features` fuzz target ([fuzzing.md](fuzzing.md)).
+
 ## Not here
 
 The command that loads a dataset and a model and reports the metrics is `tot eval`

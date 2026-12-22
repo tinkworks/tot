@@ -101,6 +101,12 @@ impl LoadedModel {
         &self.file.meta
     }
 
+    /// A text model's inverse document frequencies, one per feature, if the file has a `text`
+    /// block (format 2).
+    pub fn idf(&self) -> Option<&[f64]> {
+        self.file.text.as_ref().map(|t| t.idf.as_slice())
+    }
+
     /// The canonical form the id is the hash of.
     pub fn canonical(&self) -> Vec<u8> {
         id::canonical(&self.file)

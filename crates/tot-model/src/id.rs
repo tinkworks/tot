@@ -78,6 +78,16 @@ pub(crate) fn canonical(file: &File) -> Vec<u8> {
         }
         w.push('}');
     }
+    if let Some(text) = &file.text {
+        w.push_str(",\"text\":{\"idf\":[");
+        for (i, idf) in text.idf.iter().enumerate() {
+            if i > 0 {
+                w.push(',');
+            }
+            number(&mut w, *idf);
+        }
+        w.push_str("]}");
+    }
     w.push_str(",\"model\":");
     match &file.model {
         Body::Linear(linear) => {

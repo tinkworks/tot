@@ -1,6 +1,6 @@
 //! Why a model file was refused, and why an input could not be evaluated.
 
-use crate::file::FORMAT;
+use crate::file::{FORMAT, TEXT_FORMAT};
 
 /// Why a model file was refused. Loading returns one of these for any input; it never panics.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -16,7 +16,7 @@ pub enum LoadError {
     #[error("model JSON: {0}")]
     Json(String),
     /// The `format` field names a version this code does not read.
-    #[error("model format {found} is not supported (this reads {FORMAT})")]
+    #[error("model format {found} is not supported (this reads {FORMAT} and {TEXT_FORMAT})")]
     UnsupportedFormat { found: u64 },
     /// Valid JSON of the right shape that breaks a rule of the format. `at` says where, as a path
     /// (`model.trees.trees[3].nodes[5]`).
@@ -73,4 +73,12 @@ pub enum EvalError {
     /// where an index would otherwise panic.
     #[error("tree {tree} reaches node {node}, which does not exist")]
     Corrupt { tree: usize, node: usize },
+    /// A text given to a [`TextModel`](crate::text::TextModel) is not UTF-8 in the part that is
+    /// read: it cannot be normalized, so it is not scored.
+    #[error("the text is not UTF-8 (the first bad byte is at {valid_up_to})")]
+    NotUtf8 { valid_up_to: usize },
+    /// A text has no term of the model's vocabulary: its vector would be all zeros and the score
+    /// the bias alone, which says nothing about the text.
+    #[error("the text has no term of the model's vocabulary")]
+    NoKnownTerms,
 }

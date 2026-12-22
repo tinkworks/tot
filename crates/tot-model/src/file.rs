@@ -12,8 +12,19 @@ use serde::de::{Deserializer, MapAccess, Visitor};
 
 use crate::error::LoadError;
 
-/// The `format` version this code reads and writes.
+/// The `format` version of a model with no `text` block. This code reads and writes it.
 pub const FORMAT: u32 = 1;
+
+/// The `format` version of a text model: version 1 plus the `text` block (docs/model-format.md).
+/// This code reads and writes it too; a file with a `text` block must say 2, and one without must
+/// say 1, so a model has one spelling and one id.
+pub const TEXT_FORMAT: u32 = 2;
+
+/// The smallest and largest inverse document frequency a `text` block may hold. sklearn's smoothed
+/// IDF is between 1 and `1 + ln(n + 1)`, about 22 for a billion documents; the bounds keep every
+/// TF-IDF value's square and the sum of the squares far from underflow and overflow.
+pub const MIN_IDF: f64 = 1e-6;
+pub const MAX_IDF: f64 = 1e6;
 
 /// Bounds on what a loader accepts, so a hostile or corrupt file can't exhaust memory or time.
 /// Every bound is checked before the model can be evaluated; evaluation then costs at most
@@ -36,6 +47,9 @@ pub struct Limits {
     pub max_meta: usize,
     /// Longest feature name, `meta` key or `meta` value, in bytes.
     pub max_string_bytes: usize,
+    /// Most terms in a text model's vocabulary (its features, when it has a `text` block). An
+    /// explanation holds one contribution per term, so this bounds a decision's memory too.
+    pub max_vocabulary: u32,
 }
 
 impl Default for Limits {
@@ -48,6 +62,7 @@ impl Default for Limits {
             max_depth: 64,
             max_meta: 64,
             max_string_bytes: 1024,
+            max_vocabulary: 32_768,
         }
     }
 }
@@ -64,7 +79,18 @@ pub(crate) struct File {
     pub(crate) margin_threshold: f64,
     #[serde(default, deserialize_with = "unique_keys")]
     pub(crate) meta: BTreeMap<String, String>,
+    /// A text model's inverse document frequencies, `format` 2 only.
+    #[serde(default)]
+    pub(crate) text: Option<Text>,
     pub(crate) model: Body,
+}
+
+/// The `text` block: one inverse document frequency per feature, the feature names being the
+/// vocabulary (docs/model-format.md#text-models).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Text {
+    pub(crate) idf: Vec<f64>,
 }
 
 /// How an input value is read before the model uses it: `f32` rounds it to the nearest `f32`
@@ -168,7 +194,7 @@ pub(crate) fn parse(bytes: &[u8], limits: &Limits) -> Result<File, LoadError> {
     let json = |e: serde_json::Error| LoadError::Json(e.to_string());
     let version: Version = serde_json::from_slice(bytes).map_err(json)?;
     match version.format {
-        Some(f) if f == u64::from(FORMAT) => {}
+        Some(f) if f == u64::from(FORMAT) || f == u64::from(TEXT_FORMAT) => {}
         Some(found) => return Err(LoadError::UnsupportedFormat { found }),
         None => return Err(LoadError::Json("missing field `format`".to_owned())),
     }
@@ -201,6 +227,7 @@ fn check(file: &File, limits: &Limits) -> Result<(), LoadError> {
         check_names(names, file.features, limits)?;
     }
     check_meta(&file.meta, limits)?;
+    check_text(file, limits)?;
     match &file.model {
         Body::Linear(linear) => check_linear(linear, file.features),
         Body::Trees(trees) => check_trees(trees, file.features, file.input_precision, limits),
@@ -239,6 +266,35 @@ fn check_meta(meta: &BTreeMap<String, String>, limits: &Limits) -> Result<(), Lo
         check_string(|| "meta".to_owned(), key, limits)?;
         if value.len() > limits.max_string_bytes {
             return Err(LoadError::TooLarge { what: "string", limit: as_u64(limits.max_string_bytes) });
+        }
+    }
+    Ok(())
+}
+
+/// A `text` block exactly when `format` is 2, with a named vocabulary of at most
+/// `max_vocabulary` terms and one IDF in `[MIN_IDF, MAX_IDF]` per term.
+fn check_text(file: &File, limits: &Limits) -> Result<(), LoadError> {
+    let Some(text) = &file.text else {
+        if file.format == TEXT_FORMAT {
+            return Err(invalid("text", "is required in format 2; a model without one is format 1"));
+        }
+        return Ok(());
+    };
+    if file.format != TEXT_FORMAT {
+        return Err(invalid("text", "needs format 2"));
+    }
+    if file.features > limits.max_vocabulary {
+        return Err(LoadError::TooLarge { what: "vocabulary", limit: u64::from(limits.max_vocabulary) });
+    }
+    if file.feature_names.is_none() {
+        return Err(invalid("feature_names", "are required with a text block: they are its vocabulary"));
+    }
+    if u32::try_from(text.idf.len()).ok() != Some(file.features) {
+        return Err(invalid("text.idf", format!("has {} values for {} features", text.idf.len(), file.features)));
+    }
+    for (i, idf) in text.idf.iter().enumerate() {
+        if !(MIN_IDF..=MAX_IDF).contains(idf) {
+            return Err(invalid(format!("text.idf[{i}]"), format!("must be from {MIN_IDF:e} to {MAX_IDF:e}")));
         }
     }
     Ok(())
@@ -388,8 +444,10 @@ mod tests {
 
     #[test]
     fn unknown_versions_are_refused_before_the_shape_is_read() {
-        let v2 = r#"{"format":2,"something_new":true}"#;
-        assert_eq!(err(v2), LoadError::UnsupportedFormat { found: 2 });
+        let v3 = r#"{"format":3,"something_new":true}"#;
+        assert_eq!(err(v3), LoadError::UnsupportedFormat { found: 3 });
+        // Format 2 is read: it is refused for its shape, not its version.
+        assert!(matches!(err(r#"{"format":2,"something_new":true}"#), LoadError::Json(_)));
         assert_eq!(err(&LINEAR.replace("\"format\":1", "\"format\":0")), LoadError::UnsupportedFormat { found: 0 });
         assert!(matches!(err(r#"{"features":2}"#), LoadError::Json(_)));
         assert!(matches!(err(r#"{"format":-1}"#), LoadError::Json(_)));

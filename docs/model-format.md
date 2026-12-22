@@ -28,18 +28,21 @@ LightGBM are [exporters.md](exporters.md). A loaded file is a `LoadedModel`, whi
 }
 ```
 
-A linear model has `"model": {"linear": {"bias": 0.5, "weights": [1.0, -2.0]}}` instead.
+A linear model has `"model": {"linear": {"bias": 0.5, "weights": [1.0, -2.0]}}` instead. A text
+model is format 2 and adds a `text` block ([Text models](#text-models)).
 
 ## Fields
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `format` | integer | The format version. This page is version `1`. |
+| `format` | integer | The format version: `1`, or `2` for a model with a `text` block. |
 | `features` | integer, 1 or more | How many values an input holds. |
 | `input_precision` | `"f32"` or `"f64"`, required | How each input value is read: rounded to the nearest `f32`, or as given ([Input precision](#input-precision)). |
 | `feature_names` | array of strings, optional | One unique, non-empty name per feature, for explanations. |
 | `margin_threshold` | number | The decision threshold, on the raw margin: positive when `margin >= margin_threshold`. |
 | `meta` | object of strings, optional | Free-form notes: the training dataset's id, the recipe, the exporter. No key twice. A model of tot's string or record features names them under `features` (and a record model its fields under `record_fields`, [features.md](features.md#versions-1)). |
+| `text` | object, format 2 only | A text model's IDF weights ([Text models](#text-models)). |
+| `text.idf` | array of numbers | One inverse document frequency per feature, from 1e-6 to 1e6. |
 | `model` | object | Exactly one of `linear` or `trees`. |
 | `model.linear.bias` | number | Where the margin starts. |
 | `model.linear.weights` | array of numbers | One weight per feature. |
@@ -116,13 +119,44 @@ threshold to `f64` exactly. LightGBM goes left on `x <= threshold` in doubles, s
 `"f64"` and the next `f64` above each threshold, keeping `<` (or an edge of LightGBM's zero band,
 where it reads tiny inputs as 0). A model tot trains may use either.
 
+## Text models
+
+A text model reads a text as a TF-IDF vector ([features.md](features.md#text)). Its vocabulary is
+its `feature_names`, one term per feature (`w:free`, `c:fre`, `h:example.com`, `m:url`), so an
+explanation names each term's contribution with no other table; its IDF weights are `text.idf`,
+one per feature, in the same order:
+
+```json
+{
+  "format": 2,
+  "features": 2,
+  "input_precision": "f64",
+  "feature_names": ["c:fre", "w:free"],
+  "margin_threshold": 0.0,
+  "meta": {"features": "tot-text-features-v1"},
+  "text": {"idf": [1.29, 1.22]},
+  "model": {"linear": {"bias": -0.5, "weights": [0.45, 0.55]}}
+}
+```
+
+- `format` is `2` exactly when there is a `text` block: the block is a new field, which a
+  version-1 reader refuses, so a text model says so in its version and is refused by an older
+  reader as `format 2 is not supported`. A model without one stays format 1, with the id it had.
+- With a `text` block, `feature_names` is required (it is the vocabulary), `text.idf` has one value
+  per feature, each from 1e-6 to 1e6 (`MIN_IDF`, `MAX_IDF`: far from where a square or a sum of
+  squares could underflow or overflow), and the vocabulary has at most `max_vocabulary` terms.
+- The evaluation is the one above: the IDFs only make the input (`tot_model::text`), and the
+  model's arithmetic is unchanged.
+- The loader checks the block's shape; `text::fits` checks the rest of the text features' rules
+  (each name a term of the version, the `meta` tag, `input_precision` `"f64"`).
+
 ## What the loader refuses
 
 The loader never panics and stops at the first problem, saying where it is
 (`model.trees.trees[3].nodes[5]: child 2 does not come after its parent`). It refuses:
 
 - **A version it doesn't read.** `format` is read first, so a newer file says
-  `format 2 is not supported` instead of failing on a field this code doesn't know. A missing
+  `format 3 is not supported` instead of failing on a field this code doesn't know. A missing
   `format` is refused too.
 - **An unknown field**, anywhere, and a field or `meta` key given twice.
 - **A wrong type or an out-of-range number:** a negative or fractional index, a number too large for
@@ -138,6 +172,9 @@ The loader never panics and stops at the first problem, saying where it is
 - **A non-finite number:** every weight, bias, threshold, leaf, base score and the
   `margin_threshold` must be finite.
 - **A threshold that is not an `f32` value** when `input_precision` is `"f32"`.
+- **A `text` block that breaks its rules** ([Text models](#text-models)): in a format-1 file, missing
+  from a format-2 file, without `feature_names`, with a count of IDFs that is not the feature count,
+  or with an IDF outside 1e-6 to 1e6.
 - **Anything over a limit:**
 
 | Limit | Default | Why |
@@ -147,6 +184,7 @@ The loader never panics and stops at the first problem, saying where it is
 | Trees | 10,000 | Evaluation is one walk per tree. |
 | Nodes, all trees together | 1,000,000 | Bounds memory and load time. |
 | Depth (splits on a path) | 64 | A walk takes at most 64 steps a tree; XGBoost's default is 6. |
+| Vocabulary (features of a text model) | 32,768 | A decision holds one contribution per term: 256 KiB at this size. A spam vocabulary of 10,000 to 30,000 terms fits. |
 | `meta` entries | 64 | Notes, not data. |
 | A name, `meta` key or value | 1,024 bytes | The same. |
 
@@ -155,7 +193,8 @@ A caller can lower or raise each one (`tot_model::Limits`). JSON nesting is boun
 
 ## Versions
 
-`format` is a single integer. A reader accepts only the versions it knows; today that is `1`. Any
+`format` is a single integer. A reader accepts only the versions it knows; today that is `1` and
+`2` (version 1 plus the `text` block). Any
 change a version-1 reader would misread is a new version: a new field (unknown fields are refused,
 so even an optional one is), a new node or model kind, a change to evaluation. Notes that don't
 change the evaluation go in `meta`, which needs no new version. A new reader may read older
@@ -179,9 +218,9 @@ spelled (`0.5`, `5e-1`, `0.50`) don't change the id, and any change to a value d
 
 - no whitespace;
 - fields in the order of the table above (`format`, `features`, `input_precision`,
-  `feature_names`, `margin_threshold`, `meta`, `model`; `bias`, `weights`; `base_score`, `trees`; `nodes`;
-  `feature`, `threshold`, `left`, `right`, `missing`); `feature_names` left out when absent, `meta`
-  when empty; `meta` keys sorted by their UTF-8 bytes;
+  `feature_names`, `margin_threshold`, `meta`, `text`, `model`; `idf`; `bias`, `weights`; `base_score`, `trees`; `nodes`;
+  `feature`, `threshold`, `left`, `right`, `missing`); `feature_names` and `text` left out when absent,
+  `meta` when empty; `meta` keys sorted by their UTF-8 bytes;
 - integers in decimal;
 - every other number as its **exact decimal value** in scientific notation with no trailing zeros:
   one nonzero digit, `.` and the remaining digits if there are any, `e`, and the exponent with `-`
@@ -195,7 +234,9 @@ spelled (`0.5`, `5e-1`, `0.50`) don't change the id, and any change to a value d
 
 The canonical form is itself a valid model file with the same id. The rule is implemented twice,
 in `crates/tot-model/src/id.rs` and in `crates/tot-model/tests/golden/convert.py`, and the golden
-tests check that both give the same id.
+tests check that both give the same id. `convert.py` writes only format-1 models; the `text` block
+is written by `id.rs` alone, and a test checks that a text model's canonical form loads under the
+same id.
 
 ## Pinning
 
