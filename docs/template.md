@@ -34,9 +34,9 @@ scripts/template/init.py --name acme --bin acme --repo you/acme-tools --license 
   `Copyright 2026 Jason Pearson`, so edit that line if the project has another licensor. `dual`
   (`MIT OR Apache-2.0`), `mit` or `apache` need their `LICENSE-*` files added first; each sets that
   license in every manifest, removes the other `LICENSE-*` files and each crate's link to them, and
-  rewrites the README's License section and CONTRIBUTING's line. The release's image labels and
-  Homebrew formula read it from `Cargo.toml` (`scripts/release/license.sh`); an e2e test fails if
-  any of these disagree.
+  rewrites the README's License section and CONTRIBUTING's line. The release reads it from
+  `Cargo.toml` for the image labels (`scripts/release/license.sh`) and the Homebrew formula
+  (`release-plan brew`); an e2e test fails if the files or the labels' license disagree.
 
 It refuses a dirty tree, so `git diff` shows exactly what it did, and it records where the project
 came from in `.template.toml` (step 7). It rewrites every tracked text
@@ -99,7 +99,9 @@ the new one:
 
 The README's "Releases" section, in order: `scripts/release/setup-github.sh` for the `release`
 and `crates-io` environments, the `HOMEBREW_TAP_TOKEN` secret (or the `HOMEBREW_TAP=false`
-variable), and the first crates.io publish if a crate opts in. Then `make release VERSION=X.Y.Z`.
+variable), and the first crates.io publish if a crate opts in. For the tap, `FORMULA_DESC` in
+`release.yml` is the formula's description, and the tap's README needs a row with the same one.
+Then `make release VERSION=X.Y.Z`.
 
 ## 7. Updating from the template
 
