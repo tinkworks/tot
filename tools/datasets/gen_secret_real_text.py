@@ -442,7 +442,7 @@ def diff_path_at(data, offset):
 
 
 def planted_line(doc, offset, value, family_template):
-    """The line to insert at `offset` (a line start): the template in the syntax there, indented like the next line."""
+    """The line to insert at `offset` (a line start): the template in the syntax there, indented like the line it goes before."""
     data = doc["data"]
     nl = data.find(b"\n", offset)
     here = data[offset : nl if nl >= 0 else len(data)]
@@ -538,11 +538,12 @@ def judge_positive(doc, copy, findings, start, end, people, own_spans):
 # --- Sources -------------------------------------------------------------------------------------
 
 
-def clean_env():
-    """No user config, no erk classifier (it would suppress findings), one time zone and locale."""
+def clean_env(token=False):
+    """No user config, no erk classifier (it would suppress findings), one time zone and locale; a
+    GitHub token only for `gh`."""
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C", "TZ": "UTC"}
     env.update({"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0"})
-    for key in ("HOME", "CARGO_HOME", "RUSTUP_HOME", "GH_TOKEN", "GITHUB_TOKEN", "CARGO_TARGET_DIR"):
+    for key in ("HOME", "CARGO_HOME", "RUSTUP_HOME", *(("GH_TOKEN", "GITHUB_TOKEN") if token else ())):
         if key in os.environ:
             env[key] = os.environ[key]
     return env
@@ -629,7 +630,7 @@ def run_logs(work, name, run):
     path = work / f"{name}-run-{run['id']}.zip"
     if not path.exists():
         archive = subprocess.run(
-            ["gh", "api", f"repos/tinkworks/{name}/actions/runs/{run['id']}/logs"], capture_output=True, env=clean_env()
+            ["gh", "api", f"repos/tinkworks/{name}/actions/runs/{run['id']}/logs"], capture_output=True, env=clean_env(token=True)
         )
         if archive.returncode != 0:
             raise SystemExit(f"{name}: the logs of run {run['id']} could not be fetched (expired, or gh is not signed in)")

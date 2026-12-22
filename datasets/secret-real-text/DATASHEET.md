@@ -174,8 +174,9 @@ python3 -I tools/datasets/gen_secret_real_text.py --work DIR OUT [--review] [--e
 this repository. It needs git, cargo (it builds erk at the pinned commit with `--locked`), network
 access to github.com and `gh` signed in (GitHub answers 403 to an unauthenticated request for a
 public repository's run logs).
-GitHub keeps Actions logs for a limited time: once the pinned runs' logs are gone, the script stops
-with a message, and a rebuild needs new pins and a new version. The script checks the SHA-256 of
+GitHub keeps a public repository's Actions logs for at most 90 days, so the pinned runs (2026-12-22)
+are gone by 2027-03-22 at the latest; then the script stops with a message, and a rebuild needs new
+pins and a new version. The script checks the SHA-256 of
 the logs' text against its pin.
 
 `scripts/ci/secret-real-text.test.sh` tests the cut, each rule, and that two builds of a small
