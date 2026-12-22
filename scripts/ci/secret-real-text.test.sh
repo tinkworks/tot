@@ -44,7 +44,12 @@ OTHER = b"Hd3Kq8ZrT1mWv5XyLp0S"
 
 
 def doc(data, kind="doc", file="docs/notes.md"):
-    return {"id": f"r:{kind}:{file}", "repo": "r", "kind": kind, "commit": "c" * 40, "file": file, "data": data}
+    return {"id": f"r:{kind}:{file}", "repo": "o/r", "kind": kind, "commit": "c" * 40, "file": file, "license": "MIT", "data": data}
+
+
+def public(license="MIT", **over):
+    """GitHub's answer for a public repository that is not a fork."""
+    return dict({"private": False, "visibility": "public", "fork": False, "size": 10, "license": license and {"spdx_id": license}}, **over)
 
 
 def entropy(data, value):
@@ -130,7 +135,7 @@ class NegativeRules(unittest.TestCase):
 
     def test_a_secret_word_on_its_line_may_be_live_and_drops_its_neighbors(self):
         for line in [b"api_key: ", b"const PRIVKEY = ", b"bearer ", b"x-access-token ", b"deployKey "]:
-            data = line + TOKEN + b"\nnext " + OTHER + b"\n"
+            data = line + TOKEN + b"\none\ntwo\nnext " + OTHER + b"\n"
             kept, drops = self.judge(data, [entropy(data, TOKEN), entropy(data, OTHER)])
             self.assertEqual((kept, drops), ([], ["may_be_live", "near_may_be_live"]), line)
         for line in [b"monkey ", b"author: ", b"tokenizer ", b"keyboard "]:
@@ -264,12 +269,12 @@ class Build(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="tot-test-") as tmp:
             root = Path(tmp)
             src, commit, stub = self.make_repo(root)
-            repos = [{"name": "r", "commit": commit, "runs": []}]
+            sources = [{"repository": "o/r", "commit": commit, "license": "MIT", "use": "read", "why": ""}]
             outs = []
             for n in range(2):
-                examples, stats = gen.build(root / f"work{n}", gen.Erk(stub, root), repos=repos, remote=str(src), jobs=2)
+                examples, stats = gen.build(root / f"work{n}", gen.Erk(stub, root), sources, lambda r: public(), remote=str(src), jobs=2)
                 outs.append(root / f"out{n}")
-                dataset_id = gen.write(outs[-1], examples, repos, "stub")
+                dataset_id = gen.write(outs[-1], examples, sources, "stub")
             for name in ["manifest.json", "examples.jsonl"]:
                 self.assertEqual((outs[0] / name).read_bytes(), (outs[1] / name).read_bytes(), name)
             manifest = json.loads((outs[0] / "manifest.json").read_text())
@@ -289,6 +294,8 @@ class Build(unittest.TestCase):
             self.assertTrue({"other_detector", "may_be_live", "person", "duplicate"} <= drops, drops)
             for r in rows:
                 self.assertNotIn("path", r["meta"])
+                self.assertEqual((r["meta"]["repo"], r["meta"]["license"]), ("o/r", "MIT"))
+            self.assertEqual([r["id"] for r in rows if r["label"] == "not_secret"][:2], ["n-000001", "n-000002"])
 
     def test_a_document_over_erks_limit_is_counted_not_scanned(self):
         with tempfile.TemporaryDirectory(prefix="tot-test-") as tmp:
@@ -296,7 +303,8 @@ class Build(unittest.TestCase):
             src, commit, stub = self.make_repo(root)
             limit, gen.MAX_DOCUMENT = gen.MAX_DOCUMENT, 100
             try:
-                examples, stats = gen.build(root / "work", gen.Erk(stub, root), repos=[{"name": "r", "commit": commit, "runs": []}], remote=str(src))
+                sources = [{"repository": "o/r", "commit": commit, "license": "MIT", "use": "read", "why": ""}]
+                examples, stats = gen.build(root / "work", gen.Erk(stub, root), sources, lambda r: public(), remote=str(src))
             finally:
                 gen.MAX_DOCUMENT = limit
             self.assertEqual(examples, [])
@@ -312,6 +320,263 @@ class Build(unittest.TestCase):
             self.assertNotEqual(run.returncode, 0)
             self.assertIn(f"{name} is inside the repository", run.stderr)
             self.assertFalse(Path(inside).exists())
+
+
+class NamedOnTheLineBefore(unittest.TestCase):
+    """#169: a secret named on a line before its value (`"--token",` then the value) may be live."""
+
+    def judge(self, data):
+        return gen.judge_negatives(doc(data), [entropy(data, TOKEN)], NOBODY)[1]
+
+    def test_a_name_one_or_two_lines_before_drops_it(self):
+        for data in [
+            b'args = [\n    "--token",\n    "' + TOKEN + b'",\n]\n',
+            b"--api-key \\\n  " + TOKEN + b"\n",
+            b"password:\n\n  " + TOKEN + b"\n",
+            b"Authorization\r\n" + TOKEN + b"\r\n",
+            b'+    "--token",\n+    "' + TOKEN + b'",\n',
+        ]:
+            self.assertEqual(self.judge(data), ["may_be_live"], data)
+
+    def test_three_lines_before_or_none_at_all_keeps_it(self):
+        for data in [b"token:\none\ntwo\n" + TOKEN + b"\n", b"build id\n" + TOKEN + b"\n", TOKEN + b"\n"]:
+            self.assertEqual(self.judge(data), [], data)
+
+    def test_lines_before_are_whole_lines_nearest_last(self):
+        data = b"a\nbb\r\nccc\nvalue X"
+        self.assertEqual(gen.lines_before(data, data.index(b"X")), [b"bb", b"ccc"])
+        self.assertEqual(gen.lines_before(data, 1), [])
+        self.assertEqual(gen.lines_before(b"\nX", 1), [b""])
+
+    def test_a_planted_secret_near_a_value_named_the_line_before_is_dropped(self):
+        copy = b'const BODY: &str = "' + TOKEN + b'";\n"--token",\n"' + OTHER + b'",\n'
+        start = copy.index(TOKEN)
+        findings = [entropy(copy, TOKEN), entropy(copy, OTHER)]
+        reason = gen.judge_positive(doc(copy), copy, findings, start, start + 20, NOBODY, {(start, start + 20)})
+        self.assertEqual(reason, "near_may_be_live")
+
+
+class IndexedLines(unittest.TestCase):
+    """`may_be_live` reads a line's words once; it must answer as the plain definition does."""
+
+    def test_the_index_agrees_with_reading_the_lines(self):
+        import random
+
+        parts = [b"token", b"Key", b"api", b"_", b"-", b" ", b"\n", b"\r\n", b"\r", b"x", b"AbC9", b"pass", b"word", b"session", b"12", b"=", b"monkey", b"PRIVKEY", TOKEN]
+        rnd = random.Random(169)
+        for _ in range(3000):
+            data = b"".join(rnd.choice(parts) for _ in range(rnd.randint(1, 25)))
+            start = rnd.randint(0, len(data))
+            end = rnd.randint(start, len(data))
+            if b"\n" in data[start:end] or b"\r" in data[start:end]:
+                continue
+            plain = gen.calls_it_secret(gen.line_of(data, start, end)) or any(map(gen.calls_it_secret, gen.lines_before(data, start)))
+            self.assertEqual(gen.may_be_live(data, start, end), plain, (data, start, end))
+
+
+class Sources(unittest.TestCase):
+    ROW = "kaeawc/x\t" + "a" * 40 + "\tnone (owner's own)\tread"
+
+    def load(self, *rows):
+        with tempfile.TemporaryDirectory(prefix="tot-test-") as tmp:
+            p = Path(tmp) / "sources.tsv"
+            p.write_text("# repository\tcommit\tlicense\tuse\n" + "".join(r + "\n" for r in rows))
+            return gen.load_sources(p)
+
+    def test_the_committed_list_loads_and_names_the_owners_repositories(self):
+        rows = gen.load_sources()
+        read = {r["repository"]: r for r in rows if r["use"] == "read"}
+        self.assertEqual(read["tinkworks/spectra"]["license"], "FSL-1.1-ALv2")
+        self.assertEqual(read["auto-mobile-oss/simee"]["license"], "Apache-2.0")
+        self.assertEqual({r.split("/")[0] for r in read}, {"auto-mobile-oss", "kaeawc", "tinkworks"})
+        self.assertEqual({r["repository"].split("/")[0] for r in rows if r["use"] == "erk"}, {"tinkworks"})
+        self.assertTrue(all(r["why"] for r in rows if r["use"] == "left out"))
+        never = {"tinkworks/tot", "tinkworks/erk", "tinkworks/pgmem", "tinkworks/pgmig"}
+        self.assertFalse(never & {r["repository"] for r in rows}, "neither side reads these")
+
+    def test_a_row_is_parsed_with_its_use(self):
+        rows = self.load("a/b\t" + "b" * 40 + "\tMIT\tleft out: copied", "c/d\t" + "c" * 40 + "\t-\terk", self.ROW)
+        self.assertEqual([(r["use"], r["why"]) for r in rows], [("left out", "copied"), ("erk", ""), ("read", "")])
+
+    def test_owners_own_is_only_for_the_owners_account(self):
+        with self.assertRaisesRegex(SystemExit, "only for kaeawc"):
+            self.load("someone/x\t" + "a" * 40 + "\tnone (owner's own)\tread")
+
+    def test_a_bad_row_is_refused(self):
+        for rows in [
+            ["kaeawc/x\tabc\tMIT\tread"],
+            ["kaeawc/x\t" + "a" * 40 + "\tMIT"],
+            ["kaeawc/x\t" + "a" * 40 + "\tMIT\tmaybe"],
+            ["kaeawc/x\t" + "a" * 40 + "\t-\tread"],
+            ["kaeawc/y\t" + "a" * 40 + "\tMIT\tread", self.ROW],
+            [self.ROW, self.ROW],
+        ]:
+            with self.assertRaises(SystemExit, msg=rows):
+                self.load(*rows)
+
+
+class GitHubCheck(unittest.TestCase):
+    def check(self, license, answer):
+        gen.check_github({"repository": "kaeawc/x", "commit": "a" * 40, "license": license, "use": "read"}, answer)
+
+    def test_public_not_a_fork_and_the_listed_license_passes(self):
+        self.check("MIT", public("MIT"))
+        self.check("none (owner's own)", public(None))
+        self.check("FSL-1.1-ALv2", public("NOASSERTION"))
+
+    def test_anything_else_is_refused(self):
+        for license, answer, why in [
+            ("MIT", public("MIT", private=True), "public"),
+            ("MIT", public("MIT", visibility="internal"), "public"),
+            ("MIT", {"fork": False, "license": {"spdx_id": "MIT"}, "size": 1}, "public"),
+            ("MIT", public("MIT", fork=True), "fork"),
+            ("MIT", public("MIT", fork=None), "fork"),
+            ("MIT", public("Apache-2.0"), "license is Apache-2.0"),
+            ("MIT", public(None), "license is None"),
+            ("none (owner's own)", public("MIT"), "license is MIT"),
+            ("FSL-1.1-ALv2", public(None), "license is None"),
+            ("MIT", public("MIT", size=gen.MAX_REPO_KIB + 1), "KiB bound"),
+        ]:
+            with self.assertRaisesRegex(SystemExit, why, msg=(license, answer)):
+                self.check(license, answer)
+
+    def test_erk_side_is_checked_public_and_bounded_only(self):
+        side = {"repository": "tinkworks/x", "commit": "a" * 40, "license": "-", "use": "erk"}
+        gen.check_github(side, public(None, fork=True))
+        with self.assertRaisesRegex(SystemExit, "public"):
+            gen.check_github(side, public(None, private=True))
+        with self.assertRaisesRegex(SystemExit, "KiB bound"):
+            gen.check_github(side, public(None, size=gen.MAX_REPO_KIB + 1))
+
+    def test_build_asks_github_before_it_fetches_anything(self):
+        with tempfile.TemporaryDirectory(prefix="tot-test-") as tmp:
+            work = Path(tmp) / "work"
+            sources = [
+                {"repository": "o/ok", "commit": "a" * 40, "license": "MIT", "use": "read", "why": ""},
+                {"repository": "o/fork", "commit": "b" * 40, "license": "MIT", "use": "read", "why": ""},
+            ]
+            answers = {"o/ok": public("MIT"), "o/fork": public("MIT", fork=True)}
+            with self.assertRaisesRegex(SystemExit, "o/fork: GitHub says it is a fork"):
+                gen.build(work, None, sources, answers.__getitem__, remote="/nonexistent/{repository}")
+            self.assertFalse(work.exists(), "nothing was fetched")
+
+    def test_an_unrecognized_license_must_be_named_by_its_file(self):
+        with tempfile.TemporaryDirectory(prefix="tot-test-") as tmp:
+            src = Path(tmp)
+            git(src, "init", "-q")
+            (src / "LICENSE-FSL.md").write_text("# Functional Source License\n\nFSL-1.1-ALv2\n")
+            git(src, "add", "-A")
+            git(src, "commit", "-q", "-m", "license")
+            commit = git(src, "rev-parse", "HEAD").decode().strip()
+            source = {"repository": "o/r", "commit": commit, "license": "FSL-1.1-ALv2", "use": "read"}
+            gen.check_license_file(source, src / ".git")
+            (src / "LICENSE-FSL.md").write_text("MIT License\n")
+            git(src, "commit", "-q", "-am", "other")
+            source["commit"] = git(src, "rev-parse", "HEAD").decode().strip()
+            with self.assertRaisesRegex(SystemExit, "does not name FSL-1.1-ALv2"):
+                gen.check_license_file(source, src / ".git")
+
+
+class ErkSideAndCopies(unittest.TestCase):
+    def test_a_file_erk_side_also_has_is_left_to_it(self):
+        data = b"see " + TOKEN + b"\n"
+        side = gen.ErkSide(blobs={"f" * 40})
+        d = dict(doc(data), blob="f" * 40)
+        self.assertEqual(gen.judge_negatives(d, [entropy(data, TOKEN)], NOBODY, side)[1], ["shared_with_erk"])
+        d = dict(doc(data), blob="e" * 40)
+        self.assertEqual(gen.judge_negatives(d, [entropy(data, TOKEN)], NOBODY, side)[1], [])
+
+    def test_a_diff_of_a_shared_file_and_a_window_reaching_into_one_are_left_out(self):
+        own = b"diff --git a/own.md b/own.md\n--- a/own.md\n+++ b/own.md\n@@ -0,0 +1 @@\n+id " + TOKEN + b"\n"
+        shared = b"diff --git a/ci.yml b/ci.yml\n--- a/ci.yml\n+++ b/ci.yml\n@@ -0,0 +1 @@\n+x: 1\n"
+        data = b"commit " + b"c" * 40 + b"\n\n    msg\n\n" + own + shared
+        d = dict(doc(data, "history", ""), blobs={"own.md": {"1" * 40}, "ci.yml": {"2" * 40}})
+        f = [entropy(data, TOKEN)]
+        self.assertEqual(gen.judge_negatives(d, f, NOBODY, gen.ErkSide(blobs={"2" * 40}))[1], ["shared_with_erk"])
+        far = data.replace(b"+id " + TOKEN, b"+id " + TOKEN + b"\n+" + b"z" * 300)
+        d = dict(d, data=far)
+        self.assertEqual(gen.judge_negatives(d, [entropy(far, TOKEN)], NOBODY, gen.ErkSide(blobs={"2" * 40}))[1], [], "out of reach")
+        self.assertEqual(gen.judge_negatives(d, [entropy(far, TOKEN)], NOBODY, gen.ErkSide(blobs={"1" * 40}))[1], ["shared_with_erk"])
+
+    def test_a_value_erk_side_also_holds_is_left_to_it(self):
+        data = b"id -" + TOKEN + b"\n"
+        f = [{"kind": "high-entropy", "start": 3, "end": 4 + len(TOKEN)}]
+        side = gen.ErkSide(runs={TOKEN})
+        self.assertEqual(gen.judge_negatives(doc(data), f, NOBODY, side)[1], ["shared_with_erk"], "the diff marker aside")
+        self.assertEqual(gen.judge_negatives(doc(data), f, NOBODY, gen.ErkSide(runs={TOKEN[:-1]}))[1], [], "a part is not the run")
+
+    def test_vendored_and_minified_files_are_someone_elses(self):
+        for path in ["vendor/x/a.go", "web/node_modules/p/i.js", "static/jquery.min.js", "app.js.map", "third_party/z.c"]:
+            data = b"id " + TOKEN + b"\n"
+            self.assertEqual(gen.judge_negatives(doc(data, file=path), [entropy(data, TOKEN)], NOBODY)[1], ["vendored"], path)
+        for path in ["src/vendors.rs", "docs/map.md", "minify.js"]:
+            data = b"id " + TOKEN + b"\n"
+            self.assertEqual(gen.judge_negatives(doc(data, file=path), [entropy(data, TOKEN)], NOBODY)[1], [], path)
+
+    def test_build_reads_erk_side_and_leaves_its_files_and_values_out(self):
+        with tempfile.TemporaryDirectory(prefix="tot-test-") as tmp:
+            root = Path(tmp)
+            ours, theirs = root / "o" / "ours", root / "o" / "theirs"
+            for repo in (ours, theirs):
+                repo.mkdir(parents=True)
+                git(repo, "init", "-q")
+            shared = "Shared build " + OTHER.decode() + " here.\n" + "filler line\n" * 30
+            (ours / "SHARED.md").write_text(shared)
+            (theirs / "COPY.md").write_text(shared)
+            (ours / "OWN.md").write_text("Own build " + TOKEN.decode() + " here.\n" + "filler line\n" * 30)
+            (ours / "VALUE.md").write_text("Another Zq" + TOKEN.decode()[2:] + "\n")
+            (theirs / "notes.txt").write_text("mentions Zq" + TOKEN.decode()[2:] + " too\n")
+            for repo in (ours, theirs):
+                git(repo, "add", "-A")
+                git(repo, "commit", "-q", "-m", "files")
+            stub = root / "erk"
+            stub.write_text(STUB)
+            stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+            head = {r: git(root / r, "rev-parse", "HEAD").decode().strip() for r in ("o/ours", "o/theirs")}
+            sources = [
+                {"repository": "o/ours", "commit": head["o/ours"], "license": "MIT", "use": "read", "why": ""},
+                {"repository": "o/theirs", "commit": head["o/theirs"], "license": "-", "use": "erk", "why": ""},
+            ]
+            examples, stats = gen.build(root / "work", gen.Erk(stub, root), sources, lambda r: public(), remote=str(root) + "/{repository}")
+            values = {ex["input"].lstrip("+") for ex in examples if ex["label"] == "not_secret"}
+            self.assertIn(TOKEN.decode(), values)
+            self.assertNotIn(OTHER.decode(), values, "a file erk's side has")
+            self.assertNotIn("Zq" + TOKEN.decode()[2:], values, "a value erk's side holds")
+            self.assertIn(("o/ours", "doc", "shared_with_erk"), stats["negative_drops"])
+            self.assertFalse(any(ex["meta"]["repo"] == "o/theirs" for ex in examples), "erk's side is compared, never read")
+
+
+class Caps(unittest.TestCase):
+    def rows(self, n):
+        return [{"input": f"v{i}", "meta": {"surrounding": f"s{i}"}} for i in range(n)]
+
+    def test_a_repository_gives_at_most_the_cap_the_same_ones_each_time_in_order(self):
+        rows = self.rows(50)
+        kept = gen.capped(rows, 10)
+        self.assertEqual(len(kept), 10)
+        self.assertEqual(kept, gen.capped(list(rows), 10))
+        self.assertEqual(kept, [r for r in rows if r in kept], "order kept")
+        self.assertEqual(gen.capped(rows[:5], 10), rows[:5])
+        self.assertEqual(gen.capped(list(reversed(rows)), 10), list(reversed(kept)), "chosen by content, not position")
+
+    def test_fetch_stops_over_the_size_bound(self):
+        with tempfile.TemporaryDirectory(prefix="tot-test-") as tmp:
+            src = Path(tmp) / "src"
+            src.mkdir()
+            git(src, "init", "-q")
+            (src / "big.bin").write_bytes(os.urandom(64 << 10))
+            git(src, "add", "-A")
+            git(src, "commit", "-q", "-m", "big")
+            commit = git(src, "rev-parse", "HEAD").decode().strip()
+            bound, gen.MAX_REPO_KIB = gen.MAX_REPO_KIB, 16
+            try:
+                with self.assertRaisesRegex(SystemExit, "over the 16 KiB bound"):
+                    gen.fetch_repo(Path(tmp), "o/big", commit, str(src))
+            finally:
+                gen.MAX_REPO_KIB = bound
+
+    def test_distinct_values_are_counted_without_the_diff_marker(self):
+        self.assertEqual({gen.unmarked(v) for v in ["+abc", "-abc", "abc", " abc", "a-bc"]}, {"abc", "a-bc"})
 
 
 result = unittest.main(argv=["secret-real-text"], exit=False, verbosity=0).result
