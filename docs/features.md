@@ -298,19 +298,20 @@ version can add NFKC with the Unicode version in its tag
 
 ### Markdown, URLs and code blocks
 
-The text is read line by line (lines end at LF).
+The text is read line by line (lines end at LF, CR or both).
 
 - **Code fences.** A line with at most 3 spaces, then at least 3 backticks or at least 3 tildes,
-  is a fence line, whatever follows (an info string such as `rust`). Each fence line counts one
-  `m:code_fence` and is replaced by a space. The lines between fences are text like any other: a
-  code block can hide nothing.
+  is a fence line, whatever follows (an info string such as `rust`), except that a line of
+  backticks with another backtick after them is inline code, not a fence (CommonMark 4.5). Each
+  fence line counts one `m:code_fence` and is replaced by a space, its info string with it. The
+  lines between fences are text like any other.
 - **URLs.** After normalization, `http://`, `https://` or `www.` starts a URL unless the code point
   before it is an ASCII letter or digit (`foohttp://` is not one). The URL runs to a space, the end
   of the line, or one of `"` `'` `(` `)` `<` `>` `[` `]` `` ` `` `{` `}`, so a Markdown link's
   `)` ends it. Each URL counts one `m:url` and is replaced by a space; its words and characters are
-  not terms of the text. Its host is a term `h:<host>`: after `://` and any `user@`, before the
-  first `/`, `?`, `#` or `:`, with a leading `www.` and trailing dots removed, if it is 1 to 253
-  bytes. `https://User@WWW.Example.com.:8080/p` gives `h:example.com`.
+  not terms of the text. Its host is a term `h:<host>`: after a leading `http://` or `https://` and
+  any `user@`, before the first `/`, `?`, `#` or `:`, with a leading `www.` and trailing ASCII
+  punctuation removed, if it is 1 to 253 bytes. `https://User@WWW.Example.com.:8080/p` gives `h:example.com`.
 - **Other Markdown** (`#`, `*`, `_`, `>`, list markers, link brackets, inline backticks) is not
   parsed. Its characters separate words and appear in n-grams like any other punctuation.
 

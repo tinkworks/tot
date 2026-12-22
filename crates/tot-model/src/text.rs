@@ -125,14 +125,17 @@ fn read(text: &[u8]) -> Result<(&str, bool), EvalError> {
 }
 
 /// A code fence line: at most [`FENCE_INDENT`] spaces, then at least [`FENCE_LEN`] backticks or
-/// tildes (the same one), then anything (an info string).
+/// tildes (the same one), then anything (an info string), but no backtick after backticks: that
+/// line is inline code, whose text a reader sees (`CommonMark` 4.5).
 fn fence(line: &str) -> bool {
     let rest = line.trim_start_matches(' ');
     let indent = line.len().saturating_sub(rest.len());
     let Some(first) = rest.chars().next().filter(|c| FENCE_CHARS.contains(c)) else {
         return false;
     };
-    indent <= FENCE_INDENT && rest.chars().take_while(|c| *c == first).count() >= FENCE_LEN
+    let info = rest.trim_start_matches(first);
+    let run = rest.len().saturating_sub(info.len()); // both fence characters are one byte
+    indent <= FENCE_INDENT && run >= FENCE_LEN && !(first == '`' && info.contains('`'))
 }
 
 /// The text as the terms see it, with its marks and hosts.
@@ -149,7 +152,7 @@ impl Normalized {
     fn of(text: &str) -> Normalized {
         let mut n = Normalized { chars: String::from(" "), urls: 0, fences: 0, hosts: Vec::new() };
         let mut line = String::new();
-        for raw in text.split('\n') {
+        for raw in text.split(['\n', '\r']) {
             if fence(raw) {
                 n.fences = n.fences.saturating_add(1);
                 n.space();
@@ -199,14 +202,15 @@ impl Normalized {
 
     /// A URL's mark, and its host if it has one of at most [`MAX_HOST`] bytes: after the scheme
     /// and any `user@`, before the path, query, fragment or port, without a leading `www.` or
-    /// trailing dots.
+    /// trailing ASCII punctuation (the sentence's, or Markdown's `**`).
     fn url(&mut self, url: &str) {
         self.urls = self.urls.saturating_add(1);
-        let rest = url.split_once("://").map_or(url, |(_, r)| r);
+        // Only a scheme at the start: `www.a.example/?u=http://b.example` is on `www.a.example`.
+        let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).unwrap_or(url);
         let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
         let host = authority.rsplit('@').next().unwrap_or_default();
         let host = host.split(|c: char| HOST_ENDS.contains(&c)).next().unwrap_or_default();
-        let host = host.strip_prefix("www.").unwrap_or(host).trim_end_matches('.');
+        let host = host.strip_prefix("www.").unwrap_or(host).trim_end_matches(|c: char| c.is_ascii_punctuation());
         if !host.is_empty() && host.len() <= MAX_HOST {
             self.hosts.push(host.to_owned());
         }
@@ -306,7 +310,7 @@ fn bad_term(term: &str) -> Option<&'static str> {
             .then_some("not a normalized n-gram of 3 to 5 code points")
     } else if let Some(body) = term.strip_prefix(HOST) {
         let bad = |c: char| !kept(c) || c == ' ' || c == '@' || URL_ENDS.contains(&c) || HOST_ENDS.contains(&c);
-        (body.is_empty() || body.len() > MAX_HOST || body.chars().any(bad) || body.ends_with('.'))
+        (body.is_empty() || body.len() > MAX_HOST || body.chars().any(bad) || body.ends_with(|c: char| c.is_ascii_punctuation()))
             .then_some("not a normalized host of 1 to 253 bytes")
     } else if term.starts_with(MARK) {
         (term != URL_MARK && term != FENCE_MARK).then_some("not a known mark")

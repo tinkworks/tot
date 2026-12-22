@@ -108,6 +108,25 @@ fn code_fence_lines_are_marked_and_taken_out_and_code_stays_text() {
     assert_eq!(has(t, "w:let"), 1);
 }
 
+/// Text a reader sees is read: inline code of three backticks is not a fence, and a lone CR ends a
+/// line, so a fence line cannot swallow the lines after it.
+#[test]
+fn a_fence_line_hides_no_text_a_reader_sees() {
+    for t in ["```free money```", "``` free money http://a.example ```", "~~~\rfree money", "```rust\rfree money\r```"] {
+        assert_eq!((has(t, "w:free"), has(t, "w:money")), (1, 1), "{t:?}");
+    }
+    assert_eq!(has("```free money```", FENCE_MARK), 0);
+    assert_eq!(has("~~~ a`b\n```rust\r\nx\r\n```", FENCE_MARK), 3, "a tilde fence may have a backtick; CRLF ends one line");
+}
+
+#[test]
+fn a_host_is_the_urls_own_without_the_punctuation_after_it() {
+    let t = "www.good.example/r?u=http://evil.example/x";
+    assert_eq!((has(t, "h:good.example"), has(t, "h:evil.example")), (1, 0));
+    let t = "http://a.example, **http://a.example** http://a.example! http://a.example";
+    assert_eq!(has(t, "h:a.example"), 4);
+}
+
 #[test]
 fn bytes_past_the_cap_are_not_read_and_a_cut_character_is_dropped() {
     let mut t = "a".repeat(MAX_TEXT - 1);
@@ -203,6 +222,7 @@ fn fits_refuses_a_model_of_other_features() {
         "c:a\u{200b}b",
         "h:",
         "h:a.com.",
+        "h:a.com,",
         "h:a.com/x",
         "h:A.com",
         long_host.as_str(),
