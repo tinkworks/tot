@@ -715,7 +715,7 @@ fn eval_refuses_a_negative_cost() {
 }
 
 // `tot eval --allow-real` (docs/evals.md): a dataset marked `synthetic: false`, read only from
-// outside every git work tree, whose text is never printed. The datasets are made up, only marked
+// outside every repository, whose text is never printed. The datasets are made up, only marked
 // real.
 
 /// Made-up values and contexts that must never appear in `tot eval`'s output for a real dataset.
@@ -741,12 +741,13 @@ fn assert_no_real_text(out: &std::process::Output) {
     }
 }
 
-/// A scratch directory outside every git work tree (checked: a temp directory inside one would
-/// make every dataset in it count as inside a repository).
+/// A scratch directory outside every repository (checked: a temp directory inside one would make
+/// every dataset in it count as inside it).
 fn scratch_outside_work_trees(name: &str) -> tot_testkit::Scratch {
     let tmp = tot_testkit::Scratch::new(&format!("e2e-{name}"));
     let real = std::fs::canonicalize(tmp.path()).expect("resolves");
-    assert!(!real.ancestors().any(|d| d.join(".git").exists()), "the temp directory {} is inside a git work tree", real.display());
+    let inside = real.ancestors().any(|d| d.join(".git").exists() || d.join(".jj").exists());
+    assert!(!inside, "the temp directory {} is inside a repository", real.display());
     tmp
 }
 
@@ -802,7 +803,7 @@ fn eval_allow_real_reads_a_real_dataset_only_outside_a_work_tree() {
     for path in [Some(inside), Some(dotted.to_str().expect("utf-8 path").to_owned()), link].into_iter().flatten() {
         let out = tot_eval(&[EVAL_MODEL, &path, "--positive", "secret", "--allow-real"]);
         assert_eq!(out.status.code(), Some(1), "{path}: {}", err(&out));
-        assert!(err(&out).contains("is not synthetic and lies inside the git work tree"), "{path}: {}", err(&out));
+        assert!(err(&out).contains("is not synthetic and lies inside the repository"), "{path}: {}", err(&out));
     }
     // A path that doesn't resolve can't be placed.
     let missing = tmp.join("missing");
@@ -840,6 +841,27 @@ fn eval_never_prints_the_text_of_a_real_dataset() {
         assert!(err(&out).contains(&format!("--slice {key}: a context key's values are the examples' text")), "{}", err(&out));
         assert_no_real_text(&out);
     }
+
+    // An example the model can't score (its margin overflows) is named by its line; marked synthetic,
+    // by its id.
+    let overflowing = eval_model_in(&tmp.join("overflowing"));
+    for feature in ["name_present", "name_secret_word"] {
+        set_weight(std::path::Path::new(&overflowing), feature, 1e308);
+    }
+    let lines = format!(
+        "{{\"id\":\"r1\",\"input\":\"x\",\"label\":\"secret\"}}\n\
+         {{\"id\":\"{}\",\"input\":\"x\",\"label\":\"secret\",\"meta\":{{\"name\":\"password\"}}}}\n",
+        REAL_TEXT[0]
+    );
+    let unscorable = eval_dataset_marked(&tmp.join("unscorable-real"), &lines, false);
+    let out = tot_eval(&[&overflowing, &unscorable, "--positive", "secret", "--allow-real"]);
+    assert_eq!(out.status.code(), Some(1), "{}", err(&out));
+    assert!(err(&out).contains("dataset line 2") && err(&out).contains("the margin is not finite"), "{}", err(&out));
+    assert_no_real_text(&out);
+    let unscorable = eval_dataset(&tmp.join("unscorable-synthetic"), &lines);
+    let out = tot_eval(&[&overflowing, &unscorable, "--positive", "secret"]);
+    assert_eq!(out.status.code(), Some(1), "{}", err(&out));
+    assert!(err(&out).contains(&format!("example \"{}\"", REAL_TEXT[0])), "{}", err(&out));
 
     let model = eval_model_in(tmp.path());
     for flag in ["--save", "--accept"] {
