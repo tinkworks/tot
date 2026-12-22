@@ -75,7 +75,7 @@ pub(crate) struct Args {
     #[arg(long, requires = "record")]
     commit: Option<String>,
     /// Also read a dataset marked `synthetic: false`, if its real directory is outside every git
-    /// work tree. Such a report can't be saved, nor sliced by a context key.
+    /// work tree and jj workspace and, on Unix, its files have no other hard link. Such a report can't be saved, nor sliced by a context key.
     #[arg(long)]
     allow_real: bool,
 }
@@ -329,7 +329,7 @@ impl Fitted {
             Fitted::String(m) => m.decide(&Candidate::new(ex.input.as_deref().unwrap_or_default().as_bytes(), &context(&ex.meta))),
             Fitted::Record(m) => m.decide(ex.record.as_ref().unwrap_or(&tot_model::record::Record::new())),
         };
-        Ok(decision.with_context(|| format!("example {:?}", ex.id))?.margin())
+        Ok(decision?.margin())
     }
 }
 
@@ -354,7 +354,7 @@ pub(crate) fn load_model(path: &Path, ds: &dataset::Dataset) -> anyhow::Result<F
 }
 
 /// Loads the dataset in `path`, a directory or the `manifest.json` in one. With `allow_real`, one
-/// marked `synthetic: false` is read too, if it is outside every git work tree
+/// marked `synthetic: false` is read too, if it is outside every repository
 /// (`dataset::load_real`).
 pub(crate) fn load_dataset(path: &Path, allow_real: bool) -> anyhow::Result<dataset::Dataset> {
     let dir = if path.is_dir() {
@@ -376,15 +376,20 @@ fn context(meta: &BTreeMap<String, String>) -> Context<'_> {
 }
 
 /// Scores every example and reports the metrics. Refuses a positive label the dataset does not
-/// have.
+/// have. An example that can't be scored is named by its id or, in a dataset that is not synthetic,
+/// by its line: an id there may hold what the example does.
 pub(crate) fn evaluate(model: &Fitted, ds: &dataset::Dataset, config: &Config) -> anyhow::Result<Report> {
     let labels = &ds.manifest().labels;
     if !labels.contains(&config.positive) {
         bail!("--positive {:?} is not one of the dataset's labels: {}", config.positive, labels.join(", "));
     }
     let mut margins = Vec::with_capacity(ds.examples().len());
-    for ex in ds.examples() {
-        margins.push(model.margin(ex)?);
+    // An example's line is its position: a loaded dataset has one example per line, none blank.
+    for (line, ex) in (1_usize..).zip(ds.examples()) {
+        let margin = model.margin(ex).with_context(|| {
+            if ds.manifest().provenance.synthetic { format!("example {:?}", ex.id) } else { format!("dataset line {line}") }
+        });
+        margins.push(margin?);
     }
     let rows: Vec<Row<'_>> = ds.examples().iter().zip(&margins).map(|(ex, m)| Row::new(*m, &ex.label, &ex.meta)).collect();
     Ok(metrics::report(&rows, config)?)

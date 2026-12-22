@@ -7,8 +7,8 @@
 //! files it came from, and changing the labels or provenance changes the id too. [`load`] reads a
 //! directory, rejects anything malformed or over a [`Limits`] bound, and fails unless the hash
 //! matches the manifest (and the caller's pin, if given). [`load_real`] also reads a dataset that is
-//! not synthetic, only from outside every git work tree. The format is specified in
-//! docs/datasets.md.
+//! not synthetic, only from outside every git work tree and jj workspace. The format is specified
+//! in docs/datasets.md.
 //!
 //! Everything read from a file is bounded and parsed without panicking; the parser is fuzzed
 //! (`fuzz/fuzz_targets/dataset_parse.rs`).
@@ -162,6 +162,7 @@ impl Dataset {
 
 /// Why a dataset was refused.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Error {
     Io(String),
     /// A file is over its [`Limits`] bound.
@@ -189,9 +190,15 @@ pub enum Error {
     /// The provenance says the examples are not synthetic, and [`Limits::require_synthetic`] is set.
     NotSynthetic,
     /// [`load_real`]: the dataset is not synthetic and its directory is inside the git work tree
-    /// at this path.
+    /// or jj workspace at this path.
     RealInRepository(String),
-    /// [`load_real`]: whether the directory is inside a git work tree can't be decided.
+    /// [`load_real`]: the dataset is not synthetic and its file at `path` has more than one hard
+    /// link, so the same file may be inside a repository too.
+    RealHardLinked {
+        path: String,
+        links: u64,
+    },
+    /// [`load_real`]: whether the dataset is inside a repository can't be decided.
     Undecided(String),
 }
 
@@ -208,10 +215,17 @@ impl fmt::Display for Error {
             Error::RealInRepository(tree) => {
                 write!(
                     f,
-                    "dataset is not synthetic and lies inside the git work tree {tree}: real data is read only from outside a repository"
+                    "dataset is not synthetic and lies inside the repository {tree} (git or jj): real data is read only from outside a repository"
                 )
             }
-            Error::Undecided(why) => write!(f, "dataset is refused: can't decide whether it lies inside a git work tree ({why})"),
+            Error::RealHardLinked { path, links } => {
+                write!(
+                    f,
+                    "dataset is not synthetic and its file {path} has {links} hard links: another of its names may be inside a repository. \
+                     Copy the dataset to a new directory outside every repository, without hard links (`cp -R OLD NEW`), and read the copy"
+                )
+            }
+            Error::Undecided(why) => write!(f, "dataset is refused: can't decide whether it lies inside a repository ({why})"),
         }
     }
 }
@@ -460,26 +474,44 @@ pub fn verify(manifest_text: &str, examples_bytes: &[u8], pin: Option<&str>, lim
 /// Reads the dataset in `dir` (its manifest and the file the manifest names) and verifies it, as
 /// [`verify`] does. Reads at most one byte past each limit.
 pub fn load(dir: &Path, pin: Option<&str>, limits: &Limits) -> Result<Dataset, Error> {
-    let manifest_bytes = read_bounded(&dir.join(MANIFEST_FILE), limits.max_manifest_bytes, "manifest")?;
+    load_files(dir, pin, limits, false)
+}
+
+/// [`load`]; with `one_name`, a dataset that is not synthetic is refused if a file of it has more
+/// than one hard link ([`refuse_linked`]), before its examples are read.
+fn load_files(dir: &Path, pin: Option<&str>, limits: &Limits, one_name: bool) -> Result<Dataset, Error> {
+    let manifest_path = dir.join(MANIFEST_FILE);
+    let (file, manifest_meta) = open_regular(&manifest_path)?;
+    let manifest_bytes = read_bounded(file, &manifest_path, limits.max_manifest_bytes, "manifest")?;
     let manifest_text = String::from_utf8(manifest_bytes).map_err(|_| Error::Manifest("not valid UTF-8".to_owned()))?;
     // The manifest names the file; `Manifest::parse` (inside `verify`) refuses a path, so check
     // before joining it to the directory.
     let manifest = Manifest::parse(&manifest_text, limits)?;
     // `Manifest::parse` accepted `file` only as a plain file name, so this stays inside `dir`.
-    let bytes = read_bounded(&dir.join(&manifest.examples.file), limits.max_bytes, "examples file")?;
+    let examples_path = dir.join(&manifest.examples.file);
+    let (file, examples_meta) = open_regular(&examples_path)?;
+    if one_name && !manifest.provenance.synthetic {
+        refuse_linked(&manifest_path, link_count(&manifest_meta))?;
+        refuse_linked(&examples_path, link_count(&examples_meta))?;
+    }
+    let bytes = read_bounded(file, &examples_path, limits.max_bytes, "examples file")?;
     verify(&manifest_text, &bytes, pin, limits)
 }
 
 /// Reads the dataset in `dir` as [`load`] does, and reads one that is not synthetic only from
-/// outside every git work tree (docs/datasets.md#datasets-built-locally). `dir` is resolved first
-/// (symbolic links, `.`, `..`), and the dataset is read from where it resolves to. A dataset whose
-/// resolved directory, or a directory above it, holds a `.git` entry is read with
-/// [`Limits::require_synthetic`] set, and refused with [`Error::RealInRepository`] if it is not
-/// synthetic. When that can't be decided (`dir` doesn't resolve, a `.git` can't be looked up), it is
+/// outside every git work tree and jj workspace (docs/datasets.md#datasets-built-locally). `dir` is
+/// resolved first (symbolic links, `.`, `..`), and the dataset is read from where it resolves to. A
+/// dataset whose resolved directory, or a directory above it, holds a `.git` or `.jj` entry is read
+/// with [`Limits::require_synthetic`] set, and refused with [`Error::RealInRepository`] if it is not
+/// synthetic. When that can't be decided (`dir` doesn't resolve, an entry can't be looked up), it is
 /// refused with [`Error::Undecided`], synthetic or not.
+///
+/// A path can't show that a file has another name inside a repository, so on Unix a dataset that is
+/// not synthetic is also refused, with [`Error::RealHardLinked`], if its manifest or examples file
+/// has more than one hard link when it is opened. Elsewhere the links are not counted.
 pub fn load_real(dir: &Path, pin: Option<&str>, limits: &Limits) -> Result<Dataset, Error> {
     let real = std::fs::canonicalize(dir).map_err(|e| Error::Undecided(format!("{}: {e}", dir.display())))?;
-    match work_tree_around(&real)? {
+    match repository_around(&real)? {
         Some(tree) => {
             let strict = Limits { require_synthetic: true, ..limits.clone() };
             load(&real, pin, &strict).map_err(|e| match e {
@@ -487,25 +519,57 @@ pub fn load_real(dir: &Path, pin: Option<&str>, limits: &Limits) -> Result<Datas
                 e => e,
             })
         }
-        None => load(&real, pin, &Limits { require_synthetic: false, ..limits.clone() }),
+        None => load_files(&real, pin, &Limits { require_synthetic: false, ..limits.clone() }, true),
     }
 }
 
-/// The nearest of `dir` and the directories above it that holds a `.git` entry (a directory, or the
-/// file of a linked work tree or submodule). `dir` is already resolved.
-fn work_tree_around(dir: &Path) -> Result<Option<&Path>, Error> {
+/// What marks the root of a repository's files: `.git` (a directory, or the file of a linked work
+/// tree or submodule) and `.jj` (a jj workspace, which may have no `.git`).
+const REPOSITORY_ENTRIES: &[&str] = &[".git", ".jj"];
+
+/// The nearest of `dir` and the directories above it that holds one of [`REPOSITORY_ENTRIES`].
+/// `dir` is already resolved.
+fn repository_around(dir: &Path) -> Result<Option<&Path>, Error> {
     for d in dir.ancestors() {
-        let git = d.join(".git");
-        match std::fs::symlink_metadata(&git) {
-            Ok(_) => return Ok(Some(d)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(Error::Undecided(format!("{}: {e}", git.display()))),
+        for name in REPOSITORY_ENTRIES {
+            let entry = d.join(name);
+            match std::fs::symlink_metadata(&entry) {
+                Ok(_) => return Ok(Some(d)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(Error::Undecided(format!("{}: {e}", entry.display()))),
+            }
         }
     }
     Ok(None)
 }
 
-fn read_bounded(path: &Path, limit: usize, what: &'static str) -> Result<Vec<u8>, Error> {
+/// Refuses the file at `path` of a dataset that is not synthetic when `links`, its [`link_count`],
+/// is over 1. Where links can't be counted (`Unsupported`), nothing is refused; any other error
+/// leaves it undecided.
+fn refuse_linked(path: &Path, links: std::io::Result<u64>) -> Result<(), Error> {
+    match links {
+        Ok(links) if links > 1 => Err(Error::RealHardLinked { path: path.display().to_string(), links }),
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => Ok(()),
+        Err(e) => Err(Error::Undecided(format!("{}: {e}", path.display()))),
+    }
+}
+
+/// How many names (hard links) an open file has.
+#[cfg(unix)]
+#[expect(clippy::unnecessary_wraps, reason = "the stub for other systems fails")]
+fn link_count(meta: &std::fs::Metadata) -> std::io::Result<u64> {
+    Ok(std::os::unix::fs::MetadataExt::nlink(meta))
+}
+
+/// Not Unix: std has no stable way to count a file's links, so this is `Unsupported`.
+#[cfg(not(unix))]
+fn link_count(_meta: &std::fs::Metadata) -> std::io::Result<u64> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+/// Opens the regular file at `path`, with what the open handle says about it.
+fn open_regular(path: &Path) -> Result<(std::fs::File, std::fs::Metadata), Error> {
     let io = |e: std::io::Error| Error::Io(format!("{}: {e}", path.display()));
     // Refuse a symlink (or anything but a regular file) rather than follow it out of the dataset
     // directory. Checked before opening and again on the open handle; a swap between the two
@@ -514,9 +578,15 @@ fn read_bounded(path: &Path, limit: usize, what: &'static str) -> Result<Vec<u8>
         return Err(Error::Io(format!("{}: not a regular file", path.display())));
     }
     let file = std::fs::File::open(path).map_err(io)?;
-    if !file.metadata().map_err(io)?.is_file() {
+    let meta = file.metadata().map_err(io)?;
+    if !meta.is_file() {
         return Err(Error::Io(format!("{}: not a regular file", path.display())));
     }
+    Ok((file, meta))
+}
+
+/// Reads `file`, opened from `path`, at most one byte past `limit`.
+fn read_bounded(file: std::fs::File, path: &Path, limit: usize, what: &'static str) -> Result<Vec<u8>, Error> {
     let cap = u64::try_from(limit).unwrap_or(u64::MAX).saturating_add(1);
     let mut buf = Vec::new();
     file.take(cap).read_to_end(&mut buf).map_err(|e| Error::Io(format!("{}: {e}", path.display())))?;
@@ -825,18 +895,18 @@ mod tests {
         std::fs::write(dir.join("examples.jsonl"), LINES).expect("write");
     }
 
-    /// A scratch directory, after checking that the system temp directory is not itself inside a git
-    /// work tree, which would make every dataset in it count as inside a repository.
-    fn scratch_outside_any_work_tree(tag: &str) -> Scratch {
+    /// A scratch directory, after checking that the system temp directory is not itself inside a
+    /// repository, which would make every dataset in it count as inside one.
+    fn scratch_outside_any_repository(tag: &str) -> Scratch {
         let tmp = Scratch::new(tag);
         let real = std::fs::canonicalize(&tmp).expect("resolves");
-        assert_eq!(work_tree_around(&real).expect("decided"), None, "the temp directory {} is inside a git work tree", real.display());
+        assert_eq!(repository_around(&real).expect("decided"), None, "the temp directory {} is inside a repository", real.display());
         tmp
     }
 
     #[test]
-    fn load_real_reads_a_dataset_that_is_not_synthetic_only_outside_a_work_tree() {
-        let tmp = scratch_outside_any_work_tree("dataset-real");
+    fn load_real_reads_a_dataset_that_is_not_synthetic_only_outside_a_repository() {
+        let tmp = scratch_outside_any_repository("dataset-real");
         let outside = tmp.join("outside");
         write_real(&outside);
         assert!(matches!(load(&outside, None, &Limits::default()), Err(Error::NotSynthetic)), "load still refuses it");
@@ -859,6 +929,16 @@ mod tests {
         std::fs::write(linked.join(".git"), "gitdir: elsewhere\n").expect("write .git file");
         write_real(&linked);
         assert!(matches!(load_real(&linked, None, &Limits::default()), Err(Error::RealInRepository(_))));
+        // A jj workspace with no `.git`.
+        let jj = tmp.join("jj");
+        std::fs::create_dir_all(jj.join(".jj")).expect("mkdir .jj");
+        let inside = jj.join("data");
+        write_real(&inside);
+        let workspace = std::fs::canonicalize(&jj).expect("resolves").display().to_string();
+        match load_real(&inside, None, &Limits::default()) {
+            Err(Error::RealInRepository(t)) => assert_eq!(t, workspace),
+            other => panic!("{other:?}"),
+        }
 
         // `..` is resolved before the check: the path starts outside and ends inside.
         let dotted = outside.join("..").join("repo").join("data").join("real");
@@ -880,7 +960,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn load_real_follows_a_link_into_a_work_tree() {
-        let tmp = scratch_outside_any_work_tree("dataset-real-link");
+        let tmp = scratch_outside_any_repository("dataset-real-link");
         let repo = tmp.join("repo");
         std::fs::create_dir_all(repo.join(".git")).expect("mkdir .git");
         write_real(&repo.join("real"));
@@ -893,6 +973,52 @@ mod tests {
         assert!(matches!(load_real(&parent.join("real"), None, &Limits::default()), Err(Error::RealInRepository(_))));
     }
 
+    /// A file of a dataset that is not synthetic, outside every repository by its path, that has
+    /// another name inside one: refused, whichever file it is, saying what to do; a copy is read.
+    #[cfg(unix)]
+    #[test]
+    fn load_real_refuses_a_hard_linked_file() {
+        let tmp = scratch_outside_any_repository("dataset-real-hard-link");
+        let repo = tmp.join("repo");
+        std::fs::create_dir_all(repo.join(".git")).expect("mkdir .git");
+        for linked in [MANIFEST_FILE, "examples.jsonl"] {
+            let dir = tmp.join(format!("linked-{linked}"));
+            write_real(&dir);
+            std::fs::hard_link(dir.join(linked), repo.join(linked)).expect("hard link");
+            let err = load_real(&dir, None, &Limits::default()).expect_err(linked);
+            assert!(matches!(&err, Error::RealHardLinked { path, links: 2 } if path.ends_with(linked)), "{err:?}");
+            assert!(err.to_string().contains("`cp -R OLD NEW`"), "{err}");
+
+            let copy = tmp.join(format!("copy-{linked}"));
+            std::fs::create_dir_all(&copy).expect("mkdir");
+            for file in [MANIFEST_FILE, "examples.jsonl"] {
+                std::fs::copy(dir.join(file), copy.join(file)).expect("copy");
+            }
+            assert!(load_real(&copy, None, &Limits::default()).is_ok(), "a copy is read");
+            // `load`, for a project's own private data, doesn't look at links.
+            let private = Limits { require_synthetic: false, ..Limits::default() };
+            assert!(load(&dir, None, &private).is_ok());
+        }
+        // A synthetic dataset may be linked.
+        let synthetic = tmp.join("synthetic");
+        std::fs::create_dir_all(&synthetic).expect("mkdir");
+        std::fs::write(synthetic.join(MANIFEST_FILE), manifest_for(LINES)).expect("write");
+        std::fs::write(synthetic.join("examples.jsonl"), LINES).expect("write");
+        std::fs::hard_link(synthetic.join("examples.jsonl"), repo.join("synthetic.jsonl")).expect("hard link");
+        assert!(load_real(&synthetic, None, &Limits::default()).is_ok());
+    }
+
+    /// What a link count decides, on every host: a count over 1 refuses, no way to count refuses
+    /// nothing, and a failed count is undecided.
+    #[test]
+    fn link_counts_decide() {
+        let path = Path::new("examples.jsonl");
+        assert!(refuse_linked(path, Ok(1)).is_ok());
+        assert!(matches!(refuse_linked(path, Ok(3)), Err(Error::RealHardLinked { links: 3, .. })));
+        assert!(refuse_linked(path, Err(std::io::ErrorKind::Unsupported.into())).is_ok());
+        assert!(matches!(refuse_linked(path, Err(std::io::ErrorKind::PermissionDenied.into())), Err(Error::Undecided(_))));
+    }
+
     /// A `.git` that can't be looked up, for a reason other than that there is none, decides nothing.
     #[cfg(unix)]
     #[test]
@@ -901,7 +1027,7 @@ mod tests {
         let file = tmp.join("file");
         std::fs::write(&file, "").expect("write");
         // `file/.git` fails with "not a directory".
-        assert!(matches!(work_tree_around(&file), Err(Error::Undecided(_))));
+        assert!(matches!(repository_around(&file), Err(Error::Undecided(_))));
     }
 
     /// A line error in a dataset that is not synthetic says what kind of error and where, never

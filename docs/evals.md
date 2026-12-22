@@ -58,8 +58,9 @@ out by hand in the test.
 
 `--allow-real` reads a dataset marked `synthetic: false`, such as one built locally from real text
 ([datasets.md](datasets.md#datasets-built-locally)), but only if its resolved directory is outside
-every git work tree: one inside a work tree, reached directly, through `..` or through a symbolic
-link, is refused, and so is one whose place can't be decided. A synthetic dataset loads with or
+every git work tree and jj workspace: one inside, reached directly, through `..` or through a
+symbolic link, is refused, and so is one whose place can't be decided. On Unix one whose files have
+another hard link is refused too, saying to copy it. A synthetic dataset loads with or
 without the flag. With a dataset that is not synthetic, nothing `tot eval` prints quotes an
 example:
 
@@ -69,7 +70,7 @@ example:
   slice names, as for any dataset.
 - A bad line is refused naming its number and the kind of error (for a JSON syntax error, its
   position), with its content withheld ([datasets.md](datasets.md#loading)). An example the model
-  can't score is named by its `id`.
+  can't score is named by its line, not by its `id` as in a synthetic dataset.
 - `--save` and `--accept` are refused: the report file is written next to the model, usually in
   a repository, and a baseline there would name a dataset `tot gate` can't find. Write the report
   with `--out`, outside the repository.
