@@ -57,7 +57,7 @@ fn cases() -> Vec<(&'static str, Vec<u8>)> {
         ("repeats", b"Free free FREE free free money money click".to_vec()),
         ("url", b"Click here: https://www.example.com/win?x=1 for FREE money".to_vec()),
         ("fence", b"Here:\n```\nlet x = 1;\n```\nfree".to_vec()),
-        ("non_ascii", "Caf\u{e9} caf\u{e9}\u{a0}free\u{200b} money \u{3000}caf\u{e9}".as_bytes().to_vec()),
+        ("non_ascii", "Café café\u{a0}free\u{200b} money \u{3000}café".as_bytes().to_vec()),
         ("cut_at_cap", long.into_bytes()),
     ]
 }
