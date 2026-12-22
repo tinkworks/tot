@@ -74,6 +74,10 @@ pub(crate) struct Args {
     /// The commit the report names [default: `git rev-parse HEAD` in the model's directory].
     #[arg(long, requires = "record")]
     commit: Option<String>,
+    /// Also read a dataset marked `synthetic: false`, if its real directory is outside every git
+    /// work tree. Such a report can't be saved, nor sliced by a context key.
+    #[arg(long)]
+    allow_real: bool,
 }
 
 /// A number for clap that is not `inf`, `-inf` or `NaN`: JSON has no such number, so a report made
@@ -91,7 +95,10 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     {
         bail!("--fp-cost and --fn-cost must be 0 or more, got --fp-cost {fp} and --fn-cost {fn_}");
     }
-    let ds = load_dataset(&a.dataset)?;
+    let ds = load_dataset(&a.dataset, a.allow_real)?;
+    if !ds.manifest().provenance.synthetic {
+        refuse_for_real(&a)?;
+    }
     let model = load_model(&a.model, &ds)?;
     let threshold = a.threshold.unwrap_or_else(|| model.model().margin_threshold());
     let mut config = Config::new(model.model().id().as_str(), ds.id(), a.positive, threshold).with_slices(a.slices);
@@ -112,6 +119,19 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
             println!("wrote {}", path.display());
         }
         None => print!("{body}"),
+    }
+    Ok(())
+}
+
+/// What `--allow-real` doesn't allow with a dataset that is not synthetic: a context key's values
+/// are an example's text, and a saved report, written next to the model, would name data from
+/// outside the repository in a file inside one.
+fn refuse_for_real(a: &Args) -> anyhow::Result<()> {
+    if let Some(key) = a.slices.iter().find(|s| CONTEXT_KEYS.contains(&s.as_str())) {
+        bail!("--slice {key}: a context key's values are the examples' text, which is not printed for a dataset that is not synthetic");
+    }
+    if a.save || a.accept {
+        bail!("--save and --accept are refused for a dataset that is not synthetic: write the report with --out, outside the repository");
     }
     Ok(())
 }
@@ -333,8 +353,10 @@ pub(crate) fn load_model(path: &Path, ds: &dataset::Dataset) -> anyhow::Result<F
     }
 }
 
-/// Loads the dataset in `path`, a directory or the `manifest.json` in one.
-pub(crate) fn load_dataset(path: &Path) -> anyhow::Result<dataset::Dataset> {
+/// Loads the dataset in `path`, a directory or the `manifest.json` in one. With `allow_real`, one
+/// marked `synthetic: false` is read too, if it is outside every git work tree
+/// (`dataset::load_real`).
+pub(crate) fn load_dataset(path: &Path, allow_real: bool) -> anyhow::Result<dataset::Dataset> {
     let dir = if path.is_dir() {
         path
     } else if path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(dataset::MANIFEST_FILE)) {
@@ -342,7 +364,9 @@ pub(crate) fn load_dataset(path: &Path) -> anyhow::Result<dataset::Dataset> {
     } else {
         bail!("dataset {}: not a dataset directory or its {}", path.display(), dataset::MANIFEST_FILE);
     };
-    dataset::load(dir, None, &dataset::Limits::default()).with_context(|| format!("dataset {}", path.display()))
+    let limits = dataset::Limits::default();
+    let ds = if allow_real { dataset::load_real(dir, None, &limits) } else { dataset::load(dir, None, &limits) };
+    ds.with_context(|| format!("dataset {}", path.display()))
 }
 
 /// The candidate's context from an example's `meta`: each reserved key, empty when missing.

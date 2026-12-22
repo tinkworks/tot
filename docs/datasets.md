@@ -57,7 +57,8 @@ label set, sorted and unique. `examples.file` is a plain file name beside the ma
 no `..`, no drive or `:`, no Windows device name such as `CON` or `NUL`, no trailing dot or space).
 `provenance.synthetic` must be `true` for any dataset committed here: `load` and `verify` refuse
 `false` with `Error::NotSynthetic` unless the caller sets `Limits::require_synthetic` to `false`,
-which only a project loading its own [private data](#private-data) does.
+which only a project loading its own [private data](#private-data) does, or calls `load_real`,
+which reads such a dataset only from outside every git work tree ([below](#datasets-built-locally)).
 
 ### `examples.jsonl`
 
@@ -261,7 +262,10 @@ let ds = load(dir, Some("sha256:ac1e…"), &Limits::default())?;
 2. if a pin is given, it equals `examples.id` (checked before the examples are parsed);
 3. `provenance.synthetic` is `true`, unless `Limits::require_synthetic` is off;
 4. every line is a valid example (labels are looked up in a set, so a huge label list costs no more
-   per line), and with a schema its record fits it;
+   per line), and with a schema its record fits it. For a dataset that is not synthetic, the error
+   for a bad line never quotes it: a JSON syntax error names only its position and is kept; any
+   other reason that could hold a value or key from the line says what kind of error it is and
+   `details withheld: the dataset is not synthetic`;
 5. the hash described above equals `examples.id` and the count equals `examples.count`.
 
 A `Dataset` has no public fields and only `load` and `verify` make one, so a value means these
@@ -297,8 +301,26 @@ input, and `fuzz/fuzz_targets/dataset_parse.rs` and `record_parse.rs` ([fuzzing.
 ### Datasets built locally
 
 Real text is never committed; a dataset of it is built where it is used, from pinned public
-sources, and only its script, test and datasheet are here. `load` reads it with
-`Limits::require_synthetic` off.
+sources, and only its script, test and datasheet are here. tot's tools read it only when asked, and
+only from outside a repository:
+
+```bash
+tot eval MODEL <dir outside the repository> --positive LABEL --allow-real
+cargo run -q -p tot --example extract_features -- --allow-real <dir outside the repository> > <file outside it>
+```
+
+Both go through `dataset::load_real` ([#168](https://github.com/tinkworks/tot/issues/168)). It
+resolves the directory first (symbolic links, `.` and `..`) and reads the dataset from there. If
+the resolved directory, or any directory above it, holds a `.git` entry (a directory, or the file
+of a linked work tree or submodule), the dataset is inside a git work tree, any repository's and
+not only this one, and is read only if it is synthetic: one that is not is refused with
+`Error::RealInRepository`, naming the work tree. If that can't be decided, because the directory
+doesn't resolve or a `.git` can't be looked up (for example, permission denied), it is refused with
+`Error::Undecided`. Outside every work tree it is read with `Limits::require_synthetic` off.
+Without the flag both refuse a dataset that is not synthetic, as before. The check is on where the
+directory is, not on its files: a hard link to a file inside a work tree is not detected. `tot gate`
+has no such flag: it reads only datasets under the directory it gates, with
+`Limits::require_synthetic` on.
 
 - [`secret-real-text`](../datasets/secret-real-text/DATASHEET.md), version 1.0.0: the strings
   erk's entropy detector flags in tinkworks/spectra at a pinned commit, labeled `not_secret`, and

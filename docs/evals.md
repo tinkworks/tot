@@ -15,7 +15,7 @@ baseline ([#8](https://github.com/tinkworks/tot/issues/8)) is `tot gate`, [at th
 ```
 tot eval MODEL DATASET --positive LABEL [--threshold T] [--fp-cost C --fn-cost C]
          [--slice COLUMN]... [--format text|json] [--out FILE]
-         [--save | --accept] [--commit SHA]
+         [--save | --accept] [--commit SHA] [--allow-real]
 ```
 
 Loads a model file ([model-format.md](model-format.md)) and a dataset, its directory or its
@@ -34,7 +34,8 @@ features are `tot_model::features` ([features.md](features.md)), scored through 
   report names; the dataset is verified against the id in its manifest.
 - `--positive` is required and must be one of the dataset's labels.
 - The dataset's manifest must mark it synthetic (`provenance.synthetic: true`); the loader refuses
-  a dataset marked otherwise, the same rule as for datasets committed here ([datasets.md](datasets.md)).
+  a dataset marked otherwise, the same rule as for datasets committed here ([datasets.md](datasets.md)),
+  unless `--allow-real` is given ([below](#real-datasets)).
 - `--threshold` is on the margin scale; without it, the model's `margin_threshold`.
 - `--fp-cost` and `--fn-cost` come together or not at all; with them the report has its cost
   section.
@@ -46,11 +47,35 @@ features are `tot_model::features` ([features.md](features.md)), scored through 
 - `--threshold`, `--fp-cost` and `--fn-cost` must be finite numbers: `inf`, `-inf` and `NaN` are
   usage errors (JSON has no such number). A cost below 0 is refused, saying so.
 
-A malformed dataset line is refused naming its line; an empty dataset is reported (every rate
+A malformed dataset line is refused naming its line (and, for a dataset that is not synthetic,
+without quoting it); an empty dataset is reported (every rate
 `null`, see the degenerate cases below). Errors exit 1, usage errors 2. The output depends only on
 the files and the flags. The e2e tests pin the text and JSON reports of a hand-written model over
 all the string features on a ten-example dataset, `apps/tot/tests/eval/`, whose metrics are worked
 out by hand in the test.
+
+### Real datasets
+
+`--allow-real` reads a dataset marked `synthetic: false`, such as one built locally from real text
+([datasets.md](datasets.md#datasets-built-locally)), but only if its resolved directory is outside
+every git work tree: one inside a work tree, reached directly, through `..` or through a symbolic
+link, is refused, and so is one whose place can't be decided. A synthetic dataset loads with or
+without the flag. With a dataset that is not synthetic, nothing `tot eval` prints quotes an
+example:
+
+- The report holds metrics over the examples, never an example's `input` or `meta`, except the
+  values of the `--slice` columns. A context key (`name`, `prefix`, `path`, `surrounding`) holds an
+  example's text, so `--slice` on one is refused; another `meta` column's values are printed as
+  slice names, as for any dataset.
+- A bad line is refused naming its number and the kind of error (for a JSON syntax error, its
+  position), with its content withheld ([datasets.md](datasets.md#loading)). An example the model
+  can't score is named by its `id`.
+- `--save` and `--accept` are refused: the report file is written next to the model, usually in
+  a repository, and a baseline there would name a dataset `tot gate` can't find. Write the report
+  with `--out`, outside the repository.
+
+`tot gate` has no `--allow-real`: it gates only on datasets under the directory it searches, and
+refuses one that is not synthetic.
 
 ## Input
 
