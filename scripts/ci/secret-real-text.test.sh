@@ -302,10 +302,16 @@ class Build(unittest.TestCase):
             self.assertEqual(examples, [])
             self.assertEqual({key[-1] for key in stats["negative_drops"]}, {"too_large"})
 
-    def test_output_inside_the_repository_is_refused(self):
-        run = subprocess.run([sys.executable, "-I", path, "--work", "/nonexistent", str(Path(path).parents[2] / "datasets" / "x")], capture_output=True, text=True)
-        self.assertNotEqual(run.returncode, 0)
-        self.assertIn("inside the repository", run.stderr)
+    def test_output_or_work_inside_the_repository_is_refused(self):
+        inside = str(Path(path).resolve().parents[2] / "datasets" / "x")
+        for work, out, name in [("/nonexistent/w", inside, "OUT"), (inside, "/nonexistent/o", "--work")]:
+            # `false` as erk and an empty PATH: if the check is missing, nothing is fetched.
+            run = subprocess.run(
+                [sys.executable, "-I", path, "--erk", "/usr/bin/false", "--work", work, out], capture_output=True, text=True, env={"PATH": "/nonexistent"}
+            )
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn(f"{name} is inside the repository", run.stderr)
+            self.assertFalse(Path(inside).exists())
 
 
 result = unittest.main(argv=["secret-real-text"], exit=False, verbosity=0).result

@@ -10,8 +10,8 @@ it, labeled `not_secret`. Positives are synthetic secrets from a SHA-512 stream,
 documents and kept only where erk's entropy detector, and no other, flags them.
 
 Nothing leaves the machine but the fetches: the repositories and erk are cloned into `--work`, erk
-is built there at ERK_COMMIT, and the dataset is written to OUT, which must be outside this
-repository (the examples are real text: docs/datasets.md keeps them out of it). A finding that
+is built there at ERK_COMMIT, and the dataset is written to OUT. Both must be outside this
+repository (they hold real text: docs/datasets.md keeps it out). A finding that
 another erk detector flags, or that may be a live secret, is dropped and never written; the latter
 is named on stderr by repository and file only. Running the script twice on the same commits writes
 the same bytes. The datasheet is datasets/secret-real-text/DATASHEET.md.
@@ -866,10 +866,10 @@ def main():
     parser.add_argument("--review", action="store_true", help="name each file with a value that may be live, on stderr")
     parser.add_argument("--jobs", type=int, help="erk scans at once (default: one per CPU)")
     args = parser.parse_args()
-    out = args.out.resolve()
-    if out == REPO or REPO in out.parents:
-        raise SystemExit("OUT is inside the repository: the examples are real text and stay out of it (docs/datasets.md)")
-    work = args.work.resolve()
+    out, work = args.out.resolve(), args.work.resolve()
+    for name, path in (("OUT", out), ("--work", work)):
+        if path == REPO or REPO in path.parents:
+            raise SystemExit(f"{name} is inside the repository: real text stays out of it (docs/datasets.md)")
     work.mkdir(parents=True, exist_ok=True)
     binary = args.erk or build_erk(work)
     erk = ERK_COMMIT[:12] if args.erk is None else "(unchecked --erk binary)"

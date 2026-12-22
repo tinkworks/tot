@@ -89,7 +89,8 @@ python3 -I tools/datasets/gen_secret_real_text.py --work ~/tot-real-text-work ~/
 | `command_line` | `secret` | 165 | a token on a command line: `curl -H "X-Auth: …"`, `curl "…?key=…"` |
 | `password_command` | `secret` | 0 | a password on a shell command line (`mysql -p…`, `sshpass -p …`): planted only in shell files and CI logs, and none was kept |
 
-The 1,113 negatives are 714 distinct values from 256 files and 33 commits; by length, 468 are under
+The 1,113 negatives are 714 distinct values (475 when a leading `+` or `-` is left off: a value on a
+changed line of a diff often comes once with each) from 256 files and 33 commits; by length, 468 are under
 64 bytes, 516 are 64 to 255 and 129 are 256 to 1,023. The 1,555 positives are 1,555 distinct
 values from 804 files (one more is in a commit message) and 31 commits; 1,401 are under 64 bytes
 and 154 are 64 to 255.
@@ -149,10 +150,10 @@ key.
 ## What it is not
 
 - **Not 2,000 negatives.** #125 asks for 2,000; the permitted sources give 1,113 (714 distinct
-  values). The gap and the options are [#169](https://github.com/tinkworks/tot/issues/169).
+  values, 475 without the diff marker). The gap and the options are [#169](https://github.com/tinkworks/tot/issues/169).
 - **Narrow.** One repository; 498 of the negatives come from one test file
-  (`cmd/spectra/contract_network_diagnose_test.go`, since deleted: 476 distinct 64-character base64
-  lines with the diff marker in front, 3 commits, most with `CERTIFICATE` in their context), 115 from one expected-output file and 92 from one JSON test file. Weigh or slice by
+  (`cmd/spectra/contract_network_diagnose_test.go`, since deleted: 238 distinct base64 lines, most of
+  64 characters and most once with `+` and once with `-` in front, 3 commits, most with `CERTIFICATE` in their context), 115 from one expected-output file and 92 from one JSON test file. Weigh or slice by
   `file` before reading a rate off it.
 - **Lengths differ by label.** 129 negatives are 256 bytes or longer and no positive is: a model can
   learn length here, and that would be wrong.
@@ -170,8 +171,8 @@ key.
 python3 -I tools/datasets/gen_secret_real_text.py --work DIR OUT [--review] [--erk-state-dir STORE]
 ```
 
-`--work` caches the clones, the run logs and the erk build (137 MB here); `OUT` must be outside
-this repository. It needs git, cargo (it builds erk at the pinned commit with `--locked`), network
+`--work` caches the clones, the run logs and the erk build (137 MB here); `--work` and `OUT` must
+both be outside this repository. It needs git, cargo (it builds erk at the pinned commit with `--locked`), network
 access to github.com and `gh` signed in (GitHub answers 403 to an unauthenticated request for a
 public repository's run logs).
 GitHub keeps a public repository's Actions logs for at most 90 days, so the pinned runs (2026-12-22)
