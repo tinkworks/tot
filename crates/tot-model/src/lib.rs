@@ -29,6 +29,9 @@
 //! categories, path sets) into a model's numbers, and refuses a model trained on another schema or
 //! version, naming the field that changed (docs/features.md#records).
 //!
+//! [`text`] turns free text into a TF-IDF vector over words and character n-grams, with the
+//! vocabulary and IDF weights read from the model file (docs/features.md#text).
+//!
 //! [`policy`] says how closely to check an input: from the sender's trust level and a cost budget, which
 //! checks run and why, never fewer for less trust and never skipping a required one (docs/policy.md).
 //!
@@ -48,11 +51,12 @@ pub mod metrics;
 mod model;
 pub mod policy;
 pub mod record;
+pub mod text;
 
 pub use decision::{DEFAULT_DRIVERS, Decision, Driver, ExplainConfig, Explanation, Model, Step, TreePath};
 pub use decision_log::{DecisionRecord, NamedValue, RECORD_VERSION, RecordDriver, RecordError};
 pub use error::{EvalError, LoadError};
-pub use file::{FORMAT, Limits, Precision, Side};
+pub use file::{FORMAT, Limits, MAX_IDF, MIN_IDF, Precision, Side, TEXT_FORMAT};
 pub use id::{DOMAIN, ID_PREFIX, ModelId};
 pub use model::{Kind, LoadedModel, id_of, load, load_file};
 

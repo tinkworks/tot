@@ -76,6 +76,11 @@ Feature names are the file's `feature_names`, by index (`LoadedModel::feature_na
 
 Ties go to the lower feature index, so the ranking is deterministic.
 
+A text model's features are its vocabulary ([features.md](features.md#text)), so its drivers are
+the words, character n-grams, hosts and marks that moved the score, by name (`h:example.com`,
+`w:free`, `c:fre`), each with its signed contribution. Terms the text lacks contribute 0 and are not
+drivers.
+
 `k` comes from the caller's config, `ExplainConfig { drivers }`, which defaults to 8. Eight is
 enough to show what dominated a decision and short enough for one log line or one row of a UI; the
 full explanation is still there for a reader who wants every term. `k` bounds only what is shown:

@@ -125,7 +125,7 @@ Keep them thin: logic stays in safe crates. None yet; to add one, follow `docs/u
 ## Map
 
 - `crates/tot-core` — building blocks (clock, retry, stats, wait, quota), `dataset`: the dataset format, loader, version id and property tests; `record`: typed record schemas.
-- `crates/tot-model` — model format (docs/model-format.md), evaluator and `Model` trait (docs/explanations.md), `metrics`/`gate` (docs/evals.md), `features` and `record` (docs/features.md), `classify` (docs/classifier-api.md), `decision_log`, `policy` (trust level and budget to checks, docs/policy.md), `math`.
+- `crates/tot-model` — model format (docs/model-format.md), evaluator and `Model` trait (docs/explanations.md), `metrics`/`gate` (docs/evals.md), `features` and `record` (docs/features.md), `classify` (docs/classifier-api.md), `text` (TF-IDF text features, docs/features.md#text), `decision_log`, `policy` (trust level and budget to checks, docs/policy.md), `math`.
 - `crates/tot-attest` — pre-push attestations: tree key, signed statement, signer allowlist, verify; the `tot-attest` binary (docs/attest.md).
 - `crates/tot-testkit` — test support (dev-dependency only): `Scratch` directories removed on drop.
 - `crates/tot-classify` — CI change classifier (rules in `ci-verdict.toml`), per-job inputs, and the audit of files tests read (`ci/runtime-reads.txt`).
