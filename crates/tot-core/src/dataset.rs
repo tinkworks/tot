@@ -6,7 +6,8 @@
 //! the same dataset has the same id on every machine, whatever the whitespace or key order of the
 //! files it came from, and changing the labels or provenance changes the id too. [`load`] reads a
 //! directory, rejects anything malformed or over a [`Limits`] bound, and fails unless the hash
-//! matches the manifest (and the caller's pin, if given). The format is specified in
+//! matches the manifest (and the caller's pin, if given). [`load_real`] also reads a dataset that is
+//! not synthetic, only from outside every git work tree. The format is specified in
 //! docs/datasets.md.
 //!
 //! Everything read from a file is bounded and parsed without panicking; the parser is fuzzed
@@ -187,6 +188,11 @@ pub enum Error {
     },
     /// The provenance says the examples are not synthetic, and [`Limits::require_synthetic`] is set.
     NotSynthetic,
+    /// [`load_real`]: the dataset is not synthetic and its directory is inside the git work tree
+    /// at this path.
+    RealInRepository(String),
+    /// [`load_real`]: whether the directory is inside a git work tree can't be decided.
+    Undecided(String),
 }
 
 impl fmt::Display for Error {
@@ -199,6 +205,13 @@ impl fmt::Display for Error {
             Error::HashMismatch { expected, actual } => write!(f, "dataset hash is {actual}, expected {expected}"),
             Error::CountMismatch { expected, actual } => write!(f, "dataset has {actual} examples, manifest says {expected}"),
             Error::NotSynthetic => write!(f, "dataset is not marked synthetic"),
+            Error::RealInRepository(tree) => {
+                write!(
+                    f,
+                    "dataset is not synthetic and lies inside the git work tree {tree}: real data is read only from outside a repository"
+                )
+            }
+            Error::Undecided(why) => write!(f, "dataset is refused: can't decide whether it lies inside a git work tree ({why})"),
         }
     }
 }
@@ -276,6 +289,17 @@ pub fn parse_examples(bytes: &[u8], labels: &[String], limits: &Limits) -> Resul
 /// refused. Without a `schema` every example has an `input` and none a `record`; with one every
 /// example has a `record` that fits it. Reports the first bad line.
 pub fn parse_examples_with(bytes: &[u8], labels: &[String], schema: Option<&Schema>, limits: &Limits) -> Result<Vec<Example>, Error> {
+    parse_lines(bytes, labels, schema, limits, false)
+}
+
+/// What a line error says in place of a detail that may quote the example, for a dataset that is
+/// not synthetic.
+pub const WITHHELD: &str = "details withheld: the dataset is not synthetic";
+
+/// [`parse_examples_with`]; with `withhold`, a reason that could quote the line's content (a JSON
+/// value or key, a record's value or key) is replaced by its kind and [`WITHHELD`]. A JSON syntax
+/// error, which names only a position, is kept.
+fn parse_lines(bytes: &[u8], labels: &[String], schema: Option<&Schema>, limits: &Limits, withhold: bool) -> Result<Vec<Example>, Error> {
     if bytes.len() > limits.max_bytes {
         return Err(Error::TooLarge { what: "examples file", limit: limits.max_bytes });
     }
@@ -300,6 +324,9 @@ pub fn parse_examples_with(bytes: &[u8], labels: &[String], schema: Option<&Sche
         }
         let ex: Example = match serde_json::from_slice(raw) {
             Ok(ex) => ex,
+            Err(e) if withhold && !matches!(e.classify(), serde_json::error::Category::Syntax | serde_json::error::Category::Eof) => {
+                return fail(&format!("not an example of the expected shape ({WITHHELD})"));
+            }
             Err(e) => return fail(&e.to_string()),
         };
         if ex.id.is_empty() {
@@ -314,7 +341,11 @@ pub fn parse_examples_with(bytes: &[u8], labels: &[String], schema: Option<&Sche
             (Some(s), None) => return fail(&format!("missing field `record` (the manifest's schema is {})", s.tag())),
             (Some(s), Some(r)) => {
                 if let Err(e) = s.check(r) {
-                    return fail(&format!("record: {e}"));
+                    return if withhold {
+                        fail(&format!("record: does not fit the schema ({WITHHELD})"))
+                    } else {
+                        fail(&format!("record: {e}"))
+                    };
                 }
             }
             (None, None) => {}
@@ -404,6 +435,7 @@ pub fn version_id(manifest: &Manifest, examples: &[Example]) -> String {
 /// Parses `manifest_text` and `examples_bytes` and verifies them: the count and the hash (of the
 /// manifest's identifying fields and the examples) must match the manifest, and `pin` (an id the
 /// caller trusts) must equal the manifest's id. The pin is checked before the examples are parsed.
+/// For a dataset that is not synthetic, a line error never quotes the line ([`WITHHELD`]).
 pub fn verify(manifest_text: &str, examples_bytes: &[u8], pin: Option<&str>, limits: &Limits) -> Result<Dataset, Error> {
     let manifest = Manifest::parse(manifest_text, limits)?;
     if let Some(pin) = pin
@@ -414,7 +446,7 @@ pub fn verify(manifest_text: &str, examples_bytes: &[u8], pin: Option<&str>, lim
     if limits.require_synthetic && !manifest.provenance.synthetic {
         return Err(Error::NotSynthetic);
     }
-    let examples = parse_examples_with(examples_bytes, &manifest.labels, manifest.schema.as_ref(), limits)?;
+    let examples = parse_lines(examples_bytes, &manifest.labels, manifest.schema.as_ref(), limits, !manifest.provenance.synthetic)?;
     let actual = version_id(&manifest, &examples);
     if actual != manifest.examples.id {
         return Err(Error::HashMismatch { expected: manifest.examples.id, actual });
@@ -436,6 +468,41 @@ pub fn load(dir: &Path, pin: Option<&str>, limits: &Limits) -> Result<Dataset, E
     // `Manifest::parse` accepted `file` only as a plain file name, so this stays inside `dir`.
     let bytes = read_bounded(&dir.join(&manifest.examples.file), limits.max_bytes, "examples file")?;
     verify(&manifest_text, &bytes, pin, limits)
+}
+
+/// Reads the dataset in `dir` as [`load`] does, and reads one that is not synthetic only from
+/// outside every git work tree (docs/datasets.md#datasets-built-locally). `dir` is resolved first
+/// (symbolic links, `.`, `..`), and the dataset is read from where it resolves to. A dataset whose
+/// resolved directory, or a directory above it, holds a `.git` entry is read with
+/// [`Limits::require_synthetic`] set, and refused with [`Error::RealInRepository`] if it is not
+/// synthetic. When that can't be decided (`dir` doesn't resolve, a `.git` can't be looked up), it is
+/// refused with [`Error::Undecided`], synthetic or not.
+pub fn load_real(dir: &Path, pin: Option<&str>, limits: &Limits) -> Result<Dataset, Error> {
+    let real = std::fs::canonicalize(dir).map_err(|e| Error::Undecided(format!("{}: {e}", dir.display())))?;
+    match work_tree_around(&real)? {
+        Some(tree) => {
+            let strict = Limits { require_synthetic: true, ..limits.clone() };
+            load(&real, pin, &strict).map_err(|e| match e {
+                Error::NotSynthetic => Error::RealInRepository(tree.display().to_string()),
+                e => e,
+            })
+        }
+        None => load(&real, pin, &Limits { require_synthetic: false, ..limits.clone() }),
+    }
+}
+
+/// The nearest of `dir` and the directories above it that holds a `.git` entry (a directory, or the
+/// file of a linked work tree or submodule). `dir` is already resolved.
+fn work_tree_around(dir: &Path) -> Result<Option<&Path>, Error> {
+    for d in dir.ancestors() {
+        let git = d.join(".git");
+        match std::fs::symlink_metadata(&git) {
+            Ok(_) => return Ok(Some(d)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(Error::Undecided(format!("{}: {e}", git.display()))),
+        }
+    }
+    Ok(None)
 }
 
 fn read_bounded(path: &Path, limit: usize, what: &'static str) -> Result<Vec<u8>, Error> {
@@ -745,6 +812,118 @@ mod tests {
         assert!(matches!(verify(&text, LINES.as_bytes(), None, &Limits::default()), Err(Error::NotSynthetic)));
         let private = Limits { require_synthetic: false, ..Limits::default() };
         assert!(verify(&text, LINES.as_bytes(), None, &private).is_ok());
+    }
+
+    /// The fixture marked `synthetic: false`, written in `dir`.
+    fn write_real(dir: &Path) {
+        let mut m = sample(LINES);
+        m.provenance.synthetic = false;
+        let examples = parse_examples(LINES.as_bytes(), &labels(), &Limits::default()).expect("parses");
+        m.examples.id = version_id(&m, &examples);
+        std::fs::create_dir_all(dir).expect("mkdir");
+        std::fs::write(dir.join(MANIFEST_FILE), serde_json::to_string_pretty(&m).expect("serializes")).expect("write");
+        std::fs::write(dir.join("examples.jsonl"), LINES).expect("write");
+    }
+
+    /// A scratch directory, after checking that the system temp directory is not itself inside a git
+    /// work tree, which would make every dataset in it count as inside a repository.
+    fn scratch_outside_any_work_tree(tag: &str) -> Scratch {
+        let tmp = Scratch::new(tag);
+        let real = std::fs::canonicalize(&tmp).expect("resolves");
+        assert_eq!(work_tree_around(&real).expect("decided"), None, "the temp directory {} is inside a git work tree", real.display());
+        tmp
+    }
+
+    #[test]
+    fn load_real_reads_a_dataset_that_is_not_synthetic_only_outside_a_work_tree() {
+        let tmp = scratch_outside_any_work_tree("dataset-real");
+        let outside = tmp.join("outside");
+        write_real(&outside);
+        assert!(matches!(load(&outside, None, &Limits::default()), Err(Error::NotSynthetic)), "load still refuses it");
+        let ds = load_real(&outside, None, &Limits::default()).expect("read outside a work tree");
+        assert!(!ds.manifest().provenance.synthetic);
+        assert_eq!(ds.examples().len(), 2);
+
+        // The same dataset in a work tree: `.git` a directory, or the file of a linked work tree.
+        let repo = tmp.join("repo");
+        std::fs::create_dir_all(repo.join(".git")).expect("mkdir .git");
+        let inside = repo.join("data").join("real");
+        write_real(&inside);
+        let tree = std::fs::canonicalize(&repo).expect("resolves").display().to_string();
+        match load_real(&inside, None, &Limits::default()) {
+            Err(Error::RealInRepository(t)) => assert_eq!(t, tree),
+            other => panic!("{other:?}"),
+        }
+        let linked = tmp.join("linked");
+        std::fs::create_dir_all(&linked).expect("mkdir");
+        std::fs::write(linked.join(".git"), "gitdir: elsewhere\n").expect("write .git file");
+        write_real(&linked);
+        assert!(matches!(load_real(&linked, None, &Limits::default()), Err(Error::RealInRepository(_))));
+
+        // `..` is resolved before the check: the path starts outside and ends inside.
+        let dotted = outside.join("..").join("repo").join("data").join("real");
+        assert!(matches!(load_real(&dotted, None, &Limits::default()), Err(Error::RealInRepository(_))));
+
+        // A synthetic dataset inside a work tree still loads.
+        let synthetic = repo.join("data").join("synthetic");
+        std::fs::create_dir_all(&synthetic).expect("mkdir");
+        std::fs::write(synthetic.join(MANIFEST_FILE), manifest_for(LINES)).expect("write");
+        std::fs::write(synthetic.join("examples.jsonl"), LINES).expect("write");
+        assert!(load_real(&synthetic, None, &Limits::default()).is_ok());
+
+        // A directory that doesn't resolve can't be placed: refused.
+        let err = load_real(&tmp.join("missing"), None, &Limits::default()).expect_err("missing");
+        assert!(matches!(err, Error::Undecided(_)), "{err}");
+    }
+
+    /// A link from outside to a dataset inside a work tree is followed before the check.
+    #[cfg(unix)]
+    #[test]
+    fn load_real_follows_a_link_into_a_work_tree() {
+        let tmp = scratch_outside_any_work_tree("dataset-real-link");
+        let repo = tmp.join("repo");
+        std::fs::create_dir_all(repo.join(".git")).expect("mkdir .git");
+        write_real(&repo.join("real"));
+        let link = tmp.join("link");
+        std::os::unix::fs::symlink(repo.join("real"), &link).expect("link");
+        assert!(matches!(load_real(&link, None, &Limits::default()), Err(Error::RealInRepository(_))));
+        // A linked parent too.
+        let parent = tmp.join("parent");
+        std::os::unix::fs::symlink(&repo, &parent).expect("link");
+        assert!(matches!(load_real(&parent.join("real"), None, &Limits::default()), Err(Error::RealInRepository(_))));
+    }
+
+    /// A line error in a dataset that is not synthetic says what kind of error and where, never
+    /// what the line holds; in a synthetic one it keeps the detail.
+    #[test]
+    fn line_errors_of_a_real_dataset_never_quote_the_line() {
+        let leaky = "leaky-example-text";
+        let mut real = sample(LINES);
+        real.provenance.synthetic = false;
+        let mut real_records = record_sample(RECORD_LINES);
+        real_records.provenance.synthetic = false;
+        let allow = Limits { require_synthetic: false, ..Limits::default() };
+        let cases: &[(&Manifest, String)] = &[
+            (&real, format!("{{\"id\":\"a\",\"input\":\"x\",\"label\":\"ham\",\"meta\":\"{leaky}\"}}\n")),
+            (&real, format!("{{\"id\":\"a\",\"input\":\"x\",\"label\":\"ham\",\"{leaky}\":1}}\n")),
+            (&real_records, format!("{{\"id\":\"a\",\"record\":{{\"os\":\"{leaky}\"}},\"label\":\"real\"}}\n")),
+            (&real_records, format!("{{\"id\":\"a\",\"record\":{{\"{leaky}\":1}},\"label\":\"real\"}}\n")),
+        ];
+        for (manifest, line) in cases {
+            let text = serde_json::to_string(manifest).expect("serializes");
+            let err = verify(&text, line.as_bytes(), None, &allow).expect_err(line).to_string();
+            assert!(err.starts_with("dataset line 1:") && err.contains(WITHHELD) && !err.contains(leaky), "{line}: {err}");
+            // The same line in a synthetic dataset names what is wrong, quoting it.
+            let mut synthetic = (*manifest).clone();
+            synthetic.provenance.synthetic = true;
+            let text = serde_json::to_string(&synthetic).expect("serializes");
+            let err = verify(&text, line.as_bytes(), None, &Limits::default()).expect_err(line).to_string();
+            assert!(err.contains(leaky), "{line}: {err}");
+        }
+        // A syntax error names only a position, and is kept.
+        let text = serde_json::to_string(&real).expect("serializes");
+        let err = verify(&text, b"{\"id\":\"a\",\"input\":\"x\" oops", None, &allow).expect_err("syntax").to_string();
+        assert!(err.contains("at line 1 column") && !err.contains(WITHHELD), "{err}");
     }
 
     #[test]

@@ -505,8 +505,14 @@ fn eval_fixture() -> &'static str {
 /// Writes a dataset in `dir`: the fixture's manifest over `lines`, with the count and id made to
 /// match when the lines parse (a malformed line is refused before the id is checked).
 fn eval_dataset(dir: &std::path::Path, lines: &str) -> String {
+    eval_dataset_marked(dir, lines, true)
+}
+
+/// [`eval_dataset`], with the manifest's `provenance.synthetic` set to `synthetic`.
+fn eval_dataset_marked(dir: &std::path::Path, lines: &str, synthetic: bool) -> String {
     use tot_core::dataset::{Limits, Manifest, parse_examples, version_id};
     let mut m = Manifest::parse(&repo_file(&format!("{EVAL_DATASET}/manifest.json")), &Limits::default()).expect("fixture manifest");
+    m.provenance.synthetic = synthetic;
     if let Ok(ex) = parse_examples(lines.as_bytes(), &m.labels, &Limits::default()) {
         m.examples.count = ex.len() as u64;
         m.examples.id = version_id(&m, &ex);
@@ -706,6 +712,141 @@ fn eval_refuses_a_negative_cost() {
     let err = String::from_utf8_lossy(&out.stderr).into_owned();
     assert_eq!(out.status.code(), Some(2), "{err}");
     assert!(err.contains("is not a finite number"), "{err}");
+}
+
+// `tot eval --allow-real` (docs/evals.md): a dataset marked `synthetic: false`, read only from
+// outside every git work tree, whose text is never printed. The datasets are made up, only marked
+// real.
+
+/// Made-up values and contexts that must never appear in `tot eval`'s output for a real dataset.
+const REAL_TEXT: &[&str] = &["made-up-value-one", "made-up-value-two", "made-up-context", "made-up-token"];
+
+/// Two examples: one the fixture model gets right (a secret name, margin 1) and one it gets wrong
+/// (a `not_secret` with the same name, a false positive).
+fn real_lines() -> String {
+    format!(
+        "{{\"id\":\"r1\",\"input\":\"{}\",\"label\":\"secret\",\"meta\":{{\"name\":\"password\",\"source\":\"code\",\"surrounding\":\"{}\"}}}}\n\
+         {{\"id\":\"r2\",\"input\":\"{}\",\"label\":\"not_secret\",\"meta\":{{\"name\":\"password\",\"source\":\"config\"}}}}\n",
+        REAL_TEXT[0], REAL_TEXT[2], REAL_TEXT[1]
+    )
+}
+
+/// Asserts `out` names none of [`REAL_TEXT`], on stdout or stderr.
+fn assert_no_real_text(out: &std::process::Output) {
+    for stream in [&out.stdout, &out.stderr] {
+        let text = String::from_utf8_lossy(stream);
+        for t in REAL_TEXT {
+            assert!(!text.contains(t), "{t} printed: {text}");
+        }
+    }
+}
+
+/// A scratch directory outside every git work tree (checked: a temp directory inside one would
+/// make every dataset in it count as inside a repository).
+fn scratch_outside_work_trees(name: &str) -> tot_testkit::Scratch {
+    let tmp = scratch(name);
+    let real = std::fs::canonicalize(tmp.path()).expect("resolves");
+    assert!(!real.ancestors().any(|d| d.join(".git").exists()), "the temp directory {} is inside a git work tree", real.display());
+    tmp
+}
+
+/// Without `--allow-real` a dataset marked `synthetic: false` is refused as before; with it, one
+/// outside every work tree is evaluated like the same dataset marked synthetic, and one inside a
+/// work tree is refused, through a `..` or a link too.
+#[test]
+fn eval_allow_real_reads_a_real_dataset_only_outside_a_work_tree() {
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).into_owned();
+    let tmp = scratch_outside_work_trees("eval-real");
+    let real = eval_dataset_marked(&tmp.join("real"), &real_lines(), false);
+    let synthetic = eval_dataset(&tmp.join("synthetic"), &real_lines());
+
+    let out = tot_eval(&[EVAL_MODEL, &real, "--positive", "secret"]);
+    assert_eq!(out.status.code(), Some(1), "{}", err(&out));
+    assert!(err(&out).contains("dataset is not marked synthetic"), "{}", err(&out));
+
+    let report = |ds: &str, extra: &[&str]| {
+        let mut args = vec![EVAL_MODEL, ds, "--positive", "secret", "--format", "json", "--slice", "source"];
+        args.extend_from_slice(extra);
+        let out = tot_eval(&args);
+        assert!(out.status.success(), "{}", err(&out));
+        assert_no_real_text(&out);
+        let mut v: Value = serde_json::from_slice(&out.stdout).expect("json");
+        v["dataset"] = Value::Null;
+        v
+    };
+    let v = report(&real, &["--allow-real"]);
+    assert_eq!(
+        v["all"]["confusion"],
+        serde_json::json!({"true_positives": 1, "false_positives": 1, "true_negatives": 0, "false_negatives": 0})
+    );
+    assert_eq!(v, report(&synthetic, &[]), "the same report as the dataset marked synthetic, but for its id");
+    // The text report, and the flag on a synthetic dataset, are fine too.
+    let out = tot_eval(&[EVAL_MODEL, &real, "--positive", "secret", "--allow-real"]);
+    assert!(out.status.success(), "{}", err(&out));
+    assert_no_real_text(&out);
+    assert!(tot_eval(&[EVAL_MODEL, eval_fixture(), "--positive", "secret", "--allow-real"]).status.success());
+
+    // Inside a work tree: refused, naming it, and so is a path or link that resolves into it.
+    let tree = tmp.join("tree");
+    std::fs::create_dir_all(tree.join(".git")).expect("mkdir .git");
+    let inside = eval_dataset_marked(&tree.join("data"), &real_lines(), false);
+    let dotted = tmp.join("real").join("..").join("tree").join("data");
+    let mut paths = vec![inside, dotted.to_str().expect("utf-8 path").to_owned()];
+    #[cfg(unix)]
+    {
+        let link = tmp.join("link");
+        std::os::unix::fs::symlink(tree.join("data"), &link).expect("link");
+        paths.push(link.to_str().expect("utf-8 path").to_owned());
+    }
+    for path in paths {
+        let out = tot_eval(&[EVAL_MODEL, &path, "--positive", "secret", "--allow-real"]);
+        assert_eq!(out.status.code(), Some(1), "{path}: {}", err(&out));
+        assert!(err(&out).contains("is not synthetic and lies inside the git work tree"), "{path}: {}", err(&out));
+    }
+    // A path that doesn't resolve can't be placed.
+    let missing = tmp.join("missing");
+    let out = tot_eval(&[EVAL_MODEL, missing.to_str().expect("utf-8 path"), "--positive", "secret", "--allow-real"]);
+    assert_eq!(out.status.code(), Some(1), "{}", err(&out));
+}
+
+/// With a real dataset, nothing `tot eval` prints quotes an example: not a broken line, not a slice
+/// by a context key (refused), and no report is saved next to the model.
+#[test]
+fn eval_never_prints_the_text_of_a_real_dataset() {
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).into_owned();
+    let tmp = scratch_outside_work_trees("eval-real-text");
+    let broken = [
+        format!("{{\"id\":\"a\",\"input\":\"x\",\"label\":\"secret\",\"meta\":\"{}\"}}\n", REAL_TEXT[3]),
+        format!("{{\"id\":\"a\",\"input\":\"x\",\"label\":\"secret\",\"{}\":1}}\n", REAL_TEXT[3]),
+    ];
+    for (i, line) in broken.iter().enumerate() {
+        let lines = real_lines() + line;
+        let real = eval_dataset_marked(&tmp.join(format!("broken-real-{i}")), &lines, false);
+        let out = tot_eval(&[EVAL_MODEL, &real, "--positive", "secret", "--allow-real"]);
+        assert_eq!(out.status.code(), Some(1), "{}", err(&out));
+        assert!(err(&out).contains("dataset line 3: not an example of the expected shape (details withheld"), "{}", err(&out));
+        assert_no_real_text(&out);
+        // Marked synthetic, the same line is quoted: the check above is not vacuous.
+        let synthetic = eval_dataset(&tmp.join(format!("broken-synthetic-{i}")), &lines);
+        let out = tot_eval(&[EVAL_MODEL, &synthetic, "--positive", "secret"]);
+        assert!(err(&out).contains(REAL_TEXT[3]), "{}", err(&out));
+    }
+
+    let real = eval_dataset_marked(&tmp.join("real"), &real_lines(), false);
+    for key in ["name", "prefix", "path", "surrounding"] {
+        let out = tot_eval(&[EVAL_MODEL, &real, "--positive", "secret", "--allow-real", "--slice", key]);
+        assert_eq!(out.status.code(), Some(1), "{key}: {}", err(&out));
+        assert!(err(&out).contains(&format!("--slice {key}: a context key's values are the examples' text")), "{}", err(&out));
+        assert_no_real_text(&out);
+    }
+
+    let model = eval_model_in(tmp.path());
+    for flag in ["--save", "--accept"] {
+        let out = tot_eval(&[&model, &real, "--positive", "secret", "--allow-real", flag, "--commit", EVAL_COMMIT]);
+        assert_eq!(out.status.code(), Some(1), "{flag}: {}", err(&out));
+        assert!(err(&out).contains("--save and --accept are refused for a dataset that is not synthetic"), "{}", err(&out));
+    }
+    assert!(!tmp.join("model.json.eval").exists(), "nothing saved");
 }
 
 // `tot eval --save` and `--accept`: the report file and the baseline next to the model

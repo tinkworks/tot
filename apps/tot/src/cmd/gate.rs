@@ -130,7 +130,7 @@ fn check(model: &Path, eval_dir: &Path, datasets: &BTreeMap<String, PathBuf>, ro
             shown(root)
         );
     };
-    let ds = eval::load_dataset(dataset_dir)?;
+    let ds = eval::load_dataset(dataset_dir, false)?;
     let model_file = eval::load_model(model, &ds)?;
     let threshold = model_file.model().margin_threshold();
     let mut config =
