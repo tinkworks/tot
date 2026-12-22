@@ -744,7 +744,7 @@ fn assert_no_real_text(out: &std::process::Output) {
 /// A scratch directory outside every git work tree (checked: a temp directory inside one would
 /// make every dataset in it count as inside a repository).
 fn scratch_outside_work_trees(name: &str) -> tot_testkit::Scratch {
-    let tmp = scratch(name);
+    let tmp = tot_testkit::Scratch::new(&format!("e2e-{name}"));
     let real = std::fs::canonicalize(tmp.path()).expect("resolves");
     assert!(!real.ancestors().any(|d| d.join(".git").exists()), "the temp directory {} is inside a git work tree", real.display());
     tmp
@@ -791,14 +791,15 @@ fn eval_allow_real_reads_a_real_dataset_only_outside_a_work_tree() {
     std::fs::create_dir_all(tree.join(".git")).expect("mkdir .git");
     let inside = eval_dataset_marked(&tree.join("data"), &real_lines(), false);
     let dotted = tmp.join("real").join("..").join("tree").join("data");
-    let mut paths = vec![inside, dotted.to_str().expect("utf-8 path").to_owned()];
     #[cfg(unix)]
-    {
+    let link = {
         let link = tmp.join("link");
         std::os::unix::fs::symlink(tree.join("data"), &link).expect("link");
-        paths.push(link.to_str().expect("utf-8 path").to_owned());
-    }
-    for path in paths {
+        Some(link.to_str().expect("utf-8 path").to_owned())
+    };
+    #[cfg(not(unix))]
+    let link = None;
+    for path in [Some(inside), Some(dotted.to_str().expect("utf-8 path").to_owned()), link].into_iter().flatten() {
         let out = tot_eval(&[EVAL_MODEL, &path, "--positive", "secret", "--allow-real"]);
         assert_eq!(out.status.code(), Some(1), "{path}: {}", err(&out));
         assert!(err(&out).contains("is not synthetic and lies inside the git work tree"), "{path}: {}", err(&out));
