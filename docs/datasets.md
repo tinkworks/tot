@@ -294,6 +294,19 @@ input, and `fuzz/fuzz_targets/dataset_parse.rs` and `record_parse.rs` ([fuzzing.
   [dataset of records](#records), with a missing value in every field. It is a fixture, not
   training data: the example model `models/flaky-or-real.example.json` is written by hand.
 
+### Datasets built locally
+
+Real text is never committed; a dataset of it is built where it is used, from pinned public
+sources, and only its script, test and datasheet are here. `load` reads it with
+`Limits::require_synthetic` off.
+
+- [`secret-real-text`](../datasets/secret-real-text/DATASHEET.md), version 1.0.0: the strings
+  erk's entropy detector flags in tinkworks/spectra at a pinned commit, labeled `not_secret`, and
+  synthetic secrets planted in the same documents, labeled `secret`
+  ([#125](https://github.com/tinkworks/tot/issues/125)). `tools/datasets/gen_secret_real_text.py`
+  builds it outside the repository and refuses to write inside it. Its datasheet names the
+  repositories it reads, which erk's held-out set must not use.
+
 ## Private data
 
 tot's code and format are open; a project that uses tot may hold data that can't be. Such a project

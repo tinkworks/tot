@@ -132,6 +132,6 @@ Keep them thin: logic stays in safe crates. None yet; to add one, follow `docs/u
 - `tools/export` — offline Python exporters from XGBoost and LightGBM to the model format, and the parity goldens (docs/exporters.md); never needed at run time.
 - `tools/train`, `datasets/`, `models/` — training recipe (docs/recipes/secret.md), synthetic datasets, and gated models.
 - `apps/tot` — CLI (`eval`, `gate`); `examples/extract_features.rs` feeds recipes the exact features.
-- `tools/datasets` — offline generators for committed datasets.
+- `tools/datasets` — offline generators for committed datasets, and the builder of the real-text set that is never committed (`gen_secret_real_text.py`, its datasheet in `datasets/secret-real-text/`).
 - `scripts/prepush.sh` — the pre-push gate: CI's commands for what changed (hook: `make hooks`).
 - `fuzz/` — cargo-fuzz targets for the parsers: own workspace, pinned nightly (docs/fuzzing.md).
