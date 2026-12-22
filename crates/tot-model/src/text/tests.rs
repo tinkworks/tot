@@ -90,6 +90,16 @@ fn urls_give_a_mark_and_a_host_and_leave_the_text() {
     assert_eq!(terms(long.as_bytes()).expect("utf-8").counts().keys().filter(|t| t.starts_with(HOST)).count(), 0);
 }
 
+/// Found by `props::assembled_texts_give_valid_terms_and_unit_vectors`: only one leading `www.`
+/// is removed, so `www.www.free` has the host `www.free`, and `fits` must accept that term, which
+/// it once refused as a host that still starts with `www.`.
+#[test]
+fn a_host_left_starting_with_www_is_a_term_fits_accepts() {
+    assert_eq!(has("www.www.Free", "h:www.free"), 1);
+    let text = text_model_json(&["h:www.free"], &[1.0], &[1.0], TAG, "f64");
+    assert!(fits(loaded(&text).expect("loads")).is_ok());
+}
+
 #[test]
 fn code_fence_lines_are_marked_and_taken_out_and_code_stays_text() {
     let t = "Try:\n```rust\nlet x = 1;\n```\n   ~~~\n    ```\n``";
@@ -192,7 +202,6 @@ fn fits_refuses_a_model_of_other_features() {
         "c:a  b",
         "c:a\u{200b}b",
         "h:",
-        "h:www.a.com",
         "h:a.com.",
         "h:a.com/x",
         "h:A.com",

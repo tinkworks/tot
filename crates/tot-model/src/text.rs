@@ -306,7 +306,7 @@ fn bad_term(term: &str) -> Option<&'static str> {
             .then_some("not a normalized n-gram of 3 to 5 code points")
     } else if let Some(body) = term.strip_prefix(HOST) {
         let bad = |c: char| !kept(c) || c == ' ' || c == '@' || URL_ENDS.contains(&c) || HOST_ENDS.contains(&c);
-        (body.is_empty() || body.len() > MAX_HOST || body.chars().any(bad) || body.starts_with("www.") || body.ends_with('.'))
+        (body.is_empty() || body.len() > MAX_HOST || body.chars().any(bad) || body.ends_with('.'))
             .then_some("not a normalized host of 1 to 253 bytes")
     } else if term.starts_with(MARK) {
         (term != URL_MARK && term != FENCE_MARK).then_some("not a known mark")
