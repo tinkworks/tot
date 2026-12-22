@@ -9,8 +9,8 @@
 //!
 //! `--allow-real` also reads a dataset marked `synthetic: false`, as `tot eval --allow-real` does:
 //! only from outside every git work tree and jj workspace (`tot_core::dataset::load_real`,
-//! docs/datasets.md). A row holds the example's id, label and `meta.source`, the dataset id and the feature values, never its
-//! `input` or context.
+//! docs/datasets.md). A row holds the example's id, label and `meta.source`, the dataset id and the
+//! feature values, never its `input` or context.
 //!
 //! ```bash
 //! cargo run -q -p tot --example extract_features -- --allow-real <dir outside the repository> > <file outside it>

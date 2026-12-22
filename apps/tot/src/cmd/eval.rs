@@ -75,7 +75,8 @@ pub(crate) struct Args {
     #[arg(long, requires = "record")]
     commit: Option<String>,
     /// Also read a dataset marked `synthetic: false`, if its real directory is outside every git
-    /// work tree and jj workspace and, on Unix, its files have no other hard link. Such a report can't be saved, nor sliced by a context key.
+    /// work tree and jj workspace and, on Unix, its files have no other hard link. Such a report
+    /// can't be saved, nor sliced by a context key.
     #[arg(long)]
     allow_real: bool,
 }

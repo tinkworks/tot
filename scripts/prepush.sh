@@ -14,7 +14,8 @@
 # Left to CI: coverage, Postgres/Valkey integration, per-feature builds, clippy for macOS, semver,
 # the formal checks (scripts/verify.sh) and the jobs of the other workflows.
 # Clippy for Windows (`cross`) runs when a changed Rust file has code for some platforms only, and is
-# skipped, saying so, when its target isn't installed: the gate never installs it.
+# skipped, saying so, when its target isn't installed: the gate never installs it. It looks only for a
+# `cfg` in the changed files: a `mod` gated in another file or a manifest's `[target.…]` is left to CI.
 # Portable to macOS's bash 3.2: no associative arrays, no mapfile.
 set -euo pipefail
 
@@ -369,7 +370,7 @@ main() {
         (($# > 0)) || { echo "prepush: --publish needs a remote" >&2; return 2; }
         remote="$1"
         shift ;;
-      -h | --help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; return 0 ;;
+      -h | --help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; return 0 ;;
       *) echo "prepush: unknown argument: $arg (try --help)" >&2; return 2 ;;
     esac
   done
