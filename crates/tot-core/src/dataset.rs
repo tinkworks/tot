@@ -232,13 +232,25 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// Where and what kind of fault `e` is, never the text it found: serde's own message quotes the
+/// offending value (`invalid type: string "..."`), and a real dataset's manifest is not ours to print.
+fn describe_json_error(e: &serde_json::Error) -> String {
+    let what = match e.classify() {
+        serde_json::error::Category::Io => "unreadable",
+        serde_json::error::Category::Syntax => "not valid JSON",
+        serde_json::error::Category::Data => "not the expected shape",
+        serde_json::error::Category::Eof => "ends early",
+    };
+    format!("{what} at line {} column {}", e.line(), e.column())
+}
+
 impl Manifest {
     /// Parses and checks a manifest: shape, format, names, labels, id syntax.
     pub fn parse(text: &str, limits: &Limits) -> Result<Manifest, Error> {
         if text.len() > limits.max_manifest_bytes {
             return Err(Error::TooLarge { what: "manifest", limit: limits.max_manifest_bytes });
         }
-        let m: Manifest = serde_json::from_str(text).map_err(|e| Error::Manifest(e.to_string()))?;
+        let m: Manifest = serde_json::from_str(text).map_err(|e| Error::Manifest(describe_json_error(&e)))?;
         m.check()?;
         Ok(m)
     }
@@ -902,6 +914,20 @@ mod tests {
         let real = std::fs::canonicalize(&tmp).expect("resolves");
         assert_eq!(repository_around(&real).expect("decided"), None, "the temp directory {} is inside a repository", real.display());
         tmp
+    }
+
+    #[test]
+    fn a_malformed_manifest_error_names_the_place_and_never_quotes_the_text() {
+        // Wrong type: serde's own message would quote the string.
+        let wrong = r#"{"format":"hunter2-not-a-number","name":"x"}"#;
+        let msg = Manifest::parse(wrong, &Limits::default()).expect_err("refused").to_string();
+        assert!(!msg.contains("hunter2"), "{msg}");
+        assert!(msg.contains("line 1 column"), "{msg}");
+        // Unknown field: serde names it.
+        let unknown = "{\n\"hunter2\": 1}";
+        let msg = Manifest::parse(unknown, &Limits::default()).expect_err("refused").to_string();
+        assert!(!msg.contains("hunter2"), "{msg}");
+        assert!(msg.contains("line 2 column"), "{msg}");
     }
 
     #[test]
