@@ -84,8 +84,10 @@ plain `git fetch` on a shared 4-CPU Linux cloud VM on 2026-12-22. No repository 
 (erk#120). The `erk` rows pin the 31 public tinkworks repositories other than spectra, tot, erk,
 pgmem and pgmig at their `main` on 2026-12-22. This set never reads them as sources, and leaves out
 a finding (`shared_with_erk`) when the file it is in, or a file its 256-byte context reaches into,
-is a blob anywhere in those repositories' history, or when its value holds a run of 16 or more
-letters and digits that also appears in that history. tot (its history holds `secret-vs-not`'s
+is a blob anywhere in those repositories' history, or when a whole run of 16 or more letters and
+digits in its value is also a whole run in one of those blobs. A piece of a longer run is not
+noticed: two negatives, from simee's `scripts/cloud-env-setup.sh`, hold 59 characters of a public
+tool checksum that four of those repositories have in full. tot (its history holds `secret-vs-not`'s
 generated values), erk, pgmem and pgmig are read by neither side.
 
 erk is built at `31e3aac901e5e497c63a7127ebd89d9e2555534a` and run as `erk scan --json --state-dir

@@ -346,7 +346,8 @@ neither is an ordinary copy inside a repository. `load` looks at neither links n
   inside it. Its sources are a list, `datasets/secret-real-text/sources.tsv` (repository, commit,
   license, use), and the script checks with GitHub that each one it reads is public, not a fork and
   under the listed license before fetching any. The list also pins the repositories erk's held-out
-  set may use; a file or value they also have is left to them.
+  set may use; a file they also have, or a value with a long run of letters and digits they also
+  have whole, is left to them.
 
 ## Private data
 
