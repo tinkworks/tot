@@ -56,9 +56,9 @@ refuses that value for any other account. Before it fetches anything, the script
 (`gh api repos/OWNER/NAME`) about every `read` row and stops unless GitHub says the repository is
 public (`private: false`, `visibility: public`), not a fork, no larger than the size bound, and
 under the listed license: `license.spdx_id` equal to it, `null` for `none (owner's own)`, and
-`NOASSERTION` for FSL-1.1-ALv2, which GitHub does not recognize. It asks about every `erk` row too,
-and stops unless that one is public and within the size bound. For that one the script also
-checks after the fetch that `LICENSE-FSL.md` at the pinned commit names it. GitHub reports the
+`NOASSERTION` for FSL-1.1-ALv2, which GitHub does not recognize. For that license the script also
+checks after the fetch that `LICENSE-FSL.md` at the pinned commit names it. It asks about every `erk`
+row too, and stops unless that one is public and within the size bound. GitHub reports the
 license of the default branch, not of the pinned commit.
 
 **Left out as copied code.** A repository is left out when most of what it holds is someone else's,
@@ -78,7 +78,7 @@ time or disk, or its content: GitHub's reported size and the fetched objects at 
 label (`MAX_PER_REPO`, chosen by a hash of value and surrounding, the same ones on every run). Over a
 size or time bound the build stops rather than skip, so the output never depends on the network.
 The largest read repository, kaeawc/android-mcp-sdk (134,691 KiB by GitHub), took 33 s to fetch with a
-plain `git fetch` on the build machine below. No repository reached the example cap in this build.
+plain `git fetch` on a shared 4-CPU Linux cloud VM on 2026-12-22. No repository reached the example cap in this build.
 
 **The split with erk's held-out set.** No repository feeds both this set and erk's held-out set
 (erk#120). The `erk` rows pin the 31 public tinkworks repositories other than spectra, tot, erk,
@@ -95,7 +95,7 @@ erk is built at `31e3aac901e5e497c63a7127ebd89d9e2555534a` and run as `erk scan 
 
 | Kind | Documents | Bytes | What |
 | --- | --: | --: | --- |
-| `history` | 8,652 | 632,482,224 | `git log -p` of each pinned commit, one document per commit: `commit <sha>`, the message indented four spaces, the patch; no author, committer or date line |
+| `history` | 8,652 | 632,481,868 | `git log -p` of each pinned commit, one document per commit: `commit <sha>`, the message indented four spaces, the patch; no author, committer or date line |
 | `doc` | 3,943 | 14,561,748 | tracked `.md`, `.markdown`, `.mdx`, `.rst`, `.adoc` and `.txt` files at the pinned commit |
 | `lockfile` | 39 | 3,023,791 | tracked lockfiles (`Cargo.lock`, `go.sum`, `package-lock.json`, …) |
 | `checksum` | 1 | 582 | `*.sha256`, `SHA256SUMS`, `checksums.txt` and the like |
@@ -104,9 +104,11 @@ erk is built at `31e3aac901e5e497c63a7127ebd89d9e2555534a` and run as `erk scan 
 
 ## Counts
 
-From the build of 2026-12-22 on a shared 4-CPU Linux cloud VM (Python 3.12, git 2.34, erk built
-by the script), 447 s with a warm `--work`; run a second time from an empty `--work` (new clones,
-log download and erk build, 735 s), with the same bytes:
+From the build of 2026-12-22 on an Apple M3 Max with other work running (macOS 26.6, Python 3.11,
+git 2.54, erk built by the script), with `--jobs 2`: twice, each from an empty `--work` (new clones,
+log download and erk build), in 471 s and 435 s, with the same bytes. An earlier build the same day on
+a Linux VM (Python 3.12, git 2.34) gave the same id and counts; only the bytes read as `history` differ
+between them (632,482,224 there):
 
 ```bash
 python3 -I tools/datasets/gen_secret_real_text.py --work ~/tot-real-text-work ~/secret-real-text
@@ -237,7 +239,7 @@ also has, 6 near a private key, 4 near another detector's finding and 2 in a ven
 python3 -I tools/datasets/gen_secret_real_text.py --work DIR OUT [--review] [--erk-state-dir STORE]
 ```
 
-`--work` caches the clones, the run logs and the erk build (487 MB from empty here); `--work` and
+`--work` caches the clones, the run logs and the erk build (489 MB from empty here); `--work` and
 `OUT` must both be outside this repository. It needs git, cargo (it builds erk at the pinned commit
 with `--locked`), network access to github.com and `gh` signed in (for the repository check, and
 because GitHub answers 403 to an unauthenticated request for a public repository's run logs).
