@@ -322,6 +322,9 @@ refused with `Error::Undecided`. Outside every repository it is read with
 before. `tot gate` has no such flag: it reads only datasets under the directory it gates, with
 `Limits::require_synthetic` on.
 
+A malformed `manifest.json` is reported by line and column, never quoted: a real dataset's manifest
+is not ours to print.
+
 A path doesn't show that a file has a second name inside a repository. So on Unix `load_real` also
 refuses a dataset that is not synthetic, with `Error::RealHardLinked`, if its manifest or examples
 file has more than one hard link when it is opened
@@ -335,7 +338,9 @@ cp -R OLD NEW   # NEW outside every repository; not `cp -al`, which links again
 ```
 
 Limits: on Windows links are not counted, a link made after the files are opened is not noticed, and
-neither is an ordinary copy inside a repository. `load` looks at neither links nor repositories.
+neither is an ordinary copy inside a repository. A work tree that has no `.git` entry of its own
+(`git --work-tree`, `core.worktree`) is not found either: its files carry no mark. Keep a real dataset
+out of any directory a repository works on. `load` looks at neither links nor repositories.
 
 - [`secret-real-text`](../datasets/secret-real-text/DATASHEET.md), version 2.0.0: the strings
   erk's entropy detector flags in the owner's public repositories (tinkworks/spectra,

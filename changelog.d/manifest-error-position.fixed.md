@@ -1,0 +1,1 @@
+- A malformed `manifest.json` is reported by line and column; its text is no longer quoted in the error.
