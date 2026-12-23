@@ -48,9 +48,7 @@ under MIT or Apache-2.0 are a later step, not in this version.
 | `left out` | 20 | repositories of `kaeawc` that are mostly someone else's copied code, each with its reason in the list (below) |
 | `erk` | 31 | the public tinkworks repositories erk's held-out set may use: compared, never read (below) |
 
-The account had 150 public repositories that are not forks on 2026-12-22. Nine of them are empty
-(no commit to pin) and are not in the list. Some others are not in the list either, for a reason
-this datasheet does not give.
+The list is all this set reads: a repository of the account that is not in it is not read.
 
 **Licenses.** Many of the account's repositories have no license file. They are the owner's own,
 and the owner allowed them (#169), so the list says `none (owner's own)` for them; the script
@@ -153,34 +151,28 @@ The 1,185 positives are 1,185 distinct values.
 
 Entropy findings dropped, never written (the first rule that applies, in this order), by repository:
 
-| Rule | spectra | simee | android-mcp-sdk | krit | other `kaeawc` | All | Why |
-| --- | --: | --: | --: | --: | --: | --: | --- |
-| `too_large` | 0 | 0 | 0 | 0 | 2 (grit) | 2 | the document is over erk's 64 MiB input limit |
-| `other_detector` | 4 | 3 | 0 | 2 | 0 | 9 | a format, context or known-secret finding of erk overlaps the value or its context |
-| `private_key` | 0 | 1 | 0 | 9 | 0 | 10 | the value is in a PEM `PRIVATE KEY` block, or a line of one is in its context (erk's `private-key-block` misses short keys) |
-| `may_be_live` | 736 | 19 | 3,722 | 9 | 8 | 4,494 | a word of its line, or of one of the two lines before it, calls it a secret or a key (tot's secret, qualifier and key words); named on stderr by repository and file only |
-| `near_may_be_live` | 7 | 0 | 0 | 0 | 0 | 7 | its context holds a value that may be live |
-| `shared_with_erk` | 0 | 0 | 0 | 0 | 0 | 0 | its file or value is also on erk's side (above) |
-| `vendored` | 0 | 0 | 0 | 0 | 0 | 0 | its file is a vendored library, a minified file or a source map (`vendor/`, `third_party/`, `node_modules/`, `*.min.js`, `*.js.map`, …) |
-| `person` | 3 | 2 | 0 | 1 | 2 | 8 | its context or file names a person (below) |
-| `not_utf8` | 42 | 0 | 0 | 0 | 0 | 42 | the 256-byte cut splits a UTF-8 character, or the context is not UTF-8 (`meta` must be text) |
-| `duplicate` | 183 | 12 | 0 | 0 | 12 | 207 | the same value with the same surrounding text was written already: a value on an unchanged line shows again in later diffs |
-| `repo_cap` | 0 | 0 | 0 | 0 | 0 | 0 | over the repository's 1,000 examples of the label |
-
-The "other `kaeawc`" column is golang-build (1 `may_be_live`, 1 `person`), airport-map (2
-`may_be_live`), spectra-protocol (5 `may_be_live`), mcpcheck (1 `person`), grit (2 `too_large`),
-spectra-android (8 `duplicate`) and auto-mobile-emulator (4 `duplicate`).
+| Rule | spectra | simee | `kaeawc` | All | Why |
+| --- | --: | --: | --: | --: | --- |
+| `too_large` | 0 | 0 | 2 | 2 | the document is over erk's 64 MiB input limit |
+| `other_detector` | 4 | 3 | 2 | 9 | a format, context or known-secret finding of erk overlaps the value or its context |
+| `private_key` | 0 | 1 | 9 | 10 | the value is in a PEM `PRIVATE KEY` block, or a line of one is in its context (erk's `private-key-block` misses short keys) |
+| `may_be_live` | 736 | 19 | 3,739 | 4,494 | a word of its line, or of one of the two lines before it, calls it a secret or a key (tot's secret, qualifier and key words); named on stderr by repository and file only |
+| `near_may_be_live` | 7 | 0 | 0 | 7 | its context holds a value that may be live |
+| `shared_with_erk` | 0 | 0 | 0 | 0 | its file or value is also on erk's side (above) |
+| `vendored` | 0 | 0 | 0 | 0 | its file is a vendored library, a minified file or a source map (`vendor/`, `third_party/`, `node_modules/`, `*.min.js`, `*.js.map`, …) |
+| `person` | 3 | 2 | 3 | 8 | its context or file names a person (below) |
+| `not_utf8` | 42 | 0 | 0 | 42 | the 256-byte cut splits a UTF-8 character, or the context is not UTF-8 (`meta` must be text) |
+| `duplicate` | 183 | 12 | 12 | 207 | the same value with the same surrounding text was written already: a value on an unchanged line shows again in later diffs |
+| `repo_cap` | 0 | 0 | 0 | 0 | over the repository's 1,000 examples of the label |
 
 **The line before.** In 1.0.0 a value was "may be live" only when its own line named a secret, so
 a secret named on one line and given on the next (`"--token",`, then the value) was kept as a
 harmless example. Now the two lines before count too. On spectra alone this drops 218 of 1.0.0's
 1,113 negatives (`may_be_live` 51 → 736), mostly in JSON test cases whose line before says `auth`.
-In android-mcp-sdk, 3,722 of the values that may be live are in one file, an IDE's chat history
-(`.idea/ChatHistory_schema_v2.xml`).
 
-The script found 4,503 values that may be live, in 99 places (a file in a commit); all are
-dropped, and their values were not read. By path, all but 7 of the 90 files are tests, test data,
-fixtures, contract cases, examples or that chat history.
+The script found 4,503 values that may be live; all are dropped, and their values were not read.
+`--review` lists where they are: that is for the owner ([#125](https://github.com/tinkworks/tot/issues/125)), not for
+this file.
 
 **Positives.** For each finding a document kept before de-duplication, the script plants one
 secret in a copy of that document: a line from the family's templates in the syntax at a line start
@@ -234,7 +226,7 @@ also has, 6 near a private key, 4 near another detector's finding and 2 in a ven
   is in the text, and on a line that starts with a base64 value the marker is part of the token erk
   reports (`-MIIB…`). erk's `--diff` mode strips markers; this set is `erk scan --json`.
 - **Read by tot's tools only when asked.** It is `synthetic: false`: `tot eval` and the
-  `extract_features` example read it with `--allow-real`, from outside every git work tree, and
+  `extract_features` example read it with `--allow-real`, from outside every repository, and
   refuse it without ([datasets.md](../../docs/datasets.md#datasets-built-locally)). `tot gate`
   always refuses it.
 - **No threshold.** The operating point is [#13](https://github.com/tinkworks/tot/issues/13).

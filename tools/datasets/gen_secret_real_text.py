@@ -383,7 +383,8 @@ def files_in(doc, lo, hi):
     out = [diff_path_at(data, lo)[0] or ""]
     header = b"\ndiff --git "
     heads = marks(data, header)
-    for at in heads[bisect.bisect_left(heads, lo) :]:
+    # A header that `lo` falls inside starts before `lo`: its section is in the range too.
+    for at in heads[bisect.bisect_right(heads, lo - len(header)) :]:
         if at + len(header) > hi:
             break
         out.append(diff_path_at(data, at + len(header))[0] or "")
@@ -666,14 +667,26 @@ def line_starts(data):
     return starts
 
 
+QUOTED = re.compile(rb"\\([0-7]{3}|.)", re.S)
+UNQUOTED = {b"a": b"\a", b"b": b"\b", b"t": b"\t", b"n": b"\n", b"v": b"\v", b"f": b"\f", b"r": b"\r"}
+
+
+def header_path(names):
+    """The file a `diff --git ` line names: `a/P b/P`, the same P twice (there are no renames here), or
+    `"a/P" "b/P"` in git's C quoting when P has a quote, a control character or a byte outside ASCII."""
+    half = names[: len(names) // 2]
+    if half[:1] == b'"':
+        half = QUOTED.sub(lambda m: bytes([int(m[1], 8) & 255]) if len(m[1]) == 3 else UNQUOTED.get(m[1], m[1]), half[1:-1])
+    return half[2:].decode("utf-8", "replace")
+
+
 def diff_path_at(data, offset):
     """In a `git log -p` document: the file of the diff section at `offset`, and whether it is in a hunk."""
     head = last_mark(data, b"\ndiff --git ", offset)
     if head < 0:
         return None, False
     line_end = data.find(b"\n", head + 1)
-    m = re.match(rb"diff --git a/(.*) b/(.*)", data[head + 1 : line_end if line_end >= 0 else len(data)])
-    path = m.group(2).decode("utf-8", "replace") if m else ""
+    path = header_path(data[head + len(b"\ndiff --git ") : line_end if line_end >= 0 else len(data)])
     in_hunk = has_mark(data, b"\n@@ ", head, offset)
     return path, in_hunk
 
@@ -924,7 +937,7 @@ def history_blobs(git_dir, commit):
         for meta, path in zip(rest[0::2], rest[1::2]):
             cols = meta.lstrip(b"\n").split(b" ")
             if len(cols) >= 4:
-                files[path.decode("utf-8", "surrogateescape")] = {c.decode() for c in cols[2:4]} - {"0" * 40}
+                files.setdefault(path.decode("utf-8", "replace"), set()).update({c.decode() for c in cols[2:4]} - {"0" * 40})
     return blobs
 
 

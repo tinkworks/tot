@@ -459,6 +459,11 @@ class GitHubCheck(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "o/fork: GitHub says it is a fork"):
                 gen.build(work, None, sources, answers.__getitem__, remote="/nonexistent/{repository}")
             self.assertFalse(work.exists(), "nothing was fetched")
+            sources[1]["use"] = "erk"
+            answers["o/fork"] = public("MIT", private=True)
+            with self.assertRaisesRegex(SystemExit, "o/fork: GitHub does not say it is public"):
+                gen.build(work, None, sources, answers.__getitem__, remote="/nonexistent/{repository}")
+            self.assertFalse(work.exists(), "nothing was fetched for erk's side either")
 
     def test_an_unrecognized_license_must_be_named_by_its_file(self):
         with tempfile.TemporaryDirectory(prefix="tot-test-") as tmp:
@@ -498,12 +503,51 @@ class ErkSideAndCopies(unittest.TestCase):
         self.assertEqual(gen.judge_negatives(d, [entropy(far, TOKEN)], NOBODY, gen.ErkSide(blobs={"2" * 40}))[1], [], "out of reach")
         self.assertEqual(gen.judge_negatives(d, [entropy(far, TOKEN)], NOBODY, gen.ErkSide(blobs={"1" * 40}))[1], ["shared_with_erk"])
 
+    def test_a_window_starting_inside_a_diff_header_still_sees_that_file(self):
+        for pad in range(150, 260):
+            head = b"commit " + b"c" * 40 + b"\n\n    msg\n\ndiff --git a/own.md b/own.md\n@@ -0,0 +1 @@\n+x\n"
+            shared = b"diff --git a/ci.yml b/ci.yml\n--- a/ci.yml\n+++ b/ci.yml\n@@ -0,0 +1 @@\n+" + b"." * pad + b" " + TOKEN + b"\n"
+            data = head + shared
+            d = dict(doc(data, "history", ""), blobs={"ci.yml": {"2" * 40}})
+            self.assertEqual(gen.judge_negatives(d, [entropy(data, TOKEN)], NOBODY, gen.ErkSide(blobs={"2" * 40}))[1], ["shared_with_erk"], pad)
+
+    def test_a_file_name_git_quotes_or_that_holds_a_space_b_is_read_whole(self):
+        with tempfile.TemporaryDirectory(prefix="tot-test-") as tmp:
+            src = Path(tmp)
+            git(src, "init", "-q")
+            names = ["vendor/caf\u00e9.js", "vendor/a b/c.js", 'vendor/q"x.js', "vendor/tab\tx.js", "vendor/back\\101.js"]
+            for name in names:
+                (src / name).parent.mkdir(parents=True, exist_ok=True)
+                (src / name).write_bytes(b"id " + TOKEN + b"\n" + b"filler\n" * 60)
+                git(src, "add", "-A")
+                git(src, "commit", "-q", "-m", "one")
+            commit = git(src, "rev-parse", "HEAD").decode().strip()
+            docs = list(gen.history_documents("o/r", src / ".git", commit))
+            self.assertEqual(sorted(gen.where(d, d["data"].index(TOKEN)) for d in docs), sorted(names))
+            for d in docs:
+                f = [entropy(d["data"], TOKEN)]
+                side = gen.ErkSide(blobs={b for ids in d["blobs"].values() for b in ids})
+                self.assertEqual(gen.judge_negatives(d, f, NOBODY)[1], ["vendored"], list(d["blobs"]))
+                self.assertEqual(gen.judge_negatives(d, f, NOBODY, side)[1], ["shared_with_erk"], list(d["blobs"]))
+
     def test_a_value_erk_side_also_holds_is_left_to_it(self):
         data = b"id -" + TOKEN + b"\n"
         f = [{"kind": "high-entropy", "start": 3, "end": 4 + len(TOKEN)}]
         side = gen.ErkSide(runs={TOKEN})
         self.assertEqual(gen.judge_negatives(doc(data), f, NOBODY, side)[1], ["shared_with_erk"], "the diff marker aside")
         self.assertEqual(gen.judge_negatives(doc(data), f, NOBODY, gen.ErkSide(runs={TOKEN[:-1]}))[1], [], "a part is not the run")
+
+    def test_a_secret_planted_in_a_shared_or_vendored_file_is_left_out(self):
+        copy = b'const BODY: &str = "' + TOKEN + b'";\n'
+        start = copy.index(TOKEN)
+        span = (start, start + len(TOKEN))
+
+        def reason(d, side=gen.NO_ERK_SIDE):
+            return gen.judge_positive(d, copy, [entropy(copy, TOKEN)], *span, NOBODY, {span}, side)
+
+        self.assertIsNone(reason(doc(copy)))
+        self.assertEqual(reason(dict(doc(copy), blob="f" * 40), gen.ErkSide(blobs={"f" * 40})), "shared_with_erk")
+        self.assertEqual(reason(doc(copy, file="vendor/x.md")), "vendored")
 
     def test_vendored_and_minified_files_are_someone_elses(self):
         for path in ["vendor/x/a.go", "web/node_modules/p/i.js", "static/jquery.min.js", "app.js.map", "third_party/z.c"]:
