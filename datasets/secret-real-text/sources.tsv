@@ -1,0 +1,172 @@
+# The sources of secret-real-text (datasets/secret-real-text/DATASHEET.md), one per line, sorted:
+# repository, full commit, license, use; tab-separated. use is `read` (the script reads it), `erk`
+# (erk's held-out set may read it: compared, never read here) or `left out: <why>`. The license is
+# the SPDX id GitHub reports; "none (owner's own)" for kaeawc's repositories without one; or one
+# GitHub does not recognize (FSL-1.1-ALv2), which the script finds named in the license file.
+auto-mobile-oss/simee	0b5ab9a4e27a90204a708bb2b3206c1be093be3d	Apache-2.0	read
+kaeawc/.vimrc	7eac830f8ea5d2a20c9a3b5e4106071e401a5ce5	none (owner's own)	read
+kaeawc/1password-kotlin-sdk	e2c63b9a885f37b48c4e3629252ebe76fb0a9333	MIT	read
+kaeawc/abusing-require.js	1973c5560072eb2aa667ec09a606cba8b51a59ff	none (owner's own)	left out: 100% of the lines its history adds are in copied library files
+kaeawc/advanced-motionlayout-talk	24ae53c8f5447bb519aea3b6126b7a4ce71a771b	none (owner's own)	read
+kaeawc/airport-map	02f4253ae101e4f113272e74590375c3b68b5db6	none (owner's own)	read
+kaeawc/akka-sbt-idea	8af952d0fdcfbfbbce68016f05efc0036f487081	none (owner's own)	read
+kaeawc/algorithms-assignment-1	b5fff44ac908743bf5b3611210112334b02b4263	none (owner's own)	read
+kaeawc/android-asynctask-startup	ed778aaf6c897774a0831697cd122ee49a0b9688	none (owner's own)	read
+kaeawc/android-build	556ed449c102272e20cc90aea5fc5f38674c45dc	MIT	read
+kaeawc/android-build-flags	3c5ee50d959f3f045d4409bb807d21ed91d2ba3d	none (owner's own)	read
+kaeawc/android-dockerfiles	a9d2bb55c61ce253e822075ac984ed247b0d2497	MIT	read
+kaeawc/android-http-server	a8d1d777bfe3bfb2e2843e8838f9201c0584fa02	none (owner's own)	read
+kaeawc/android-ideas	e9288588afd12cc615f59a4cfe221de2bbd17670	none (owner's own)	read
+kaeawc/android-instagram	ba565d9bef62844b2c6eb259aff899fe8318c4ac	none (owner's own)	read
+kaeawc/android-maps-example	a1d5ac096e5855d5b5d3af292a2a60156b7add4a	none (owner's own)	left out: 90% of the bytes at the commit are a copy of a Google library and build output
+kaeawc/android-market-api	4accc47feff1a973904113e110f44035441771a5	none (owner's own)	left out: an export of another project from Google Code: every commit by other authors
+kaeawc/android-mcp-sdk	cfc35aeff5563ec3999e954455c533a8e06dbb06	Apache-2.0	read
+kaeawc/android-playground	8480ab42b78ea80fdb2e3ffab2b0de223c722eac	none (owner's own)	read
+kaeawc/android-service-startup	ed97c9e16ece00bc0da28d9eda2709a4050ea386	none (owner's own)	read
+kaeawc/android-testing	3a0b6aabb9e57e9717ffbac8a4a1360402d1a7c3	none (owner's own)	read
+kaeawc/asynctasklab	eb60c87578cad68673dbe386fc8cad6749303fc2	none (owner's own)	left out: a course's handout: 95% of the bytes at the commit are its provided project, video and notes
+kaeawc/auto-mobile-emulator	f0ccf838f1783f7d2c10ce45b9b57eae4df25314	MIT	read
+kaeawc/auto-terminal	a42d7a78366a15ed557ecef46480fe67666fbc7b	Apache-2.0	read
+kaeawc/auto-worktree	7da6247a5efabb412b7e6cd161358f60670e2300	Apache-2.0	read
+kaeawc/aws-sdk-scala	bed255ca94d30eacbaf4fc3e99fa3fb778bce834	none (owner's own)	read
+kaeawc/bikeshed-app	e925e5da872691f1aef70de98419eca98c1a111a	none (owner's own)	read
+kaeawc/buildkite-jemalloc-plugin	1de2bd45a868d57ab4c2fc0bc6742dc4fdaf2858	MIT	read
+kaeawc/chrome-extension	34b87352a2f4b8f950c79aa1d51f39311f15b5f9	none (owner's own)	read
+kaeawc/compression-tool-benchmarks	63e001dc5342f274a3b0f5c72dbd56e8b21e8374	MIT	read
+kaeawc/conscrypt-transparency	81fcad30dca27a6f968e0fdf58797d69e1fc8a70	none (owner's own)	read
+kaeawc/datalint	3419eb2d9f531d0e61d2e4c85a37e802d68e088c	none (owner's own)	read
+kaeawc/dbflow-sample-app	3a3a15dea136ea7cf338ba51f912251bedcea52c	none (owner's own)	read
+kaeawc/dcamericas-2020-motionlayout-recyclerview-talk	eef9fe03c39d01b7c586d4902d424706eca29871	none (owner's own)	read
+kaeawc/droidcon-italy-2020-motionlayout-recyclerview-talk	030f7d5126b351c9bd34c1568b35a7681df20af6	none (owner's own)	read
+kaeawc/droidcon-nyc-2019-motionlayout	0fde4c4d9001389d53fd67b46651121d4ab8e79e	none (owner's own)	read
+kaeawc/droidcon-sf-2019-motionlayout	8915de823260f1dd32f437cad979f14be9bd4eea	none (owner's own)	read
+kaeawc/dynamo-test	95d3b93d1e4023ead769fd9997adb661972bfa19	none (owner's own)	read
+kaeawc/evaldiff	aa0455016510b764bd4c1aba9d80de3376758015	MIT	read
+kaeawc/fragments-experiments	46ef1a09cc11daa89754aaf7becd4b7f45831000	none (owner's own)	read
+kaeawc/functional-programming	27f5bf6125ed645d909241f303f8e90a7e431971	none (owner's own)	left out: a course's handout: 96% of the bytes at the commit are its provided code and data
+kaeawc/git-flow-mcp	8e5180cfe9de21a007ee446f3383f3677318aecb	MIT	read
+kaeawc/golang-build	5a82f6c56e68da55cad9c3c3973dab3ec90fc5bc	MIT	read
+kaeawc/grit	b8c132a40f0d7bde7e53cb775051d5da4d75f88c	Apache-2.0	read
+kaeawc/hello-github-actions	34ce7a6aaac59f5dbf1f38968a5ef263fe17411b	MIT	read
+kaeawc/homebrew-tap	cf4efb7580ce57c56ccba72e9cd815a6070d1b5b	none (owner's own)	read
+kaeawc/http-game	0c35a40b5b626eca7fb05303f24f876948997c93	none (owner's own)	left out: 75% of the lines its history adds are in copied library files
+kaeawc/instacrop	e8bec91e8e0ed54c78c7b17c1947d576ebb22ce5	none (owner's own)	left out: 83% of the lines its history adds are by other authors
+kaeawc/ios-build	61ee981402ffaeb5de94354305e9b4dcac9aedd3	MIT	read
+kaeawc/java-console-tutorial	d1c63050589f847694b5a42fc3bf642f8a37532b	none (owner's own)	read
+kaeawc/kaeawc	36210a5d2c04d323e82157d86995a4fd9a3c4b4c	Apache-2.0	read
+kaeawc/kotlin-base-app	ebc0560eaaf6af45b06c9a2451277c5daa0bce65	none (owner's own)	read
+kaeawc/kotlin-card-recycler	0a779e0d49b2e5564f4fd278e1e58800fa977e4c	none (owner's own)	read
+kaeawc/kotlin-seek-bar	0b03093587d742b0ac9fb780d81b697592bd13a8	none (owner's own)	read
+kaeawc/krit	1a2bf2d0acf80fb30ff69f1174c1ed4b2cf65352	MIT	read
+kaeawc/learning-play	e9c5d8c16bcf88b1e862e0d500b0007d187482a9	none (owner's own)	left out: 93% of the lines its history adds are in copied library files
+kaeawc/license-test	716e0c2978836137332e64089ed7eeaa8e9fc089	Apache-2.0	read
+kaeawc/list-view-crash-app	f0f043518032d5b7f1429b1608209bff4be2473f	none (owner's own)	read
+kaeawc/lzbench-android-gradle-user-home	317c48c4ccdce68ac21d03e2590a749efb41a65c	MIT	read
+kaeawc/macos-jdk-libexec-linker	04a81afa8f06ce4f69036b59bf0693621f42c63e	MIT	read
+kaeawc/mcpcheck	3219256d215d837e96cb6207350151393aa4da7e	MIT	read
+kaeawc/metro-parent-interface-repro	b16836e6eab6875d8e12f38ca4301e5360b5b2cd	MIT	read
+kaeawc/motion-derived-constraintsets	0a6a831b1c57938e7797eb2ce1afc2d0f16cc488	none (owner's own)	read
+kaeawc/motion-disappearing-header	911822cec6573a2a33313c27b3e2bb792a798490	none (owner's own)	read
+kaeawc/motion-dots-android	99a0d8df72fc3d667ff45b301f17032bdcc7f6fb	MIT	read
+kaeawc/motion-dots-ios	4a177ba884718cd580f6ee1ea183f63439000819	none (owner's own)	read
+kaeawc/motion-dots-mac	97bc2ed7f84d11324130c763fc3b0c5711d36024	none (owner's own)	read
+kaeawc/motion-dynamic	17bba6b8176506371a9a69d04d601a0359f512aa	none (owner's own)	read
+kaeawc/motion-hourglass	b81708adff2ff096f468a78e87e77b11a621c673	none (owner's own)	read
+kaeawc/motion-layout-wrap-content-header	57f8179a7700b56390b5b481ef96036c3eae036a	none (owner's own)	read
+kaeawc/motion-path-arc	3d75b007c90d3d497d753e3781eb9ce470180fd4	none (owner's own)	read
+kaeawc/motion-photo-grid	96b3bfaac618ffc0de3d5815748e114f38990532	none (owner's own)	read
+kaeawc/motion-puzzle	d14c831a344ecd938201d63c4808fc2f74dbfa85	none (owner's own)	read
+kaeawc/motion-recycle	2c2bcb56f13d27b90a485a49ac0ea1607c31fdd8	none (owner's own)	read
+kaeawc/motion-redirect	78f3d01eb80342aeb5d2aeff6fd0f98e4cb9be19	none (owner's own)	read
+kaeawc/motion-tab-layout	333922c79b6af1facc42f23d8982b530251ab4be	none (owner's own)	read
+kaeawc/motion-tinder	44c5e9ad8a96031506c2050f6f45c899ccde0ac7	none (owner's own)	read
+kaeawc/navigation-back-with-result	eb6705bbe2e2e48d5a232417f490b2f3feea5fc8	none (owner's own)	read
+kaeawc/node-express-auth-example	bccf4cef1426bb65215016d7822180b37e0a63f7	none (owner's own)	read
+kaeawc/node-http-auth-example	f8c3649f23c848b34e8e426c9905f3ff73b17a2f	none (owner's own)	read
+kaeawc/paths-android	2f559862e33e41c7f12353c99e8faa2f5dc63390	none (owner's own)	read
+kaeawc/photo-crop	b3ce7e17a2544c5ca85999cddc662c6d91811baf	none (owner's own)	read
+kaeawc/photo-reorder	6b673d3a091c781f43af41ba973b666ec99f2d15	none (owner's own)	read
+kaeawc/photo-resize	4dd731332d68c24629a249cdafcc49d42acf977e	none (owner's own)	read
+kaeawc/play-angular-require	7e9b978d13e1304518e268533f02c9f0f4e21206	none (owner's own)	left out: 99% of the lines its history adds are in copied library files
+kaeawc/play-cake-pattern	10ae6c866db54820db21bf642f87958f65ab4e77	NOASSERTION	left out: GitHub does not recognize its license, an Apache-2.0 file in another copyright holder's name
+kaeawc/play-ci	0e8cb13d1af0521f325ff640b8636d75be535c58	none (owner's own)	left out: 72% of the lines its history adds are in copied library files
+kaeawc/play-encryption	786d60002d199b92db6393f8cd5629530a9c1fb9	none (owner's own)	left out: 66% of the lines its history adds are in copied library files
+kaeawc/play-form-examples	f6bd487bfe738af91d647592111cbc469ee1c584	none (owner's own)	left out: 72% of the lines its history adds are in copied library files
+kaeawc/play-jquery	e056deac05930bee131ef06c417d2d8a34e497a7	none (owner's own)	read
+kaeawc/play-slides	ab02643b3cfd2e105e11b268ad142b3008cebf9c	none (owner's own)	read
+kaeawc/play-sqlite	2a6ff93f27043161199008fabcc38a488ee9c135	NOASSERTION	left out: 90% of the lines its history adds are in copied library files
+kaeawc/play-template-examples	d5bfebb240f5e38b7a122a12f5e9539138c08deb	none (owner's own)	read
+kaeawc/policyguard	444509315fe4187e0c068bbda6fc789ed93e5c67	none (owner's own)	read
+kaeawc/prime-numbers	baa50ea1ede95a2a61462c278b426f28cf36d0b5	none (owner's own)	read
+kaeawc/prod-motionlayout-nyc-meetup	443d10a7eb1e948fed17ed2f2b9b785402c2caff	none (owner's own)	read
+kaeawc/pyhotlint	b407c7e45457cc45e6f72d11022f39721f55f894	MIT	read
+kaeawc/pypirc	c10397a4cf82e40591a075bcc79a5ececcaef4a4	Apache-2.0	left out: every commit by another author
+kaeawc/python-flask-build	203b076d6b8072836fd42766354ef3631c7908b8	MIT	read
+kaeawc/python-kcl-app	42d08d539aa378e4b3bed8bf2247e2f9d3297651	none (owner's own)	read
+kaeawc/python-quart-build	33a5e0a27b0b4e7435ba4f7422d857651502c81f	MIT	read
+kaeawc/recyclerwheel	df6f49f451fe67912ad3d421d2fd99f265ba8503	none (owner's own)	read
+kaeawc/reprobundle	3b77f89df36f823b12c078de9582e3fcca9b4f28	none (owner's own)	read
+kaeawc/retrofit-vcr-app	32dd31a5c26a64954dca0e6c1bcde0455de85163	none (owner's own)	read
+kaeawc/rxapp	8f2a942f7676cabc077bce03fb9ff74ffa87f98c	none (owner's own)	read
+kaeawc/scala-algorithms	cebac141280d6dc03d0541b4f09046b1f81d0e4c	none (owner's own)	read
+kaeawc/scala-arangodb	b38668ac83e39bc21c50966d9048bb20826f272e	none (owner's own)	read
+kaeawc/scala-bigint-addition	7c3fb373f67b3483e0ad752ab00a7ff80954b63c	none (owner's own)	read
+kaeawc/scala-console-tutorial	78b1c5c3e7080bc22d359d0f218b91bcd930369a	none (owner's own)	read
+kaeawc/scala-days	c03b545759aad856f5b05bdf84bb7bf5c2987625	none (owner's own)	read
+kaeawc/scala-fundamentals	0455b61add44dff83308cb664f419c90cf353c83	none (owner's own)	read
+kaeawc/scala-logo	f7fd5006ae573417d325420c1e07a28c4f5d2c65	MIT	left out: 98% of the lines its history adds are by another author
+kaeawc/scala-random-array	019decfa41c4195aab3b507bcb16ffc62642d357	none (owner's own)	read
+kaeawc/scala-slides	0db34d46f8619af40afb8657d6a33096a90330db	none (owner's own)	left out: 61% of the bytes at the commit are a vendor's library, the rest its demo's output
+kaeawc/scoop-krit	bb5ebbcbb0f1b21da17b6e89b789c89452401259	none (owner's own)	read
+kaeawc/scoop-simee	90fdb8d18cf4947ef33c91a930bb138becd5e74c	none (owner's own)	read
+kaeawc/screen-app	cc7e21d3a735ff3d4c7130e060a7e2c854d2632b	none (owner's own)	read
+kaeawc/setup-jemalloc	7ad993d113652a2d8e5f3ed74aece06d3ff3b7eb	MIT	read
+kaeawc/setup-tcmalloc	cbeebca693581e14bfe6b1b1879139836eb35b1c	MIT	read
+kaeawc/sol	58514d71120e33e34d849ad722cc29bd93f1452f	none (owner's own)	left out: 87% of the lines its history adds are in copied library files
+kaeawc/soundhub-android-app	81bb8334f30c136785f1cad417489ecc2bb5fc5a	none (owner's own)	read
+kaeawc/speaker.js	6e281c35cb7b35a293123ac3d376117b12f2dc3c	none (owner's own)	read
+kaeawc/spectra-android	1707d23ae382eab85d0a79506ed022fef638097e	MIT	read
+kaeawc/spectra-desktop	7f4ea23dcee62d6bb1a5059995b92e03524198b5	none (owner's own)	read
+kaeawc/spectra-ios	29890cdacbf32a37ce0ed55ae95c31921f071f79	MIT	read
+kaeawc/spectra-protocol	2a857aa6ceddfa27b2e1d7924800f7bce4f97ec5	MIT	read
+kaeawc/spectra-proxy	00d990ea57a19a19216aef1cf0b6edf7a982b4f4	MIT	read
+kaeawc/spray-basic-auth	8a784c46ed055ba09f5daee304e43c63fcf9da85	none (owner's own)	read
+kaeawc/string-tests	9618056403037553bd2836b45341cf2a5cb3da21	none (owner's own)	read
+kaeawc/styleguide	53d312ab81f748f45ee65af44f073e113537820f	none (owner's own)	left out: another organization's style guide: every commit by other authors
+kaeawc/sublime.js	a73d572b604cdb5d24e126541b390f8b8df34ad0	none (owner's own)	left out: 94% of the bytes at the commit are a copy of the Ace editor
+kaeawc/testable-active-android	9c823296dabe2618844c46b228bf08dda951ea30	none (owner's own)	read
+kaeawc/typescript-build	a13177b8254fc5451a94af02c57639affe58f1b1	MIT	read
+kaeawc/webgl-tutorials	c284dd725b7221d289b053ef39278818fb98d2a6	none (owner's own)	read
+kaeawc/ws-test	2412e1bd386d2852664d6e3a4597711894f3ad46	none (owner's own)	read
+tinkworks/brrrlift	f20d323658a44df644330d9a0c00e2b744f8f131	-	erk
+tinkworks/ci-setup	ff4105b24ec82408cae79ad7b830844cd57c4da0	-	erk
+tinkworks/ci-verdict	1a81e657abfcf31b0284f3d27d0dd0538f3dea76	-	erk
+tinkworks/grotz	829cbf460903bde0c6018725c9b1695ff71b03be	-	erk
+tinkworks/homebrew-tap	9a8bc3a259f26ad63e95aae1f06d90af0c4093e8	-	erk
+tinkworks/kae-spectra-host	a8b14287b6dfa3a79b504bcbcd54523e9f50e40d	-	erk
+tinkworks/kae-spectra-proc	8ee9220accfe2e6eaa1ba12a0b09f7842d3f3c44	-	erk
+tinkworks/kae-spectra-sys	c0ed0b889f043342e95631fc6aaced874cdad4f1	-	erk
+tinkworks/lock-rules	d3962a1cc74b20faf8e43575c3153cad15291822	-	erk
+tinkworks/lorz	53e54198304641990c3ba60c00bb94caddd29b53	-	erk
+tinkworks/mek	b501897d557226520006d82ddd29429730b4f348	-	erk
+tinkworks/mekkeecorp	2624173ecc2043411b2178812a01d14993a0c663	-	erk
+tinkworks/nagz	bbef8683377556e576a7d59f5a1c4100bd9be7b1	-	erk
+tinkworks/one-unit	b103364085cb1aa5c8c642f024b3dbdb71c46acb	-	erk
+tinkworks/perf-report	d521ff5c7c2c412c9042fd2652f4b1a596e72041	-	erk
+tinkworks/release-plan	b58e8ebfc6014b5f31d1266d741c6d4789995a9b	-	erk
+tinkworks/repo-rules	074bcd7a12abeabeab7db5211ea95e9baf43c721	-	erk
+tinkworks/repo-upkeep	45fd0172494ac1f081bd43f828dc25427c7ec660	-	erk
+tinkworks/reseetz	4367dc5b1d6cf6a5c3b793fb1ce946f2e4a57fb0	-	erk
+tinkworks/rok	411ee76d990112a326be9f8c68b3f4af217c3446	-	erk
+tinkworks/rune-a11y-lint	4d7101d82f278bdcc481389963e52c66b3a45746	-	erk
+tinkworks/rune-goldens	ea5c7f076b25fba3a1b0f93db3d9a9912fd58247	-	erk
+tinkworks/rune-i18n-lint	a42cf1f24ebe7ad34dcb4f5fa0df0698bd0741b2	-	erk
+tinkworks/rune-render-lint	a5b5cbcf3bf428423a3868bc862af2d847abf00a	-	erk
+tinkworks/rune-web-build	1241e586130592e2241e99aab483837f787042c2	-	erk
+tinkworks/runz	e766dcf641d677a3ff921bfcbd9a52f3ee6ccb5d	-	erk
+tinkworks/rust-build	366db2d6696b47f114256c345d3c6d6d1b149336	-	erk
+tinkworks/spectra	26da687c955c4c0b6796439262fd5a02eef7ac4b	FSL-1.1-ALv2	read
+tinkworks/tenz	3944692d185d33746bdb7df6f71c166355966f4e	-	erk
+tinkworks/tinkworkshq	7fb1303e356f983ca108c1529bc6a822c5320ea2	-	erk
+tinkworks/tlala	8e03b661ce9c9a9bd1665544e8f2ae1c29f441cd	-	erk
+tinkworks/waaagh	57227a18edb17efad0df44b7727c9813bd53fbc6	-	erk

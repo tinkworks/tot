@@ -1,24 +1,30 @@
 #!/usr/bin/env python3
-"""Builds the secret-real-text dataset (issue #125): real negatives and planted positives.
+"""Builds the secret-real-text dataset (issues #125, #169): real negatives and planted positives.
 
     python3 -I tools/datasets/gen_secret_real_text.py --work DIR OUT
 
-Negatives are the strings erk's entropy detector flags in real public text: public tinkworks
-repositories at pinned commits (`git log -p`, lockfiles, checksum and SRI files, docs, and the logs
-of pinned Actions runs), each cut with up to 256 bytes each side as erk's `Context::around` gives
-it, labeled `not_secret`. Positives are synthetic secrets from a SHA-512 stream, put into the same
-documents and kept only where erk's entropy detector, and no other, flags them.
+Negatives are the strings erk's entropy detector flags in real public text: the `read` rows of
+datasets/secret-real-text/sources.tsv at their pinned commits (`git log -p`, lockfiles, checksum and
+SRI files, docs, and the logs of pinned Actions runs), each cut with up to 256 bytes each side as
+erk's `Context::around` gives it, labeled `not_secret`. Positives are synthetic secrets from a
+SHA-512 stream, put into the same documents and kept only where erk's entropy detector, and no
+other, flags them.
 
-Nothing leaves the machine but the fetches: the repositories and erk are cloned into `--work`, erk
-is built there at ERK_COMMIT, and the dataset is written to OUT. Both must be outside this
-repository (they hold real text: docs/datasets.md keeps it out). A finding that
-another erk detector flags, or that may be a live secret, is dropped and never written; the latter
-is named on stderr by repository and file only. Running the script twice on the same commits writes
-the same bytes. The datasheet is datasets/secret-real-text/DATASHEET.md.
+Before it fetches anything, the script asks GitHub (`gh api`) whether each repository it reads is
+public, not a fork, within the size bound and under the license the list names, and stops
+otherwise. Nothing leaves the machine: the repositories and erk are cloned into `--work`, erk is
+built there at ERK_COMMIT, and the dataset is written to OUT. Both must be outside this repository
+(they hold real text: docs/datasets.md keeps it out). A finding that another erk detector flags, or
+that may be a live secret, is dropped and never written; the latter is named on stderr by repository
+and file only. A finding in a file or with a value that the `erk` rows (erk's held-out set) also
+have is left to them. Running the script twice on the same commits writes the same bytes. The
+datasheet is datasets/secret-real-text/DATASHEET.md.
 """
 
 import argparse
+import bisect
 import concurrent.futures
+import functools
 import hashlib
 import io
 import json
@@ -33,34 +39,45 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 
 NAME = "secret-real-text"
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 DESCRIPTION = (
-    "Strings erk's entropy detector flags in public tinkworks text, labeled not_secret, and synthetic "
+    "Strings erk's entropy detector flags in the owner's public repositories, labeled not_secret, and synthetic "
     "secrets planted in the same documents, labeled secret; each with up to 256 bytes of context a side."
 )
 LABELS = ["not_secret", "secret"]
-LICENSE = "FSL-1.1-ALv2"
+LICENSE = "each example's meta.license: the license of the repository it comes from"
 LABELED_BY = "rule: not_secret when erk's entropy detector flags it in the source text, secret when the script planted it"
 CREATED = "2026-12-22"
 DOMAIN = "tot-dataset-v1"
 SEED = "tot-secret-real-text-v1"
 
-# The repositories this set reads, at pinned commits, with the Actions runs whose logs it reads and
-# the SHA-256 of those logs' text (`log_digest`). erk's held-out set (erk#120) must use others: the
-# datasheet lists these. Never pgmem or pgmig.
-REPOS = [
-    {
-        "name": "spectra",
-        "commit": "26da687c955c4c0b6796439262fd5a02eef7ac4b",
-        "runs": [
-            {"id": 51102234517, "log_digest": "b69bb76d3a4ce728638bb3a9565c40f787279c3e58c24df3137aaf56260aeefc"},
-            {"id": 51102234614, "log_digest": "65f8455e40145d5bd1167c67aceb16268ebd0faab8622194dfd11f0d8e25f2e7"},
-        ],
-    },
-]
-REMOTE = "https://github.com/tinkworks/{name}"
+# The list of sources: repository, full commit, license, use (`read`, `erk` or `left out: <why>`).
+SOURCES = REPO / "datasets" / NAME / "sources.tsv"
+# The account whose repositories without a license the owner allowed (#169): only its rows may say
+# OWNERS_OWN.
+OWNER = "kaeawc"
+OWNERS_OWN = "none (owner's own)"
+# Licenses GitHub does not recognize (its API says NOASSERTION), and the file at the pinned commit
+# that must name them.
+UNRECOGNIZED_LICENSES = {"FSL-1.1-ALv2": "LICENSE-FSL.md"}
+# The Actions runs whose logs are read, by repository, with the SHA-256 of those logs' text.
+RUNS = {
+    "tinkworks/spectra": [
+        {"id": 51102234517, "log_digest": "b69bb76d3a4ce728638bb3a9565c40f787279c3e58c24df3137aaf56260aeefc"},
+        {"id": 51102234614, "log_digest": "65f8455e40145d5bd1167c67aceb16268ebd0faab8622194dfd11f0d8e25f2e7"},
+    ],
+}
+REMOTE = "https://github.com/{repository}"
 ERK_REMOTE = "https://github.com/tinkworks/erk"
 ERK_COMMIT = "31e3aac901e5e497c63a7127ebd89d9e2555534a"
+
+# Bounds on each repository: the size GitHub reports and the fetched pack (both KiB), the time one
+# fetch may take, and how many examples of each label it may give, so no one repository decides
+# alone. Over a size or time bound the build stops: skipping would make the output depend on the
+# network.
+MAX_REPO_KIB = 192 << 10
+FETCH_SECONDS = 600
+MAX_PER_REPO = 1000
 
 # erk's `CONTEXT_BYTES`: the context kept on each side of a candidate.
 CONTEXT_BYTES = 256
@@ -196,37 +213,210 @@ def window(data, start, end):
     return max(start - CONTEXT_BYTES, 0), min(max(end, start) + CONTEXT_BYTES, len(data))
 
 
+def line_start_at(data, at):
+    """Where the line holding byte `at` starts (after its `\\n` or `\\r`); searches back only that line."""
+    nl = data.rfind(b"\n", 0, at)
+    return max(nl, data.rfind(b"\r", nl + 1, at)) + 1
+
+
+def line_end_at(data, at):
+    """Where the line holding byte `at` ends (at its `\\n` or `\\r`, or the end of `data`)."""
+    nl = data.find(b"\n", at)
+    stop = nl if nl >= 0 else len(data)
+    cr = data.find(b"\r", at, stop)
+    return cr if cr >= 0 else stop
+
+
 def line_of(data, start, end):
     """The whole line a value is on, without the value."""
-    line_start = max(data.rfind(b"\n", 0, start), data.rfind(b"\r", 0, start)) + 1
-    nl = [i for i in (data.find(b"\n", end), data.find(b"\r", end)) if i >= 0]
-    line_end = min(nl) if nl else len(data)
-    return data[line_start:start] + b" " + data[end:line_end]
+    return data[line_start_at(data, start) : start] + b" " + data[end : line_end_at(data, end)]
+
+
+def lines_before(data, start, count=2):
+    """Up to `count` whole lines before the line a value is on, nearest last."""
+    out = []
+    line_start = line_start_at(data, start)
+    while len(out) < count and line_start > 0:
+        end = line_start - 1
+        if end > 0 and data[end - 1 : end + 1] == b"\r\n":
+            end -= 1
+        prev = line_start_at(data, end)
+        out.insert(0, data[prev:end])
+        line_start = prev
+    return out
 
 
 # --- Rules ---------------------------------------------------------------------------------------
 
 
+ALNUM_RUN = re.compile(rb"[A-Za-z0-9]+")
+WORD = re.compile(rb"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+[a-z]*|[0-9]+")
+
+
+def run_words(run):
+    """The words of one run of letters and digits."""
+    return [w.decode().rstrip("0123456789") or w.decode() for w in (m.lower() for m in WORD.findall(run))]
+
+
 def words(text):
     """tot's word split: at every byte that is not an ASCII letter or digit, and at case changes."""
-    out = []
-    for run in re.findall(rb"[A-Za-z0-9]+", text):
-        out.extend(m.lower() for m in re.findall(rb"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+[a-z]*|[0-9]+", run))
-    return [w.decode().rstrip("0123456789") or w.decode() for w in out]
+    return [w for run in ALNUM_RUN.findall(text) for w in run_words(run)]
 
 
 def run_together(word, first, second):
     return any(word[:i] in first and word[i:] in second for i in range(1, len(word)))
 
 
+FIRST_HALVES = SECRET_QUALIFIERS | SECRET_WORDS
+SECOND_HALVES = SECRET_WORDS | KEY_WORDS
+
+
+@functools.lru_cache(maxsize=1 << 16)
 def secret_word(word):
-    return word in SECRET_WORDS or word in KEY_WORDS or run_together(word, SECRET_QUALIFIERS | SECRET_WORDS, SECRET_WORDS | KEY_WORDS)
+    return word in SECRET_WORDS or word in KEY_WORDS or run_together(word, FIRST_HALVES, SECOND_HALVES)
+
+
+def secret_words(ws):
+    """True when a word, or two adjacent words joined, is a secret, qualifier-and-key or key word."""
+    return any(secret_word(w) for w in ws) or any(secret_word(a + b) for a, b in zip(ws, ws[1:]))
 
 
 def calls_it_secret(line):
     """True when a word of the line, or two adjacent words joined, is a secret, qualifier-and-key or key word."""
-    ws = words(line)
-    return any(secret_word(w) for w in ws) or any(secret_word(a + b) for a, b in zip(ws, ws[1:]))
+    return secret_words(words(line))
+
+
+class LineWords:
+    """One line's words, indexed so that `calls_it_secret(line_of(...))` for any value on it costs
+    the same however long the line: a minified file's line holds thousands of findings."""
+
+    def __init__(self, data, line_start, line_end):
+        self.data = data
+        self.runs = [(m.start(), m.end()) for m in ALNUM_RUN.finditer(data, line_start, line_end)]
+        self.first = []  # the index in `ws` of each run's first word
+        self.ws = []
+        for s, e in self.runs:
+            self.first.append(len(self.ws))
+            self.ws.extend(run_words(data[s:e]))
+        self.first.append(len(self.ws))
+        self.starts = [s for s, _ in self.runs]
+        self.ends = [e for _, e in self.runs]
+        n = len(self.ws)
+        self.before = [False] * (n + 1)  # before[k]: secret_words(ws[:k])
+        for k in range(1, n + 1):
+            pair = k >= 2 and secret_word(self.ws[k - 2] + self.ws[k - 1])
+            self.before[k] = self.before[k - 1] or secret_word(self.ws[k - 1]) or pair
+        self.after = [False] * (n + 1)  # after[k]: secret_words(ws[k:])
+        for k in range(n - 1, -1, -1):
+            pair = k + 1 < n and secret_word(self.ws[k] + self.ws[k + 1])
+            self.after[k] = self.after[k + 1] or secret_word(self.ws[k]) or pair
+
+    def all(self):
+        return self.before[len(self.ws)]
+
+    def without(self, start, end):
+        """`calls_it_secret(line_of(data, start, end))`: the line with the value cut out."""
+        n = len(self.runs)
+        i = bisect.bisect_right(self.ends, start)  # runs wholly before the value
+        j = bisect.bisect_left(self.starts, end)  # runs wholly after it start at j
+        mid = []
+        if i < n and self.runs[i][0] < start:  # a run the value starts inside of
+            mid.extend(run_words(self.data[self.runs[i][0] : start]))
+        if j > 0 and self.runs[j - 1][0] < end < self.runs[j - 1][1]:  # a run it ends inside of
+            mid.extend(run_words(self.data[end : self.runs[j - 1][1]]))
+        k1, k2 = self.first[i], self.first[j]
+        edge = self.ws[max(k1 - 1, 0) : k1] + mid + self.ws[k2 : k2 + 1]
+        return self.before[k1] or self.after[k2] or secret_words(edge)
+
+
+class LineIndex:
+    """The `LineWords` of a document's lines, built when first asked for."""
+
+    def __init__(self, data):
+        self.data = data
+        self.lines = {}
+
+    def line(self, line_start):
+        if line_start not in self.lines:
+            self.lines[line_start] = LineWords(self.data, line_start, line_end_at(self.data, line_start))
+        return self.lines[line_start]
+
+
+@functools.lru_cache(maxsize=4)
+def line_index(data):
+    return LineIndex(data)
+
+
+def may_be_live(data, start, end):
+    """True when the value's line, or one of the two lines before it, calls it a secret or a key: a
+    secret named on one line and given on the next (`"--token",` then the value) counts too."""
+    index = line_index(data)
+    line_start = line_start_at(data, start)
+    if index.line(line_start).without(start, end):
+        return True
+    for _ in range(2):
+        if line_start == 0:
+            return False
+        end_of_previous = line_start - 1
+        if end_of_previous > 0 and data[end_of_previous - 1 : end_of_previous + 1] == b"\r\n":
+            end_of_previous -= 1
+        line_start = line_start_at(data, end_of_previous)
+        if index.line(line_start).all():
+            return True
+    return False
+
+
+# Paths of code copied from elsewhere (vendored libraries, minified files, source maps): someone
+# else's text, whatever the repository's license.
+VENDORED = re.compile(
+    r"(?:^|/)(?:vendor|vendored|third_party|third-party|thirdparty|node_modules|bower_components|Pods|Carthage)/"
+    r"|\.min\.(?:js|css)$|\.(?:js|css|min)\.map$"
+)
+
+
+def files_in(doc, lo, hi):
+    """The files whose text the byte range covers: the document's, or in `git log -p` each diffed
+    file whose section the range touches ("" for the commit message)."""
+    if doc["kind"] != "history":
+        return [doc["file"]]
+    data = doc["data"]
+    out = [diff_path_at(data, lo)[0] or ""]
+    header = b"\ndiff --git "
+    heads = marks(data, header)
+    # A header that `lo` falls inside starts before `lo`: its section is in the range too.
+    for at in heads[bisect.bisect_right(heads, lo - len(header)) :]:
+        if at + len(header) > hi:
+            break
+        out.append(diff_path_at(data, at + len(header))[0] or "")
+    return out
+
+
+def vendored(doc, lo, hi):
+    return any(VENDORED.search(path) for path in files_in(doc, lo, hi) if path)
+
+
+# A run of letters and digits this long, in a value and in erk's side, makes the value shared.
+SHARED_RUN = 16
+RUNS_OF = re.compile(rb"[A-Za-z0-9]{%d,}" % SHARED_RUN)
+
+
+class ErkSide:
+    """What erk's held-out set may read (erk#120): every blob in its repositories' history, and the
+    long runs of letters and digits in their text. A finding in a file erk's side also has, or whose
+    value erk's side also holds, goes to erk's side only."""
+
+    def __init__(self, blobs=(), runs=()):
+        self.blobs = set(blobs)
+        self.runs = set(runs)
+
+    def shares_file(self, doc, lo, hi):
+        if doc["kind"] != "history":
+            return doc.get("blob") in self.blobs
+        blobs = doc.get("blobs", {})
+        return any(b in self.blobs for path in files_in(doc, lo, hi) for b in blobs.get(path, ()))
+
+    def holds(self, value):
+        return any(run in self.runs for run in RUNS_OF.findall(value))
 
 
 def people_of(git_dir, commit):
@@ -274,11 +464,36 @@ class People:
         )
 
 
+@functools.lru_cache(maxsize=16)
+def marks(data, needle):
+    """Every offset of `needle` in `data`, ascending: a document is searched once, not once a finding."""
+    out = []
+    at = data.find(needle)
+    while at >= 0:
+        out.append(at)
+        at = data.find(needle, at + 1)
+    return out
+
+
+def last_mark(data, needle, before):
+    """The last `needle` that ends at or before `before` (as `data.rfind(needle, 0, before)`), or -1."""
+    offsets = marks(data, needle)
+    i = bisect.bisect_right(offsets, before - len(needle)) - 1
+    return offsets[i] if i >= 0 else -1
+
+
+def has_mark(data, needle, lo, hi):
+    """Whether a whole `needle` lies in data[lo:hi] (as `data.find(needle, lo, hi) >= 0`)."""
+    offsets = marks(data, needle)
+    i = bisect.bisect_left(offsets, lo)
+    return i < len(offsets) and offsets[i] + len(needle) <= hi
+
+
 def near_private_key(data, start, lo, hi):
     """True inside a PEM private key block, or with a line of one in the context: erk's
     `private-key-block` detector misses short keys, and a key is never labeled `not_secret`."""
-    begin = data.rfind(b"-----BEGIN ", 0, start)
-    if begin >= 0 and b"PRIVATE KEY" in data[begin : data.find(b"\n", begin)] and data.find(b"-----END ", begin, start) < 0:
+    begin = last_mark(data, b"-----BEGIN ", start)
+    if begin >= 0 and b"PRIVATE KEY" in data[begin : data.find(b"\n", begin)] and not has_mark(data, b"-----END ", begin, start):
         return True
     return b"PRIVATE KEY-----" in data[lo:hi]
 
@@ -287,7 +502,26 @@ def overlaps(a_start, a_end, b_start, b_end):
     return a_start < b_end and b_start < a_end
 
 
-def judge_negatives(doc, findings, people):
+class Spans:
+    """Byte spans, sorted, asked whether any overlaps a range without trying each one."""
+
+    def __init__(self, spans):
+        self.spans = sorted(spans)
+        self.starts = [s for s, _ in self.spans]
+        self.longest = max((e - s for s, e in self.spans), default=0)
+
+    def touch(self, lo, hi):
+        i = bisect.bisect_left(self.starts, lo - self.longest)
+        for s, e in self.spans[i : bisect.bisect_left(self.starts, hi)]:
+            if overlaps(lo, hi, s, e):
+                return True
+        return False
+
+
+NO_ERK_SIDE = ErkSide()
+
+
+def judge_negatives(doc, findings, people, erk_side=NO_ERK_SIDE):
     """Each entropy finding of a document, kept or dropped with the first rule that applies.
 
     Returns (kept, drops, live): `kept` are (start, end) spans, `drops` a reason per dropped
@@ -295,20 +529,24 @@ def judge_negatives(doc, findings, people):
     """
     data = doc["data"]
     entropy = [(f["start"], f["end"]) for f in findings if f["kind"] == ENTROPY]
-    others = [(f["start"], f["end"]) for f in findings if f["kind"] != ENTROPY]
-    live = [(s, e) for s, e in entropy if calls_it_secret(line_of(data, s, e))]
-    live_set = set(live)
+    others = Spans((f["start"], f["end"]) for f in findings if f["kind"] != ENTROPY)
+    live = [(s, e) for s, e in entropy if may_be_live(data, s, e)]
+    live_set, live_spans = set(live), Spans(live)
     kept, drops = [], []
     for s, e in entropy:
         lo, hi = window(data, s, e)
-        if any(overlaps(lo, hi, os_, oe) for os_, oe in others):
+        if others.touch(lo, hi):
             drops.append("other_detector")
         elif near_private_key(data, s, lo, hi):
             drops.append("private_key")
         elif (s, e) in live_set:
             drops.append("may_be_live")
-        elif any(overlaps(lo, hi, ls, le) for ls, le in live):
+        elif live_spans.touch(lo, hi):
             drops.append("near_may_be_live")
+        elif erk_side.shares_file(doc, lo, hi) or erk_side.holds(data[s:e]):
+            drops.append("shared_with_erk")
+        elif vendored(doc, lo, hi):
+            drops.append("vendored")
         elif people.mentioned(data[lo:hi]) or people.mentioned(where(doc, s).encode()):
             drops.append("person")
         elif not utf8(data[lo:hi]):
@@ -429,15 +667,27 @@ def line_starts(data):
     return starts
 
 
+QUOTED = re.compile(rb"\\([0-7]{3}|.)", re.S)
+UNQUOTED = {b"a": b"\a", b"b": b"\b", b"t": b"\t", b"n": b"\n", b"v": b"\v", b"f": b"\f", b"r": b"\r"}
+
+
+def header_path(names):
+    """The file a `diff --git ` line names: `a/P b/P`, the same P twice (there are no renames here), or
+    `"a/P" "b/P"` in git's C quoting when P has a quote, a control character or a byte outside ASCII."""
+    half = names[: len(names) // 2]
+    if half[:1] == b'"':
+        half = QUOTED.sub(lambda m: bytes([int(m[1], 8) & 255]) if len(m[1]) == 3 else UNQUOTED.get(m[1], m[1]), half[1:-1])
+    return half[2:].decode("utf-8", "replace")
+
+
 def diff_path_at(data, offset):
     """In a `git log -p` document: the file of the diff section at `offset`, and whether it is in a hunk."""
-    head = data.rfind(b"\ndiff --git ", 0, offset)
+    head = last_mark(data, b"\ndiff --git ", offset)
     if head < 0:
         return None, False
     line_end = data.find(b"\n", head + 1)
-    m = re.match(rb"diff --git a/(.*) b/(.*)", data[head + 1 : line_end if line_end >= 0 else len(data)])
-    path = m.group(2).decode("utf-8", "replace") if m else ""
-    in_hunk = data.find(b"\n@@ ", head, offset) >= 0
+    path = header_path(data[head + len(b"\ndiff --git ") : line_end if line_end >= 0 else len(data)])
+    in_hunk = has_mark(data, b"\n@@ ", head, offset)
     return path, in_hunk
 
 
@@ -486,15 +736,20 @@ def plan_positives(doc, count):
 
 
 def copies(plans):
-    """Groups insertions into copies of the document whose insertion points are INSERT_GAP apart."""
-    groups = []
+    """Groups insertions into copies of the document whose insertion points are INSERT_GAP apart:
+    each goes to the first copy with no insertion point within INSERT_GAP of its own."""
+    groups, offsets = [], []
     for plan in plans:
-        for group in groups:
-            if all(abs(plan["offset"] - other["offset"]) >= INSERT_GAP for other in group):
+        at = plan["offset"]
+        for group, taken in zip(groups, offsets):
+            i = bisect.bisect_left(taken, at)
+            if (i == len(taken) or taken[i] - at >= INSERT_GAP) and (i == 0 or at - taken[i - 1] >= INSERT_GAP):
                 group.append(plan)
+                taken.insert(i, at)
                 break
         else:
             groups.append([plan])
+            offsets.append([at])
     return groups
 
 
@@ -512,22 +767,36 @@ def build_copy(data, group):
     return b"".join(out), spans
 
 
-def judge_positive(doc, copy, findings, start, end, people, own_spans):
-    """None when a planted value is kept, else the reason it is dropped."""
-    hits = [(f["start"], f["end"]) for f in findings if f["kind"] == ENTROPY]
-    if (start, end) not in hits:
-        if any(overlaps(start, end, s, e) for s, e in hits):
+class CopyFindings:
+    """erk's findings in one planted copy, indexed once for all the values planted in it."""
+
+    def __init__(self, copy, findings, own_spans):
+        hits = [(f["start"], f["end"]) for f in findings if f["kind"] == ENTROPY]
+        self.hits = set(hits)
+        self.hit_spans = Spans(hits)
+        self.others = Spans((f["start"], f["end"]) for f in findings if f["kind"] != ENTROPY)
+        self.live = Spans((s, e) for s, e in hits if (s, e) not in own_spans and may_be_live(copy, s, e))
+
+
+def judge_positive(doc, copy, findings, start, end, people, own_spans, erk_side=NO_ERK_SIDE, index=None):
+    """None when a planted value is kept, else the reason it is dropped. `doc` holds the copy;
+    `index` is `CopyFindings` of the copy, built here when not given."""
+    index = index or CopyFindings(copy, findings, own_spans)
+    if (start, end) not in index.hits:
+        if index.hit_spans.touch(start, end):
             return "span_differs"
         return "not_flagged"
     lo, hi = window(copy, start, end)
-    others = [(f["start"], f["end"]) for f in findings if f["kind"] != ENTROPY]
-    if any(overlaps(lo, hi, s, e) for s, e in others):
+    if index.others.touch(lo, hi):
         return "other_detector"
     if near_private_key(copy, start, lo, hi):
         return "private_key"
-    live = [(s, e) for s, e in hits if (s, e) not in own_spans and calls_it_secret(line_of(copy, s, e))]
-    if any(overlaps(lo, hi, s, e) for s, e in live):
+    if index.live.touch(lo, hi):
         return "near_may_be_live"
+    if erk_side.shares_file(doc, lo, hi):
+        return "shared_with_erk"
+    if vendored(doc, lo, hi):
+        return "vendored"
     if people.mentioned(copy[lo:hi]) or people.mentioned(where(doc, start).encode()):
         return "person"
     if not utf8(copy[lo:hi]):
@@ -553,22 +822,128 @@ def git(git_dir, *args):
     return subprocess.run(["git", "--git-dir", str(git_dir), *args], check=True, capture_output=True, env=clean_env()).stdout
 
 
+REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
+COMMIT = re.compile(r"[0-9a-f]{40}")
+
+
+def load_sources(path=SOURCES):
+    """The list's rows: `repository`, `commit`, `license`, `use` (`read`, `erk`, or `left out` with
+    `why`). Refuses a list that is not sorted, repeats a repository, or gives OWNERS_OWN to a
+    repository outside OWNER's account."""
+    rows = []
+    for n, line in enumerate(Path(path).read_text().splitlines(), 1):
+        if not line or line.startswith("#"):
+            continue
+        cells = line.split("\t")
+        if len(cells) != 4:
+            raise SystemExit(f"{path}:{n}: want 4 tab-separated cells: repository, commit, license, use")
+        repository, commit, license, use = cells
+        if not REPOSITORY.fullmatch(repository) or not COMMIT.fullmatch(commit):
+            raise SystemExit(f"{path}:{n}: want owner/name and a full 40-hex commit")
+        why = ""
+        if use.startswith("left out: ") and len(use) > len("left out: "):
+            use, why = "left out", use[len("left out: ") :]
+        elif use not in ("read", "erk"):
+            raise SystemExit(f"{path}:{n}: use is `read`, `erk` or `left out: <why>`")
+        if use == "read" and license == OWNERS_OWN and repository.split("/")[0] != OWNER:
+            raise SystemExit(f"{path}:{n}: {OWNERS_OWN!r} is only for {OWNER}'s repositories")
+        if use == "read" and license in ("", "-"):
+            raise SystemExit(f"{path}:{n}: a repository that is read names its license")
+        rows.append({"repository": repository, "commit": commit, "license": license, "use": use, "why": why})
+    names = [r["repository"].lower() for r in rows]
+    if names != sorted(names) or len(set(names)) != len(names):
+        raise SystemExit(f"{path}: repositories must be sorted and appear once")
+    return rows
+
+
+def github_repo(repository):
+    """GitHub's answer for a repository (`gh api repos/OWNER/NAME`)."""
+    p = subprocess.run(["gh", "api", f"repos/{repository}"], capture_output=True, env=clean_env(token=True))
+    if p.returncode != 0:
+        raise SystemExit(f"{repository}: GitHub did not answer for it (gh api failed); refusing to read it")
+    return json.loads(p.stdout)
+
+
+def check_github(source, answer):
+    """Refuses unless GitHub says the repository is public and no larger than MAX_REPO_KIB, and, for
+    one this set reads, not a fork and under the license the list names (no license for OWNERS_OWN,
+    NOASSERTION for a license it does not recognize). An `erk` row is only compared, so its fork and
+    license are erk's business."""
+    repository = source["repository"]
+    if answer.get("private") is not False or answer.get("visibility") != "public":
+        raise SystemExit(f"{repository}: GitHub does not say it is public; refusing to read it")
+    if not isinstance(answer.get("size"), int) or answer["size"] > MAX_REPO_KIB:
+        raise SystemExit(f"{repository}: GitHub gives its size as {answer.get('size')} KiB, over the {MAX_REPO_KIB} KiB bound")
+    if source["use"] == "erk":
+        return
+    if answer.get("fork") is not False:
+        raise SystemExit(f"{repository}: GitHub says it is a fork, or does not say it is not; refusing to read it")
+    spdx = (answer.get("license") or {}).get("spdx_id")
+    if source["license"] == OWNERS_OWN:
+        want = None
+    elif source["license"] in UNRECOGNIZED_LICENSES:
+        want = "NOASSERTION"
+    else:
+        want = source["license"]
+    if spdx != want:
+        raise SystemExit(f"{repository}: GitHub says its license is {spdx}, the list says {source['license']}; refusing to read it")
+
+
 def fetch_repo(work, name, commit, remote):
-    git_dir = work / f"{name}.git"
+    """A bare repository in `work` holding `commit`, fetched once, in FETCH_SECONDS at most and with
+    a pack of MAX_REPO_KIB at most."""
+    git_dir = work / f"{name.replace('/', '_')}.git"
     if not git_dir.exists():
         subprocess.run(["git", "init", "-q", "--bare", str(git_dir)], check=True, env=clean_env())
     have = subprocess.run(
         ["git", "--git-dir", str(git_dir), "cat-file", "-e", f"{commit}^{{commit}}"], capture_output=True, env=clean_env()
     )
     if have.returncode != 0:
-        subprocess.run(
-            ["git", "--git-dir", str(git_dir), "fetch", "-q", "--no-tags", remote, commit], check=True, env=clean_env()
-        )
+        try:
+            subprocess.run(
+                ["git", "--git-dir", str(git_dir), "fetch", "-q", "--no-tags", remote, commit],
+                check=True,
+                env=clean_env(),
+                timeout=FETCH_SECONDS,
+            )
+        except subprocess.TimeoutExpired:
+            raise SystemExit(f"{name}: the fetch took over {FETCH_SECONDS} s") from None
+    counts = dict(line.split(": ", 1) for line in git(git_dir, "count-objects", "-v").decode().splitlines())
+    if int(counts["size-pack"]) + int(counts["size"]) > MAX_REPO_KIB:
+        raise SystemExit(f"{name}: the fetched objects are over the {MAX_REPO_KIB} KiB bound")
     return git_dir
+
+
+def check_license_file(source, git_dir):
+    """For a license GitHub does not recognize: the file that names it, at the pinned commit."""
+    path = UNRECOGNIZED_LICENSES.get(source["license"])
+    if path is None:
+        return
+    have = subprocess.run(
+        ["git", "--git-dir", str(git_dir), "cat-file", "blob", f"{source['commit']}:{path}"], capture_output=True, env=clean_env()
+    )
+    if have.returncode != 0 or source["license"].encode() not in have.stdout:
+        raise SystemExit(f"{source['repository']}: {path} at the pinned commit does not name {source['license']}; refusing to read it")
+
+
+def history_blobs(git_dir, commit):
+    """For each commit up to `commit`: each diffed file's blob before and after, as `git log -p` diffs them."""
+    out = git(git_dir, "log", "--raw", "--no-abbrev", "--no-renames", "-z", "--format=%x01%H", commit)
+    blobs = {}
+    for part in out.split(b"\x01")[1:]:
+        fields = part.split(b"\0")
+        sha, rest = fields[0].strip().decode(), fields[1:]
+        files = blobs.setdefault(sha, {})
+        for meta, path in zip(rest[0::2], rest[1::2]):
+            cols = meta.lstrip(b"\n").split(b" ")
+            if len(cols) >= 4:
+                files.setdefault(path.decode("utf-8", "replace"), set()).update({c.decode() for c in cols[2:4]} - {"0" * 40})
+    return blobs
 
 
 def history_documents(name, git_dir, commit):
     """One document per commit of `git log -p`, its message indented as git shows it, with no author or date."""
+    blobs = history_blobs(git_dir, commit)
     out = git(
         git_dir,
         "log",
@@ -584,7 +959,15 @@ def history_documents(name, git_dir, commit):
         if not part:
             continue
         sha = part[7:47].decode()
-        yield {"id": f"{name}:history:{sha}", "repo": name, "kind": "history", "commit": sha, "file": "", "data": part}
+        yield {
+            "id": f"{name}:history:{sha}",
+            "repo": name,
+            "kind": "history",
+            "commit": sha,
+            "file": "",
+            "blobs": blobs.get(sha, {}),
+            "data": part,
+        }
 
 
 def file_kind(path):
@@ -622,15 +1005,15 @@ def file_documents(name, git_dir, commit):
             continue
         if doc_kind == "sri" and b"integrity=" not in data:
             continue
-        yield {"id": f"{name}:file:{path}", "repo": name, "kind": doc_kind, "commit": commit, "file": path, "data": data}
+        yield {"id": f"{name}:file:{path}", "repo": name, "kind": doc_kind, "commit": commit, "file": path, "blob": blob, "data": data}
 
 
 def run_logs(work, name, run):
     """The job logs of a pinned Actions run (the archive's top-level `N_job.txt` files), fetched once."""
-    path = work / f"{name}-run-{run['id']}.zip"
+    path = work / f"{name.replace('/', '_')}-run-{run['id']}.zip"
     if not path.exists():
         archive = subprocess.run(
-            ["gh", "api", f"repos/tinkworks/{name}/actions/runs/{run['id']}/logs"], capture_output=True, env=clean_env(token=True)
+            ["gh", "api", f"repos/{name}/actions/runs/{run['id']}/logs"], capture_output=True, env=clean_env(token=True)
         )
         if archive.returncode != 0:
             raise SystemExit(f"{name}: the logs of run {run['id']} could not be fetched (expired, or gh is not signed in)")
@@ -654,6 +1037,39 @@ def ci_documents(work, name, repo):
                 "file": f"actions run {run['id']}/{job}",
                 "data": data,
             }
+
+
+def erk_side(work, sources, remote):
+    """The blobs and long letter-and-digit runs of every `erk` row's history up to its commit."""
+    blobs, runs = set(), set()
+    for source in sources:
+        if source["use"] != "erk":
+            continue
+        git_dir = fetch_repo(work, source["repository"], source["commit"], remote.format(repository=source["repository"]))
+        listing = git(git_dir, "rev-list", "--objects", "--no-object-names", source["commit"]).split()
+        check = subprocess.run(
+            ["git", "--git-dir", str(git_dir), "cat-file", "--batch-check=%(objecttype) %(objectname)"],
+            input=b"\n".join(listing) + b"\n",
+            check=True,
+            capture_output=True,
+            env=clean_env(),
+        ).stdout
+        ids = sorted(line.split()[1] for line in check.splitlines() if line.startswith(b"blob "))
+        blobs.update(i.decode() for i in ids)
+        out = subprocess.run(
+            ["git", "--git-dir", str(git_dir), "cat-file", "--batch"],
+            input=b"\n".join(ids) + b"\n",
+            check=True,
+            capture_output=True,
+            env=clean_env(),
+        ).stdout
+        at = 0
+        while at < len(out):  # `<id> blob <size>\n<bytes>\n` per blob
+            head_end = out.index(b"\n", at)
+            size = int(out[at:head_end].split()[2])
+            runs.update(RUNS_OF.findall(out, head_end + 1, head_end + 1 + size))
+            at = head_end + 1 + size + 1
+    return ErkSide(blobs, runs)
 
 
 # --- erk -----------------------------------------------------------------------------------------
@@ -709,6 +1125,7 @@ def example(prefix_id, n, label, value, data, start, end, doc, family):
         "commit": doc["commit"],
         "doc_kind": doc["kind"],
         "length": length_bucket(value),
+        "license": doc["license"],
         "prefix": text(prefix),
         "repo": doc["repo"],
         "source": family,
@@ -722,87 +1139,115 @@ def example(prefix_id, n, label, value, data, start, end, doc, family):
     return {"id": f"{prefix_id}-{n:06d}", "input": text(value), "label": label, "meta": meta}
 
 
-def documents(work, repos, remote):
-    for repo in repos:
-        git_dir = fetch_repo(work, repo["name"], repo["commit"], remote.format(name=repo["name"]))
-        people = people_of(git_dir, repo["commit"])
-        for doc in history_documents(repo["name"], git_dir, repo["commit"]):
-            yield doc, people
-        for doc in file_documents(repo["name"], git_dir, repo["commit"]):
-            yield doc, people
-        for doc in ci_documents(work, repo["name"], repo):
-            yield doc, people
+def documents(work, source, remote):
+    """A read source's documents, after the license file check, and the people of its history."""
+    name = source["repository"]
+    git_dir = fetch_repo(work, name, source["commit"], remote.format(repository=name))
+    check_license_file(source, git_dir)
+    people = people_of(git_dir, source["commit"])
+    repo = {"commit": source["commit"], "runs": RUNS.get(name, [])}
+    docs = [*history_documents(name, git_dir, source["commit"]), *file_documents(name, git_dir, source["commit"]), *ci_documents(work, name, repo)]
+    for doc in docs:
+        doc["license"] = source["license"]
+    return docs, people
 
 
-def build(work, scan, repos=None, remote=REMOTE, jobs=None):
-    """The examples, and the counts the datasheet reports. Order: document order, negatives then positives."""
-    repos = REPOS if repos is None else repos
+def capped(examples, cap):
+    """At most `cap` of a repository's examples, the same ones on every run: those whose value and
+    surrounding hash lowest, kept in their order."""
+    if len(examples) <= cap:
+        return examples
+    rank = sorted(range(len(examples)), key=lambda i: stream("cap", examples[i]["input"], examples[i]["meta"]["surrounding"]))
+    keep = set(rank[:cap])
+    return [ex for i, ex in enumerate(examples) if i in keep]
+
+
+def build(work, scan, sources, github, remote=REMOTE, jobs=None, cap=MAX_PER_REPO):
+    """The examples, and the counts the datasheet reports. Order: the list's order, then document
+    order, negatives then positives. Every `read` and `erk` row is checked with GitHub before any is
+    fetched."""
+    read = [s for s in sources if s["use"] == "read"]
+    for source in sources:
+        if source["use"] != "left out":
+            check_github(source, github(source["repository"]))
+    side = erk_side(work, sources, remote)
     stats = {"documents": {}, "bytes": {}, "negative_drops": {}, "positive_drops": {}, "review": {}}
     seen = set()
     examples = []
-    n_neg = n_pos = 0
 
     def count(table, *key):
         stats[table][key] = stats[table].get(key, 0) + 1
 
-    docs = list(documents(work, repos, remote))
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs or os.cpu_count() or 1) as pool:
-        scanned = pool.map(lambda d: scan(d[0]["data"]) if len(d[0]["data"]) <= MAX_DOCUMENT else None, docs)
-        judged = []
-        for (doc, people), findings in zip(docs, scanned):
-            key = (doc["repo"], doc["kind"])
-            stats["documents"][key] = stats["documents"].get(key, 0) + 1
-            stats["bytes"][key] = stats["bytes"].get(key, 0) + len(doc["data"])
-            if findings is None:
-                count("negative_drops", doc["repo"], doc["kind"], "too_large")
-                judged.append((doc, people, [], []))
-                continue
-            kept, drops, live = judge_negatives(doc, findings, people)
-            for reason in drops:
-                count("negative_drops", doc["repo"], doc["kind"], reason)
-            for s, e in live:
-                place = doc["file"] or (where(doc, s) or "(message)") + f" in {doc['commit'][:12]}"
-                count("review", doc["repo"], place)
-            for f in findings:
-                if f["kind"] != ENTROPY:
-                    count("review", doc["repo"], f"{f['kind']} findings")
-            judged.append((doc, people, kept, [p for p in plan_positives(doc, len(kept))] if kept else []))
+        for source in read:
+            docs, people = documents(work, source, remote)
+            scanned = pool.map(lambda d: scan(d["data"]) if len(d["data"]) <= MAX_DOCUMENT else None, docs)
+            judged = []
+            for doc, findings in zip(docs, scanned):
+                key = (doc["repo"], doc["kind"])
+                stats["documents"][key] = stats["documents"].get(key, 0) + 1
+                stats["bytes"][key] = stats["bytes"].get(key, 0) + len(doc["data"])
+                if findings is None:
+                    count("negative_drops", doc["repo"], doc["kind"], "too_large")
+                    continue
+                kept, drops, live = judge_negatives(doc, findings, people, side)
+                for reason in drops:
+                    count("negative_drops", doc["repo"], doc["kind"], reason)
+                for s, e in live:
+                    place = doc["file"] or (where(doc, s) or "(message)") + f" in {doc['commit'][:12]}"
+                    count("review", doc["repo"], place)
+                for f in findings:
+                    if f["kind"] != ENTROPY:
+                        count("review", doc["repo"], f"{f['kind']} findings")
+                if kept:
+                    judged.append((doc, kept, plan_positives(doc, len(kept))))
 
-        planted_copies = []
-        for doc, people, kept, plans in judged:
-            for group in copies(plans):
-                planted_copies.append((doc, people, group))
-        planted_scans = pool.map(lambda c: scan(build_copy(c[0]["data"], c[2])[0]), planted_copies)
-        positives = {}
-        for (doc, people, group), findings in zip(planted_copies, planted_scans):
-            copy, spans = build_copy(doc["data"], group)
-            own = {(s, e) for _, s, e in spans}
-            for plan, s, e in spans:
-                positives.setdefault(doc["id"], []).append((plan, copy, s, e, judge_positive(dict(doc, data=copy), copy, findings, s, e, people, own)))
+            planted_copies = [(doc, group) for doc, _, plans in judged for group in copies(plans)]
+            planted_scans = pool.map(lambda c: scan(build_copy(c[0]["data"], c[1])[0]), planted_copies)
+            positives = {}
+            for (doc, group), findings in zip(planted_copies, planted_scans):
+                copy, spans = build_copy(doc["data"], group)
+                own = {(s, e) for _, s, e in spans}
+                index = CopyFindings(copy, findings, own)
+                for plan, s, e in spans:
+                    reason = judge_positive(dict(doc, data=copy), copy, findings, s, e, people, own, side, index)
+                    positives.setdefault(doc["id"], []).append((plan, copy, s, e, reason))
 
-    for doc, people, kept, plans in judged:
-        for s, e in kept:
-            value = doc["data"][s:e]
-            ex = example("n", n_neg + 1, "not_secret", value, doc["data"], s, e, doc, doc["kind"])
-            dedupe = (ex["input"], ex["meta"]["surrounding"])
-            if dedupe in seen:
-                count("negative_drops", doc["repo"], doc["kind"], "duplicate")
-                continue
-            seen.add(dedupe)
-            n_neg += 1
-            examples.append(ex)
-        for plan, copy, s, e, reason in sorted(positives.get(doc["id"], []), key=lambda p: p[0]["offset"]):
-            if reason is None:
-                ex = example("p", n_pos + 1, "secret", plan["value"], copy, s, e, doc, plan["family"])
-                dedupe = (ex["input"], ex["meta"]["surrounding"])
-                if dedupe in seen:
-                    reason = "duplicate"
-                else:
+            mine = {"not_secret": [], "secret": []}
+            for doc, kept, plans in judged:
+                for s, e in kept:
+                    ex = example("n", 0, "not_secret", doc["data"][s:e], doc["data"], s, e, doc, doc["kind"])
+                    dedupe = (ex["input"], ex["meta"]["surrounding"])
+                    if dedupe in seen:
+                        count("negative_drops", doc["repo"], doc["kind"], "duplicate")
+                        continue
                     seen.add(dedupe)
-                    n_pos += 1
-                    examples.append(ex)
-            if reason is not None:
-                count("positive_drops", doc["repo"], plan["family"], reason)
+                    mine["not_secret"].append(ex)
+                for plan, copy, s, e, reason in sorted(positives.get(doc["id"], []), key=lambda p: p[0]["offset"]):
+                    if reason is None:
+                        ex = example("p", 0, "secret", plan["value"], copy, s, e, doc, plan["family"])
+                        dedupe = (ex["input"], ex["meta"]["surrounding"])
+                        if dedupe in seen:
+                            reason = "duplicate"
+                        else:
+                            seen.add(dedupe)
+                            mine["secret"].append(ex)
+                    if reason is not None:
+                        count("positive_drops", doc["repo"], plan["family"], reason)
+            for label, table in (("not_secret", "negative_drops"), ("secret", "positive_drops")):
+                kept = capped(mine[label], cap)
+                kept_ids = {id(ex) for ex in kept}
+                for ex in mine[label]:
+                    if id(ex) not in kept_ids:
+                        group = ex["meta"]["doc_kind"] if label == "not_secret" else ex["meta"]["source"]
+                        count(table, ex["meta"]["repo"], group, "repo_cap")
+                mine[label] = kept
+            examples.extend(mine["not_secret"])
+            examples.extend(mine["secret"])
+    numbers = {"not_secret": 0, "secret": 0}
+    for ex in examples:
+        numbers[ex["label"]] += 1
+        ex["id"] = f"{'n' if ex['label'] == 'not_secret' else 'p'}-{numbers[ex['label']]:06d}"
     return examples, stats
 
 
@@ -814,18 +1259,26 @@ def canonical_example(ex):
     return json.dumps(dict(parts), separators=(",", ":"), ensure_ascii=False)
 
 
-def source_line(repos, erk):
-    pins = ", ".join(f"{r['name']}@{r['commit'][:12]}" + "".join(f" run {x['id']}" for x in r["runs"]) for r in repos)
-    return f"tot tools/datasets/gen_secret_real_text.py (seed {SEED}): erk {erk} scan --json over public tinkworks text: {pins}"
+def source_line(sources, erk):
+    """What the build read: the list's digest, how many repositories it read and gave to erk's side, the runs."""
+    table = "".join(f"{s['repository']}\t{s['commit']}\t{s['license']}\t{s['use']}\n" for s in sources)
+    digest = hashlib.sha256(table.encode()).hexdigest()[:16]
+    read = sum(s["use"] == "read" for s in sources)
+    side = sum(s["use"] == "erk" for s in sources)
+    runs = ", ".join(f"{name} run {r['id']}" for name, rs in sorted(RUNS.items()) for r in rs)
+    return (
+        f"tot tools/datasets/gen_secret_real_text.py (seed {SEED}): erk {erk} scan --json over {read} public repositories"
+        f" of datasets/secret-real-text/sources.tsv (rows sha256 {digest}, {side} more kept for erk's side) and {runs}"
+    )
 
 
-def provenance(repos, erk):
-    return {"source": source_line(repos, erk), "synthetic": False, "license": LICENSE, "labeled_by": LABELED_BY, "created": CREATED}
+def provenance(sources, erk):
+    return {"source": source_line(sources, erk), "synthetic": False, "license": LICENSE, "labeled_by": LABELED_BY, "created": CREATED}
 
 
-def write(out, examples, repos, erk):
+def write(out, examples, sources, erk):
     body = "".join(canonical_example(ex) + "\n" for ex in examples).encode()
-    head = {"format": 1, "name": NAME, "version": VERSION, "description": DESCRIPTION, "labels": LABELS, "provenance": provenance(repos, erk)}
+    head = {"format": 1, "name": NAME, "version": VERSION, "description": DESCRIPTION, "labels": LABELS, "provenance": provenance(sources, erk)}
     header = (json.dumps(head, separators=(",", ":"), ensure_ascii=False) + "\n").encode()
     dataset_id = "sha256:" + hashlib.sha256((DOMAIN + "\n").encode() + header + body).hexdigest()
     manifest = dict(head, examples={"file": "examples.jsonl", "count": len(examples), "id": dataset_id})
@@ -835,16 +1288,25 @@ def write(out, examples, repos, erk):
     return dataset_id
 
 
+def unmarked(value):
+    """A value without the `+`, `-` or space a diff line puts before it."""
+    return value[1:] if value[:1] in ("+", "-", " ") else value
+
+
 def report(stats, examples, review):
     """Counts for the datasheet on stdout; what may be live on stderr, by repository and file only."""
-    labels = {}
+    labels, distinct = {}, {}
     for ex in examples:
         key = (ex["meta"]["repo"], ex["label"], ex["meta"]["source"])
         labels[key] = labels.get(key, 0) + 1
+        for repo in (ex["meta"]["repo"], "(all)"):
+            distinct.setdefault((repo, ex["label"]), set()).add(unmarked(ex["input"]))
     for (repo, kind), n in sorted(stats["documents"].items()):
         print(f"documents {repo} {kind}: {n} ({stats['bytes'][(repo, kind)]} bytes)")
     for (repo, label, family), n in sorted(labels.items()):
         print(f"examples {repo} {label} {family}: {n}")
+    for (repo, label), values in sorted(distinct.items()):
+        print(f"distinct values without a diff marker {repo} {label}: {len(values)}")
     for (repo, kind, reason), n in sorted(stats["negative_drops"].items()):
         print(f"dropped negatives {repo} {kind} {reason}: {n}")
     for (repo, family, reason), n in sorted(stats["positive_drops"].items()):
@@ -858,7 +1320,7 @@ def report(stats, examples, review):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build the secret-real-text dataset (issue #125).")
+    parser = argparse.ArgumentParser(description="Build the secret-real-text dataset (issues #125 and #169).")
     parser.add_argument("out", type=Path, help="output directory, outside this repository")
     parser.add_argument("--work", type=Path, required=True, help="cache for the clones, the run logs and the erk build")
     parser.add_argument("--erk", type=Path, help=f"an erk binary to use instead of building {ERK_COMMIT[:12]} (recorded as unchecked)")
@@ -870,12 +1332,13 @@ def main():
     for name, path in (("OUT", out), ("--work", work)):
         if path == REPO or REPO in path.parents:
             raise SystemExit(f"{name} is inside the repository: real text stays out of it (docs/datasets.md)")
+    sources = load_sources()
     work.mkdir(parents=True, exist_ok=True)
     binary = args.erk or build_erk(work)
     erk = ERK_COMMIT[:12] if args.erk is None else "(unchecked --erk binary)"
     with tempfile.TemporaryDirectory(prefix="tot-real-text-") as empty:
-        examples, stats = build(work, Erk(binary, args.erk_state_dir or empty), jobs=args.jobs)
-    dataset_id = write(out, examples, REPOS, erk)
+        examples, stats = build(work, Erk(binary, args.erk_state_dir or empty), sources, github_repo, jobs=args.jobs)
+    dataset_id = write(out, examples, sources, erk)
     report(stats, examples, args.review)
     negatives = sum(ex["label"] == "not_secret" for ex in examples)
     print(f"{out}: {len(examples)} examples ({negatives} not_secret, {len(examples) - negatives} secret), {dataset_id}")
