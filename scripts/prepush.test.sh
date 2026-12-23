@@ -14,10 +14,15 @@ fail() {
 }
 
 # plan MODE paths... -> the planned steps on one line.
+# From an empty directory, so that what the repository's own files hold doesn't decide; PLAN_DIR
+# names another.
+no_files="$(mktemp -d)"
+scratch=("$no_files")
+trap 'rm -rf "${scratch[@]}"' EXIT
 plan() {
   local mode="$1"
   shift
-  printf '%s\n' "$@" | plan_steps "$mode" | tr '\n' ' ' | sed 's/ $//'
+  printf '%s\n' "$@" | (cd "${PLAN_DIR:-$no_files}" && plan_steps "$mode") | tr '\n' ' ' | sed 's/ $//'
 }
 
 expect_plan() {
@@ -30,7 +35,7 @@ expect_plan() {
 # CI's `rust` check decides the tests (ci-verdict.toml, tested by tot-classify). This fake says
 # docs/ and the prepush hook need no tests, and has no rule for `norule`.
 fake_verdict="$(mktemp)"
-trap 'rm -f "$fake_verdict"' EXIT
+scratch+=("$fake_verdict")
 cat >"$fake_verdict" <<'EOF'
 #!/usr/bin/env bash
 paths="$(cat)"
@@ -78,6 +83,52 @@ rm -rf "$intel"
 # When ci-verdict can't answer (a file without a rule, a missing binary), the tests run; the
 # local steps still map the path.
 expect_plan "repo-rules test" normal norule 2>/dev/null
+
+# A changed Rust file with code for some platforms only adds clippy for Windows (`cross`).
+gated="$(mktemp -d)"
+scratch+=("$gated")
+rs=crates/a/src/lib.rs
+mkdir -p "$gated/crates/a/src"
+without="fmt unsafe repo-rules shear clippy clippy-all-features doc test"
+with="${without/ doc/ cross doc}"
+for code in '#[cfg(unix)]' '#[cfg(not(windows))]' '#[cfg(all(test, target_os = "macos"))]' '#[cfg_attr(windows, ignore)]' \
+  'if cfg!(target_family = "unix") {}' $'#[cfg(all(\n    test,\n    unix,\n))]' 'cfg_select! { _ => {} }' $'// \xff\n#[cfg(unix)]'; do
+  printf '%s\nfn f() {}\n' "$code" >"$gated/$rs"
+  PLAN_DIR="$gated" expect_plan "$with" normal "$rs"
+  # Not for a change to another file, nor with --quick.
+  PLAN_DIR="$gated" expect_plan "$without" normal crates/a/src/other.rs
+  PLAN_DIR="$gated" expect_plan "fmt clippy test" quick "$rs"
+done
+for code in 'fn f() {}' '#[cfg(test)] mod tests { /* unix */ }' '#[cfg(feature = "x")]' '// runs on unix and windows'; do
+  printf '%s\n' "$code" >"$gated/$rs"
+  PLAN_DIR="$gated" expect_plan "$without" normal "$rs"
+done
+# Every changed file is looked at, and a large one to its end.
+{ seq 100000 | sed 's|^|// |'; echo '#[cfg(unix)]'; seq 100000 | sed 's|^|// |'; } >"$gated/crates/a/src/big.rs"
+PLAN_DIR="$gated" expect_plan "$with" normal "$rs" crates/a/src/big.rs
+
+# `cross` is skipped, saying so, without its target or when rustup can't tell; nothing is installed.
+# The fake rustup logs any call but the list.
+fake_rustup="$(mktemp -d)"
+scratch+=("$fake_rustup")
+cat >"$fake_rustup/rustup" <<'EOS'
+#!/bin/sh
+[ "$*" = "target list --installed" ] || echo "rustup $*" >>"$0.log"
+cat "$0.targets"
+EOS
+chmod +x "$fake_rustup/rustup"
+cross_missing() { PATH="$fake_rustup:$PATH" step_missing cross; }
+printf 'aarch64-apple-darwin\nx86_64-pc-windows-msvc\n' >"$fake_rustup/rustup.targets"
+[[ -z "$(cross_missing)" ]] || fail "cross is skipped with its target installed: $(cross_missing)"
+echo aarch64-apple-darwin >"$fake_rustup/rustup.targets"
+[[ "$(cross_missing)" == "not linted for Windows here"*"rustup target add x86_64-pc-windows-msvc" ]] || fail "cross without its target: $(cross_missing)"
+out="$(PATH="$fake_rustup:$PATH" run_plan cross)" || fail "cross without its target failed the gate: $out"
+grep -q '^prepush: cross skipped (not linted for Windows here' <<<"$out" || fail "no skip line for cross: $out"
+rm "$fake_rustup/rustup.targets"
+[[ "$(cross_missing)" == "can't list the installed targets"* ]] || fail "cross with a failing rustup: $(cross_missing)"
+[[ ! -e "$fake_rustup/rustup.log" ]] || fail "cross asked rustup for more than the list: $(cat "$fake_rustup/rustup.log")"
+# Its command is CI's.
+grep -qF "run: $(step_cmd cross)" "$here/../.github/workflows/ci.yml" || fail "ci.yml doesn't run: $(step_cmd cross)"
 
 # The gate tests itself when it changes.
 expect_plan "script-tests repo-rules" normal scripts/prepush.sh
@@ -186,7 +237,7 @@ scratch_git_env() {
     GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 }
 attest_repo="$(mktemp -d "${TMPDIR:-/tmp}/tot-test-attest.XXXXXX")"
-trap 'rm -rf "$attest_repo"' EXIT
+scratch+=("$attest_repo")
 out="$(
   set -e
   scratch_git_env

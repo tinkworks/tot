@@ -11,8 +11,11 @@
 # "start" line before it runs (a hung step is named) and its wall time after; a failure prints the
 # step's output and a one-line `rerun:` command. Installed as the pre-push hook by
 # scripts/install-hooks.sh; skip it once with `git push --no-verify`.
-# Left to CI: coverage, Postgres/Valkey integration, per-feature builds, cross-target clippy, semver,
+# Left to CI: coverage, Postgres/Valkey integration, per-feature builds, clippy for macOS, semver,
 # the formal checks (scripts/verify.sh) and the jobs of the other workflows.
+# Clippy for Windows (`cross`) runs when a changed Rust file has code for some platforms only, and is
+# skipped, saying so, when its target isn't installed: the gate never installs it. It looks only for a
+# `cfg` in the changed files: a `mod` gated in another file or a manifest's `[target.…]` is left to CI.
 # Portable to macOS's bash 3.2: no associative arrays, no mapfile.
 set -euo pipefail
 
@@ -21,7 +24,7 @@ PREPUSH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Steps in run order: cheapest first, so the common failure (formatting) costs seconds.
 ALL_STEPS="fmt
-script-tests unsafe repo-rules lock-rules lint-scripts deny shear clippy clippy-all-features doc
+script-tests unsafe repo-rules lock-rules lint-scripts deny shear clippy clippy-all-features cross doc
 test
 "
 QUICK_STEPS="fmt
@@ -31,6 +34,8 @@ clippy test"
 # workflow, so a check added to one side alone fails it.
 # shellcheck disable=SC2034 # read by prepush.test.sh
 CI_ONLY_STATIC="tla" # needs Java and a pinned tla2tools.jar; only when a spec changed (scripts/verify.sh)
+# The target of the `cross` step, one of the two that CI's `cross` job lints.
+CROSS_TARGET=x86_64-pc-windows-msvc
 # The words of a step list, without template strip markers.
 steps_of() { printf '%s\n' "$1" | sed 's/#.*//' | xargs; }
 ALL_STEPS="$(steps_of "$ALL_STEPS")"
@@ -50,6 +55,7 @@ step_cmd() {
     shear) echo "cargo shear" ;;
     clippy) echo "cargo clippy --locked --all-targets --profile ci -- -D warnings" ;;
     clippy-all-features) echo "cargo clippy --locked --all-targets --all-features --profile ci -- -D warnings" ;;
+    cross) echo "scripts/cross-clippy.sh $CROSS_TARGET --locked --all-features --profile ci" ;;
     doc) echo "RUSTDOCFLAGS='-D warnings' cargo doc --locked --workspace --no-deps --all-features --profile ci" ;;
     test)
       if command -v cargo-nextest >/dev/null 2>&1; then
@@ -85,6 +91,14 @@ step_missing() {
     # spelled out: scripts/template/init.py keeps only those it knows.)
     repo-rules) "$PREPUSH_DIR/ci/pinned-binary.sh" tinkworks/repo-rules 2>&1 | grep 'no prebuilt binary' || true ;;
     lock-rules) "$PREPUSH_DIR/ci/pinned-binary.sh" tinkworks/lock-rules 2>&1 | grep 'no prebuilt binary' || true ;;
+    cross)
+      # cross-clippy.sh installs a missing target, so it runs only when the target is there.
+      local targets
+      if ! targets="$(rustup target list --installed 2>/dev/null)"; then
+        echo "can't list the installed targets with rustup; CI's cross job lints for Windows"
+      elif ! grep -qxF "$CROSS_TARGET" <<<"$targets"; then
+        echo "not linted for Windows here, CI's cross job does it; to lint here: rustup target add $CROSS_TARGET"
+      fi ;;
     shear) command -v cargo-shear >/dev/null 2>&1 || echo "cargo-shear not installed: cargo binstall cargo-shear" ;;
   esac
   return 0
@@ -129,11 +143,29 @@ ci_verdict_rust() {
   echo "$out"
 }
 
+# Whether a changed Rust file (paths on stdin) has code for some platforms only: `cfg` with `unix`,
+# `windows` or a `target_` key, or `cfg_select!`. The whole file counts, not only the changed lines:
+# code that isn't gated can use a helper that is. A file that can't be read counts; a deleted one
+# doesn't.
+platform_code() {
+  local path rc
+  while IFS= read -r path; do
+    [[ "$path" == *.rs && -f "$path" ]] || continue
+    [[ -r "$path" ]] || return 0
+    rc=0
+    # As one line, so that a `cfg` spread over several is seen.
+    LC_ALL=C tr '\n' ' ' <"$path" |
+      LC_ALL=C grep -E 'cfg_select!|cfg(_attr)?!?[[:space:]]*\([^];{}]*(unix|windows|target_)' >/dev/null || rc=$?
+    [[ "$rc" == 1 ]] || return 0
+  done
+  return 1
+}
+
 # The steps to run, one per line, for MODE (normal|quick|all) and the changed paths on stdin. CI's
 # `rust` check, from ci-verdict.toml, decides the tests; the narrower local steps below follow the
 # same paths (a source edit can drop a dependency's last use, a manifest edit changes the lock).
 plan_steps() {
-  local mode="$1" path paths any=0 rust=0 unsafe=0 deny=0 self=0 test=0 all=0 steps step
+  local mode="$1" path paths any=0 rust=0 unsafe=0 deny=0 self=0 test=0 all=0 cross=0 steps step
   paths="$(cat)"
   # Tests read files outside the crates too (README.md, AGENTS.md, scripts/): run them for
   # every change CI runs them for (ci-verdict.toml). In doubt they run.
@@ -156,6 +188,7 @@ plan_steps() {
     esac
   done <<<"$paths"
   [[ "$mode" == all ]] && all=1
+  if [[ "$rust" == 1 ]] && platform_code <<<"$paths"; then cross=1; fi
   steps="$ALL_STEPS"
   [[ "$mode" == quick ]] && steps="$QUICK_STEPS"
   for step in $steps; do
@@ -163,6 +196,7 @@ plan_steps() {
     case "$step" in
       test) [[ "$rust" == 1 || "$test" == 1 ]] && echo "$step" ;;
       fmt | clippy | clippy-all-features | doc) [[ "$rust" == 1 ]] && echo "$step" ;;
+      cross) [[ "$cross" == 1 ]] && echo "$step" ;;
       script-tests) [[ "$self" == 1 ]] && echo "$step" ;;
       unsafe) [[ "$rust" == 1 || "$unsafe" == 1 ]] && echo "$step" ;;
       deny) [[ "$deny" == 1 ]] && echo "$step" ;;
@@ -336,7 +370,7 @@ main() {
         (($# > 0)) || { echo "prepush: --publish needs a remote" >&2; return 2; }
         remote="$1"
         shift ;;
-      -h | --help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; return 0 ;;
+      -h | --help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; return 0 ;;
       *) echo "prepush: unknown argument: $arg (try --help)" >&2; return 2 ;;
     esac
   done

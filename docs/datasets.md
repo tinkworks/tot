@@ -58,7 +58,7 @@ no `..`, no drive or `:`, no Windows device name such as `CON` or `NUL`, no trai
 `provenance.synthetic` must be `true` for any dataset committed here: `load` and `verify` refuse
 `false` with `Error::NotSynthetic` unless the caller sets `Limits::require_synthetic` to `false`,
 which only a project loading its own [private data](#private-data) does, or calls `load_real`,
-which reads such a dataset only from outside every git work tree ([below](#datasets-built-locally)).
+which reads such a dataset only from outside every repository ([below](#datasets-built-locally)).
 
 ### `examples.jsonl`
 
@@ -268,7 +268,7 @@ let ds = load(dir, Some("sha256:ac1e…"), &Limits::default())?;
    `details withheld: the dataset is not synthetic`;
 5. the hash described above equals `examples.id` and the count equals `examples.count`.
 
-A `Dataset` has no public fields and only `load` and `verify` make one, so a value means these
+A `Dataset` has no public fields and only `load`, `load_real` and `verify` make one, so a value means these
 checks passed; read it with `manifest()`, `examples()`, `id()` or `into_parts()`.
 
 Pass a pin whenever the dataset came from somewhere you don't control: the manifest alone can be
@@ -312,15 +312,30 @@ cargo run -q -p tot --example extract_features -- --allow-real <dir outside the 
 Both go through `dataset::load_real` ([#168](https://github.com/tinkworks/tot/issues/168)). It
 resolves the directory first (symbolic links, `.` and `..`) and reads the dataset from there. If
 the resolved directory, or any directory above it, holds a `.git` entry (a directory, or the file
-of a linked work tree or submodule), the dataset is inside a git work tree, any repository's and
-not only this one, and is read only if it is synthetic: one that is not is refused with
-`Error::RealInRepository`, naming the work tree. If that can't be decided, because the directory
-doesn't resolve or a `.git` can't be looked up (for example, permission denied), it is refused with
-`Error::Undecided`. Outside every work tree it is read with `Limits::require_synthetic` off.
-Without the flag both refuse a dataset that is not synthetic, as before. The check is on where the
-directory is, not on its files: a hard link to a file inside a work tree is not detected. `tot gate`
-has no such flag: it reads only datasets under the directory it gates, with
+of a linked work tree or submodule) or a `.jj` entry (a jj workspace, which may have no `.git`), the
+dataset is inside a repository, any repository and not only this one, and is read only if it is
+synthetic: one that is not is refused with `Error::RealInRepository`, naming the repository's
+directory. Other version control systems are not looked for. If that can't be decided, because the
+directory doesn't resolve or an entry can't be looked up (for example, permission denied), it is
+refused with `Error::Undecided`. Outside every repository it is read with
+`Limits::require_synthetic` off. Without the flag both refuse a dataset that is not synthetic, as
+before. `tot gate` has no such flag: it reads only datasets under the directory it gates, with
 `Limits::require_synthetic` on.
+
+A path doesn't show that a file has a second name inside a repository. So on Unix `load_real` also
+refuses a dataset that is not synthetic, with `Error::RealHardLinked`, if its manifest or examples
+file has more than one hard link when it is opened
+([#173](https://github.com/tinkworks/tot/issues/173)). That also refuses links that have nothing to
+do with a repository: `cp -l`, `rsync --link-dest`, a tool that replaces equal files with links, a
+cache that hands out its files as links. The link count doesn't say where the other names are. Copy
+the dataset and read the copy, which has files of its own:
+
+```bash
+cp -R OLD NEW   # NEW outside every repository; not `cp -al`, which links again
+```
+
+Limits: on Windows links are not counted, a link made after the files are opened is not noticed, and
+neither is an ordinary copy inside a repository. `load` looks at neither links nor repositories.
 
 - [`secret-real-text`](../datasets/secret-real-text/DATASHEET.md), version 2.0.0: the strings
   erk's entropy detector flags in the owner's public repositories (tinkworks/spectra,
