@@ -119,6 +119,10 @@ answers are confident and 90% of them agree, or rather halfway from there to the
 a model trained again, on all of the older part, doesn't lose the answers at the edge. Without one it
 is `none`, and the model covers nothing.
 
+[`datasets/decisions-example`](../datasets/decisions-example/DATASHEET.md) is a dataset to try it on, and
+a test holds its numbers in CI. Those on the owner's real decisions are made locally, with
+`--allow-real`.
+
 A text with no term that a text model knows gets the older part's share of the positive label as its
 probability. Last comes each recipe's
 reliability table on the held-out part, without the empty bins.
