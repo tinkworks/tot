@@ -1364,6 +1364,7 @@ def main():
     parser.add_argument("--work", type=Path, required=True, help="cache for the clones, the run logs and the erk build")
     parser.add_argument("--erk", type=Path, help=f"an erk binary to use instead of building {ERK_COMMIT[:12]} (recorded as unchecked)")
     parser.add_argument("--erk-state-dir", type=Path, help="erk's known-secret store: its matches are dropped too")
+    parser.add_argument("--sources", type=Path, default=SOURCES, help="another list than sources.tsv, such as unseen.tsv")
     parser.add_argument("--review", action="store_true", help="name each file with a value that may be live, on stderr")
     parser.add_argument("--jobs", type=int, help="erk scans at once (default: one per CPU)")
     args = parser.parse_args()
@@ -1371,7 +1372,7 @@ def main():
     for name, path in (("OUT", out), ("--work", work)):
         if path == REPO or REPO in path.parents:
             raise SystemExit(f"{name} is inside the repository: real text stays out of it (docs/datasets.md)")
-    sources = load_sources()
+    sources = load_sources(args.sources)
     work.mkdir(parents=True, exist_ok=True)
     binary = args.erk or build_erk(work)
     erk = ERK_COMMIT[:12] if args.erk is None else "(unchecked --erk binary)"

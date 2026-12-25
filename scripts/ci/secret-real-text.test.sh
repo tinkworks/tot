@@ -412,6 +412,14 @@ class Sources(unittest.TestCase):
                 self.load(row + license + "\tread")
         self.assertEqual(self.load(row + "GPL-3.0\tleft out: its license")[0]["use"], "left out")
 
+    def test_the_unseen_list_shares_no_repository_with_the_set(self):
+        unseen = gen.load_sources(gen.SOURCES.with_name("unseen.tsv"))
+        side = lambda rows, use: {r["repository"].lower() for r in rows if r["use"] == use}
+        listed = gen.load_sources()
+        self.assertEqual(len(side(unseen, "read")), 52)
+        self.assertFalse(side(unseen, "read") & {r["repository"].lower() for r in listed})
+        self.assertEqual(side(unseen, "erk"), side(listed, "erk"), "erk's held-out set stays apart from both")
+
     def test_a_bad_row_is_refused(self):
         for rows in [
             ["kaeawc/x\tabc\tMIT\tread"],

@@ -108,30 +108,32 @@ non-hermetic build, and whether small nets are needed at all.
 
 ## The secret classifier
 
-`models/secret.json` (id `sha256:5c3eb4ea…`, docs/recipes/secret.md) on the 800-example
+`models/secret.json` (id `sha256:77f57aa3…`, docs/recipes/secret.md) on the 800-example
 `datasets/secret-vs-not` version 1.1.0: `bench/secret/run.py` builds the release
 `bench_secret` example and runs five warm rounds (per-decision latency measured on each call,
 throughput over the same 20,000 decisions, peak RSS under `/usr/bin/time -l`), five rounds
 through the host-facing `Classifier::classify(candidate, context)` API
 (docs/classifier-api.md), and five cold starts (the whole process: launch, load the model, one
 decision, print, exit). The S1 warm per-decision path is `StringModel::decide` on a prepared
-`Candidate`: feature extraction plus the linear model decision; S3 adds the erk-seam context
+`Candidate`: feature extraction plus the model's decision; S3 adds the erk-seam context
 mapping. Values are medians over 5 runs, with the range; load is the
-1-minute load average during the rounds. On a shared machine (load 24 to 25 for S1 and S3) latency
-numbers are upper-leaning.
+1-minute load average during the rounds. On a shared machine (load 141 to 172, the
+cores all busy) latency numbers are upper-leaning, the cold start and the throughput most.
 
-Since 2026-12-25 the features read the value once for every count and look a word up in one table.
-Before that, S1 was 3.17 µs, p99 76 µs and 94 k/s, and S3 3.46 µs, 77 µs and 92 k/s (2026-12-21, load
-4.8–6.6). Old and new builds of the S3 path in turn, five rounds at load 22: p50 3.71 µs and 1.42 µs,
-p99 82 µs and 12 µs, 66 k/s and 381 k/s (medians). The long values gain most, which are the p99 and
-most of the throughput: version 1.1.0 of the dataset added values of 256 bytes to 4 KiB (#108). The
-cold start did not change (2.95 ms and 2.94 ms, 40 runs each in turn), so S2 is not measured again.
+Since 2026-12-25 the model is 100 trees. The linear model before it, in turn with this one on the same
+build, three rounds at load about 54: p50 1.42 µs and 5.00 µs, p99 14 µs and 19 µs
+(medians), so the trees cost about 3.6 µs a decision, with the path each one took.
+
+The same day, before that, the features began to read the value once for every count and to look a word up
+in one table. Old and new builds of the S3 path with the linear model in turn, five rounds at load 22: p50
+3.71 µs and 1.42 µs, p99 82 µs and 12 µs, 66 k/s and 381 k/s (medians). The long values gain most, which are
+the p99 and most of the throughput: version 1.1.0 of the dataset added values of 256 bytes to 4 KiB (#108).
 
 | Row | Measure | Value | p99 | 1 row a call | Peak RSS | Runs (range) | Load | Date | Machine | Command |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| S1 | `secret.json`: p50 latency of one decision (features + linear model, warm) | 1.42 µs | 15 µs | 333 k/s (243 k/s–376 k/s) | 6.9 MiB | 5 (1.29 µs–1.92 µs) | 23.7–25.0 | 2026-12-25 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
-| S2 | `secret.json`: cold start (process launch, model load, one decision) | 2.66 ms | — | — | 2.0 MiB | 5 (2.42 ms–2.74 ms) | 4.8–6.6 | 2026-12-21 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
-| S3 | `secret.json`: p50 latency of `classify(candidate, context)` (erk seam: context map + features + linear model, warm) | 1.54 µs | 17 µs | 338 k/s (263 k/s–393 k/s) | 6.5 MiB | 5 (1.33 µs–1.67 µs) | 23.7–25.0 | 2026-12-25 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
+| S1 | `secret.json`: p50 latency of one decision (features + trees, warm) | 4.92 µs | 16 µs | 159 k/s (94 k/s–166 k/s) | 6.9 MiB | 5 (4.88 µs–4.96 µs) | 147.6–171.7 | 2026-12-25 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
+| S2 | `secret.json`: cold start (process launch, model load, one decision) | 8.58 ms | — | — | 2.6 MiB | 5 (6.74 ms–10.32 ms) | 141.1–167.4 | 2026-12-25 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
+| S3 | `secret.json`: p50 latency of `classify(candidate, context)` (erk seam: context map + features + trees, warm) | 5.62 µs | 16 µs | 136 k/s (85 k/s–138 k/s) | 8.1 MiB | 5 (5.58 µs–5.79 µs) | 141.1–171.7 | 2026-12-25 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
 
 ### What catches a slowdown
 
@@ -139,9 +141,9 @@ Two checks, one coarse and one fine:
 
 - **A slowdown of about 6x or more fails CI.**
   `secret_model_decision_latency_stays_within_the_published_tolerance` in `apps/tot/tests/e2e.rs`
-  measures 20,000 warm decisions in the unoptimized test profile and requires p50 under 100 µs and
-  throughput at least 4 k/s. That is about 6x the local debug measurement of 18 µs and 26 k/s, and
-  70x to 80x the release row S1, so shared CI runners do not flake. It compares with fixed numbers,
+  measures 20,000 warm decisions in the unoptimized test profile and requires p50 under 250 µs and
+  throughput at least 3 k/s. That is about 6x the local debug measurement of 42 µs and 18 k/s, and
+  about 50x the release row S1, so shared CI runners do not flake. It compares with fixed numbers,
   not with main, so a smaller slowdown passes.
 - **A smaller one is reported, and fails nothing.** On a pull request, `scripts/ci/secret-speed.sh`
   (a step of the `eval` job) builds the release `bench_secret` of the merge and of main and runs each
@@ -197,8 +199,8 @@ five rounds, median of each round's p50. The VM is a shared cloud machine, not a
 | K1 | `secret.json`: p50 latency of one decision (features + linear model, warm) | 7.54 µs | 21.7 µs | 115 k/s (113 k/s–119 k/s) | 5 (7.48 µs–7.79 µs) | 2026-12-20 | `hive-vm` | `cargo build --release -p tot --example bench_secret`, then `target/release/examples/bench_secret models/secret.json datasets/secret-vs-not` five times |
 | K2 | `secret.json`: p50 latency of `classify(candidate, context)` (the host seam, warm); the `cost_ns` of `secret` in `models/policy.example.json` | 7.28 µs | 23.5 µs | 125 k/s (122 k/s–128 k/s) | 5 (6.94 µs–7.34 µs) | 2026-12-20 | `hive-vm` | as K1, with `--classify` |
 
-K1 and K2 are about three times S1 and S3: a different machine (a 2.2 GHz Xeon against an M3 Max),
-not a regression; and they are from before the change of 2026-12-25 above. A policy carries the cost of the machine it will run on; these are this VM's.
+K1 and K2 are from a different machine (a 2.2 GHz Xeon against an M3 Max) and from before the changes of
+2026-12-25 above, with the linear model, so they don't compare with S1 and S3. A policy carries the cost of the machine it will run on; these are this VM's.
 The moderation and trust models do not exist yet, so they have no row
 ([benchmarks-pending.md](benchmarks-pending.md)).
 ## Property and model tests

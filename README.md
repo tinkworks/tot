@@ -21,8 +21,9 @@ to. tot never generates text and never acts. It does not call or contain an LLM.
 tot is the home of small decision models. Per the owner's decision in
 [#33](https://github.com/tinkworks/tot/issues/33), tot owns the secret-vs-not dataset and the small
 decision models trained on it: it ships each as a model file with its recipe (data, features,
-training settings) and its eval report. The first is the secret-or-not classifier, trained on
-tot's own dataset of fake secrets. Models for other uses are not covered by that decision.
+training settings) and its eval report. The first is the secret-or-not classifier, trained on made-up
+secrets and on harmless strings, made up and from public repositories. Models for other uses are not
+covered by that decision.
 
 erk uses the secret classifier: it loads the model file through tot's library and runs it, and does
 not retrain it. Host scanners call `tot_model::classify` ([docs/classifier-api.md](docs/classifier-api.md), runnable example `apps/tot/examples/classify.rs`). erk keeps its own end-to-end evals. Who sets thresholds is open

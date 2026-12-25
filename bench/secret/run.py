@@ -108,7 +108,7 @@ def main():
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
     )
     print(
-        f"| S1 | `secret.json`: p50 latency of one decision (features + linear model, warm) "
+        f"| S1 | `secret.json`: p50 latency of one decision (features + trees, warm) "
         f"| {med(warm, 'p50_ns', ns)} | {med(warm, 'p99_ns', ns)} "
         f"| {med(warm, 'per_sec', rate)} ({rng(warm, 'per_sec', rate)}) | {med(warm, 'rss', mib)} "
         f"| {len(warm)} ({rng(warm, 'p50_ns', ns)}) | {min(w_loads):.1f}–{max(w_loads):.1f} "
@@ -121,7 +121,7 @@ def main():
         f"| {date} | `{args.machine}` | {command} |"
     )
     print(
-        f"| S3 | `secret.json`: p50 latency of `classify(candidate, context)` (erk seam: context map + features + linear model, warm) "
+        f"| S3 | `secret.json`: p50 latency of `classify(candidate, context)` (erk seam: context map + features + trees, warm) "
         f"| {med(classify, 'p50_ns', ns)} | {med(classify, 'p99_ns', ns)} "
         f"| {med(classify, 'per_sec', rate)} ({rng(classify, 'per_sec', rate)}) | {med(classify, 'rss', mib)} "
         f"| {len(classify)} ({rng(classify, 'p50_ns', ns)}) | {min(k_loads):.1f}–{max(k_loads):.1f} "

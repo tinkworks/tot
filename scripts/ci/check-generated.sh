@@ -4,7 +4,8 @@
 #   - datasets/secret-vs-not by tools/datasets/gen_secret_vs_not.py
 #   - datasets/moderation by tools/datasets/gen_moderation.py
 #   - datasets/decisions-example by tools/datasets/gen_decisions_example.py
-#   - models/secret.json by tools/train/secret/train.py from extract_features rows
+#   - apps/tot/tests/models/secret-1.1.0.json, the linear secret model, by tools/train/secret/train.py
+#     from extract_features rows (models/secret.json is trained on real text: docs/recipes/secret.md)
 # Run from the repository root (CI's static job runs it; also `make generated`). Needs python3
 # and the Rust toolchain; writes nothing in the checkout.
 set -euo pipefail
@@ -30,8 +31,8 @@ check_dataset decisions-example tools/datasets/gen_decisions_example.py
 
 cargo run --quiet --locked -p tot --example extract_features -- datasets/secret-vs-not >"$tmp/features.jsonl"
 python3 -I tools/train/secret/train.py "$tmp/features.jsonl" "$tmp/secret.json" >/dev/null
-cmp -s models/secret.json "$tmp/secret.json" || {
-  echo "models/secret.json does not match tools/train/secret/train.py on datasets/secret-vs-not" >&2
+cmp -s apps/tot/tests/models/secret-1.1.0.json "$tmp/secret.json" || {
+  echo "apps/tot/tests/models/secret-1.1.0.json does not match tools/train/secret/train.py on datasets/secret-vs-not" >&2
   exit 1
 }
 
