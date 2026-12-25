@@ -13,6 +13,7 @@
 mod fit;
 
 use std::collections::BTreeMap;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, bail, ensure};
@@ -28,7 +29,7 @@ use super::eval::{self, Fitted};
 const FORMAT: u32 = 1;
 
 /// The largest recipe file, in bytes.
-const MAX_RECIPE: usize = 65_536;
+const MAX_RECIPE: u64 = 65_536;
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
@@ -81,8 +82,9 @@ struct Vocabulary {
 
 impl Recipe {
     fn read(path: &Path) -> anyhow::Result<Recipe> {
-        let bytes = std::fs::read(path)?;
-        ensure!(bytes.len() <= MAX_RECIPE, "larger than {MAX_RECIPE} bytes");
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)?.take(MAX_RECIPE + 1).read_to_end(&mut bytes)?;
+        ensure!(bytes.len() as u64 <= MAX_RECIPE, "larger than {MAX_RECIPE} bytes");
         let recipe: Recipe = serde_json::from_slice(&bytes)?;
         ensure!(recipe.format == FORMAT, "format {}, and this build reads {FORMAT}", recipe.format);
         ensure!(recipe.margin_threshold.is_finite(), "margin_threshold must be finite");
@@ -169,7 +171,7 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     if !ds.manifest().provenance.synthetic {
         let dir = a.out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
         dataset::check_outside_repositories(dir)
-            .with_context(|| format!("--out {}: a model of a dataset that is not synthetic may hold words of it", a.out.display()))?;
+            .with_context(|| format!("--out {}: a model of a dataset that is not synthetic may hold words of it, so it goes only in a directory that exists, outside every repository", a.out.display()))?;
     }
     let labels = &ds.manifest().labels;
     ensure!(labels.contains(&recipe.positive), "positive {:?} is not one of the dataset's labels: {}", recipe.positive, labels.join(", "));
@@ -205,7 +207,6 @@ fn train(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, u32, usize
     if let (text::TAG, None) = (recipe.features.as_str(), schema) {
         return train_text(recipe, ds);
     }
-    ensure!(recipe.text.is_none(), "the recipe has a vocabulary (text), and its features are not {}", text::TAG);
     let (names, meta) = match schema {
         Some(schema) => (record::feature_names(schema), record::meta(schema)),
         None => (
@@ -215,6 +216,7 @@ fn train(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, u32, usize
     };
     let tag = meta.get(features::META_KEY).map_or("", String::as_str);
     ensure!(recipe.features == tag, "the recipe is for the features {:?}, and the dataset's are {tag:?}", recipe.features);
+    ensure!(recipe.text.is_none(), "the recipe has a vocabulary (text), and its features are not {}", text::TAG);
     if let Some(field) = schema.and_then(|s| s.fields().iter().find(|f| f.default().is_none())) {
         bail!("the field {:?} has no default, and a linear model can't score a record without it", field.name());
     }
@@ -232,9 +234,16 @@ fn train(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, u32, usize
     }
     let positive: Vec<bool> = ds.examples().iter().map(|ex| ex.label == recipe.positive).collect();
     let mut model = ModelFile::new(recipe, ds, names, meta);
-    let scales = scales(&rows, model.features);
+    let scales: Vec<Scale> = (0..)
+        .zip(&model.feature_names)
+        .map(|(i, name)| {
+            Scale::of(rows.iter().filter_map(|r: &Vec<f64>| r.get(i).copied()))
+                .with_context(|| format!("the values of {name:?} are too large, or too close together, to be put on one scale"))
+        })
+        .collect::<anyhow::Result<_>>()?;
     let mut scaled = Rows::default();
-    for row in &rows {
+    // By value, so that a row is not held twice.
+    for row in rows {
         scaled.push(row.iter().zip(&scales).map(|(v, s)| (v - s.mean) / s.deviation));
     }
     let Fit { bias, weights, steps } = solve(recipe, &scaled, &positive, model.features)?;
@@ -304,20 +313,50 @@ fn solve(recipe: &Recipe, rows: &Rows, positive: &[bool], features: usize) -> an
 }
 
 /// A feature's mean and standard deviation over the examples.
+#[derive(Debug, PartialEq)]
 struct Scale {
     mean: f64,
-    /// 1 for a feature that is the same in every example, which then is 0 in each scaled row.
     deviation: f64,
 }
 
-fn scales(rows: &[Vec<f64>], features: usize) -> Vec<Scale> {
-    let count = rows.len() as f64;
-    let mean_of = |i: usize, value: &dyn Fn(f64) -> f64| rows.iter().filter_map(|r| r.get(i)).fold(0.0, |sum, v| sum + value(*v)) / count;
-    let scale = |i: usize| {
-        let mean = mean_of(i, &|v| v);
-        let deviation = mean_of(i, &|v| (v - mean) * (v - mean)).sqrt();
-        // A feature that is the same everywhere can miss its own mean by a rounding error.
-        Scale { mean, deviation: if deviation > 1e-12 * mean.abs() { deviation } else { 1.0 } }
-    };
-    (0..features).map(scale).collect()
+impl Scale {
+    /// `None` if the values are too large or too close together for their deviation to be a number
+    /// above 0. A feature that is the same in every example is found by comparing, as its rounded mean
+    /// can differ from it: its deviation is 1, so that it is exactly 0 in each scaled row.
+    fn of(values: impl Iterator<Item = f64> + Clone) -> Option<Scale> {
+        let first = values.clone().next()?;
+        if values.clone().all(|v| v - first == 0.0) {
+            return Some(Scale { mean: first, deviation: 1.0 });
+        }
+        let mean_of = |values: &mut dyn Iterator<Item = f64>| {
+            let (sum, count) = values.fold((0.0, 0.0), |(sum, count), v| (sum + v, count + 1.0));
+            sum / count
+        };
+        let mean = mean_of(&mut values.clone());
+        let deviation = mean_of(&mut values.map(|v| (v - mean) * (v - mean))).sqrt();
+        (deviation.is_finite() && deviation > 0.0).then_some(Scale { mean, deviation })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// However many rows and however large the value, a feature that never changes is 0 when scaled;
+    /// the mean of 100,000 times 0.1 is not 0.1.
+    #[test]
+    fn a_constant_feature_scales_to_zero() {
+        for (value, count) in [(0.1, 100_000), (1.7e18, 1_001), (1.234_567_890_1e22, 1_001), (0.0, 3)] {
+            let values = std::iter::repeat_n(value, count);
+            assert_eq!(Scale::of(values), Some(Scale { mean: value, deviation: 1.0 }), "{value}");
+        }
+    }
+
+    #[test]
+    fn a_feature_that_changes_scales_to_deviation_one_or_is_refused() {
+        assert_eq!(Scale::of([1.0, 5.0].into_iter()), Some(Scale { mean: 3.0, deviation: 2.0 }));
+        for values in [[1e200, -1e200], [1e-170, 0.0], [1.7e308, 1.6e308]] {
+            assert_eq!(Scale::of(values.into_iter()), None, "{values:?}");
+        }
+    }
 }

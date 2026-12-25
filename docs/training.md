@@ -42,8 +42,9 @@ A JSON file. An unknown field is refused.
    weights are fitted on the vectors it gives. A text with no term of the vocabulary is left out, as
    the model refuses to score it.
 2. **Scale.** String and record features are put on one scale, mean 0 and standard deviation 1, for the
-   fit; the weights that are written are turned back to the features' own scale. A text's vector
-   already has norm 1.
+   fit; the weights that are written are turned back to the features' own scale. A feature that is the same in
+   every example gets the weight 0; one whose values are too large for a deviation is refused. A text's
+   vector already has norm 1.
 3. **Fit.** Logistic regression: the least mean log loss plus `l2 / 2` times the sum of the squared
    weights, the bias one of them. Gradient descent with Nesterov's momentum, until no part of the
    gradient is above 1e-6; a fit that doesn't get there is an error, not a model.
@@ -63,7 +64,7 @@ missing value.
 
 `--allow-real` trains on a dataset marked `synthetic: false`, on the terms of
 [`tot eval --allow-real`](evals.md#real-datasets). A text model's vocabulary holds words of the texts,
-so `--out` must be outside every git work tree and jj workspace too.
+so `--out` must be in a directory that exists, outside every git work tree and jj workspace too.
 
 ## Why its own solver
 
@@ -90,18 +91,3 @@ on the same dataset, features and penalty, at threshold 0 (2026-12-25, the comma
 They differ because the Python one doesn't penalize the bias and takes a fixed number of steps. A test
 (e2e) holds precision and recall to within 0.01 of the shipped model's and ROC AUC to within 0.001. The
 shipped model stays as it is. How long training takes: [T1 and T2](benchmarks.md#training).
-
-## Does training on text work?
-
-`datasets/moderation` is for evals, not training, so no model of it is kept. To see whether the method
-works, models were trained on parts of it and scored on the rest (2026-12-25, by a Python script with the
-same method: on the whole set its weights were within 5e-15 of `tot train`'s):
-
-| | Ordinary texts flagged, of 240 | Unwanted texts caught, of 160 |
-| --- | --- | --- |
-| `models/moderation.example.json`, a word list with weights set by hand | 20 | 107 |
-| Trained, on sentences it had not seen (5 folds) | 2 | 111 |
-| Trained, on families it had not seen (20 folds) | 9 | 75 |
-
-The last row is the nearest to real use: a training set needs many more kinds of spam and abuse than
-this one has.
