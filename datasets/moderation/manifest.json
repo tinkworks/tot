@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "name": "moderation",
+  "version": "1.0.0",
+  "description": "Synthetic issue and request bodies from strangers: spam and abuse, and ordinary ones, many of them terse, misspelled, angry or in a second language.",
+  "labels": [
+    "ordinary",
+    "unwanted"
+  ],
+  "provenance": {
+    "source": "tot generator tools/datasets/gen_moderation.py (seed tot-moderation-v1; hand-written templates, reserved hosts; no real text)",
+    "synthetic": true,
+    "license": "CC0-1.0",
+    "labeled_by": "author, by family: unwanted for spam and abuse, ordinary otherwise",
+    "created": "2026-12-25"
+  },
+  "examples": {
+    "file": "examples.jsonl",
+    "count": 400,
+    "id": "sha256:2a410a97e1fa7b4a8b340e687bd8b80b9e9ef1e6f07c21182f16717cd81045e6"
+  }
+}

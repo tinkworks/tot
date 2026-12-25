@@ -10,6 +10,7 @@ all: 10 examples, 5 positive, 5 negative
   precision:  0.666667
   recall:     0.800000
   F1:         0.727273
+  FP rate:    0.400000
   ROC AUC:    0.740000
   PR AUC:     0.816667
   Brier:      0.203957
@@ -31,6 +32,7 @@ slice source missing: 1 examples, 0 positive, 1 negative
   precision:  undefined
   recall:     undefined
   F1:         undefined
+  FP rate:    0.000000
   ROC AUC:    undefined
   PR AUC:     undefined
   Brier:      0.072329
@@ -52,6 +54,7 @@ slice source="code": 5 examples, 3 positive, 2 negative
   precision:  1.000000
   recall:     0.666667
   F1:         0.800000
+  FP rate:    0.000000
   ROC AUC:    0.833333
   PR AUC:     0.933333
   Brier:      0.164753
@@ -73,6 +76,7 @@ slice source="config": 4 examples, 2 positive, 2 negative
   precision:  0.500000
   recall:     1.000000
   F1:         0.666667
+  FP rate:    1.000000
   ROC AUC:    0.750000
   PR AUC:     0.875000
   Brier:      0.285868

@@ -297,6 +297,10 @@ input, and `fuzz/fuzz_targets/dataset_parse.rs` and `record_parse.rs` ([fuzzing.
   1.0.0: 24 hand-written records of red tests labeled `flake` or `real`, the example of a
   [dataset of records](#records), with a missing value in every field. It is a fixture, not
   training data: the example model `models/flaky-or-real.example.json` is written by hand.
+- [`datasets/moderation/`](../datasets/moderation/DATASHEET.md), version 1.0.0: 400 made-up issue
+  and request bodies in 20 families, `ordinary` or `unwanted`
+  ([#16](https://github.com/tinkworks/tot/issues/16)), with a datasheet. It is for evals, not
+  training. Its generator is `tools/datasets/gen_moderation.py`.
 
 ### Datasets built locally
 

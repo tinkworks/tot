@@ -1,7 +1,7 @@
 # Evals: metrics per model
 
 The metrics a decision model is judged by, from [#6](https://github.com/tinkworks/tot/issues/6):
-precision, recall and F1 at the model's threshold, ROC and precision–recall curves with their area,
+precision, recall, F1 and the false-positive rate at the model's threshold, ROC and precision–recall curves with their area,
 calibration (a reliability table and the Brier score), and the cost of the errors at the threshold.
 They are reported for one model on one dataset version, for all rows and per slice. The code is
 `tot_model::metrics` (`crates/tot-model/src/metrics.rs`); this page is the specification.
@@ -27,7 +27,11 @@ features are `tot_model::features` ([features.md](features.md)), scored through 
 [datasets.md](datasets.md#records)) each example's `record` is scored instead, through a
 `RecordModel` ([features.md](features.md#records)).
 
-- The model must read tot's string features (`features::fits`): any other is refused, saying why
+- A model whose `meta` names tot's text features ([features.md](features.md#text)) reads each
+  `input` as a text, through a `TextModel`, and no context key. A text it refuses (not UTF-8, or
+  no term of its vocabulary) has no margin, so it stops the eval with the example's id: a model is
+  reported only on a dataset it can read whole.
+- Any other model must read tot's string features (`features::fits`), or it is refused, saying why
   (another feature count, another name, no `features` tag). For a dataset of records it must have
   been trained on the dataset's schema and version (`record::fits`): any other is refused, naming
   the field that was added, removed, changed or moved. It is pinned to its own id, which the
@@ -110,11 +114,15 @@ With `TP`, `FP`, `TN`, `FN` the counts at the threshold, `P` the positives and `
 | precision | `TP / (TP + FP)` | nothing is predicted positive |
 | recall | `TP / P` | there is no positive |
 | F1 | `2·TP / (2·TP + FP + FN)` (the harmonic mean of the two, in counts) | `TP + FP + FN = 0`: no positive and nothing predicted positive |
+| false-positive rate | `FP / N` | there is no negative |
 | ROC AUC | below | there is no positive or no negative |
 | PR AUC | below | there is no positive |
 | Brier | mean of `(p - y)²`, `p = logistic(margin)`, `y` 1 for a positive | there are no rows |
 | cost total | `cost_fp·FP + cost_fn·FN` | — (present only when costs are given) |
 | cost per example | `total / rows` | there are no rows |
+
+The text report prints the false-positive rate as `FP rate`. The JSON report has no field for it, only
+the two counts it is made of (`confusion.false_positives`, `negatives`).
 
 F1 from counts is defined in cases where precision is not: with positives but nothing predicted
 positive it is 0.
@@ -381,10 +389,15 @@ compared with the old baseline.
 | precision | `precision` | higher | 0.01 |
 | recall | `recall` | higher | 0.01 |
 | F1 | `f1` | higher | 0.01 |
+| false-positive rate | `false_positive_rate` | lower | 0.01 |
 | ROC AUC | `roc_auc` | higher | 0.01 |
 | PR AUC | `pr_auc` | higher | 0.01 |
 | Brier score | `brier` | lower | 0.01 |
 | cost per example | `cost_per_example` | lower | 0 |
+
+Where there is no positive, as in a slice of harmless examples only, precision and F1 are not
+compared: they are 0 with a false positive and undefined without one, so the first false positive
+would read as an improvement. The false-positive rate judges such a slice.
 
 The tolerances are absolute differences. The rates, areas and the Brier score lie between 0 and 1,
 so 0.01 is one point. The cost is in whatever unit the baseline's costs use, so no default fits
@@ -422,3 +435,22 @@ and the `source` slice), so the gate always has a model to run on. The e2e tests
 build a small repository in a scratch directory. They check that an unchanged model and a better
 one pass, and that a worse one fails, naming each metric and both values. They check tolerances
 and their overrides, a changed threshold or dataset, and a model without a baseline.
+
+## The moderation eval
+
+[`datasets/moderation`](../datasets/moderation/DATASHEET.md)
+([#16](https://github.com/tinkworks/tot/issues/16)) holds made-up issues and requests from strangers:
+spam, abuse, and ordinary ones that are terse, misspelled, angry or in a second language. Its slices
+(`group`, `surface`, `source`) show who a model would wrongly turn away.
+
+```bash
+tot eval models/moderation.example.json datasets/moderation --positive unwanted \
+  --slice group --slice surface --slice source
+```
+
+No moderation model exists yet ([#15](https://github.com/tinkworks/tot/issues/15)).
+`models/moderation.example.json` is a word list with weights set by hand, a stand-in that gives the
+gate something to run on. Its `tolerances.json` sets `{"false_positive_rate": 0}`: one more
+ordinary text flagged, over all of them or in any slice, fails the gate, even if the model catches
+more spam. A model that replaces it should keep that tolerance. The e2e test
+`gate_fails_a_moderation_model_that_flags_more_ordinary_texts` checks it.

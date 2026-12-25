@@ -1,6 +1,6 @@
-//! Metrics for a binary decision model over scored rows: precision, recall and F1 at a threshold,
-//! ROC and PR curves with their AUC, a reliability table and the Brier score, and the cost of the
-//! errors at the threshold. Reported for all rows and per slice (a `meta` column), as text or
+//! Metrics for a binary decision model over scored rows: precision, recall, F1 and the
+//! false-positive rate at a threshold, ROC and PR curves with their AUC, a reliability table and the
+//! Brier score, and the cost of the errors at the threshold. Reported for all rows and per slice (a `meta` column), as text or
 //! JSON. The rules, ties and undefined cases included, are docs/evals.md.
 //!
 //! The input is one [`Row`] per example: the model's margin, the example's label and its `meta`.
@@ -166,6 +166,16 @@ pub struct Metrics {
     /// Present when the config gives costs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cost: Option<Cost>,
+}
+
+impl Metrics {
+    /// The share of the negatives predicted positive, `FP / negatives`: on a slice of ordinary
+    /// texts, how many the model would wrongly flag. `None` when there is no negative. Computed
+    /// from the counts, so the JSON report, which has them, has no field for it.
+    #[must_use]
+    pub fn false_positive_rate(&self) -> Option<f64> {
+        ratio(self.confusion.false_positives, self.negatives)
+    }
 }
 
 /// Counts at the threshold.
@@ -497,6 +507,7 @@ fn text_metrics(out: &mut String, name: &str, m: &Metrics) {
     let _ = writeln!(out, "  precision:  {}", num(m.precision));
     let _ = writeln!(out, "  recall:     {}", num(m.recall));
     let _ = writeln!(out, "  F1:         {}", num(m.f1));
+    let _ = writeln!(out, "  FP rate:    {}", num(m.false_positive_rate()));
     let _ = writeln!(out, "  ROC AUC:    {}", num(m.roc.auc));
     let _ = writeln!(out, "  PR AUC:     {}", num(m.pr.auc));
     let _ = writeln!(out, "  Brier:      {}", num(m.calibration.brier));

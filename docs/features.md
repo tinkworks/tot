@@ -361,6 +361,11 @@ each one hash lookup in the vocabulary. The vocabulary is at most 32,768 terms
 contribution per term. A hostile model file cannot slow the lookups: they use the standard
 library's randomly keyed hash. [X1](benchmarks.md#text-features) gives the time for a 2 KiB body.
 
+### Evaluation
+
+`tot eval` and `tot gate` score a dataset's `input`s with a text model, chosen by its `features` tag
+([evals.md](evals.md#tot-eval)).
+
 ### Training
 
 `apps/tot/examples/extract_text_features.rs` prints what a trainer reads, from this code:

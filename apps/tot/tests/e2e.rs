@@ -1610,6 +1610,114 @@ fn secret_model_eval_reproduces_the_baseline() {
     assert_eq!(printed, baseline["report"], "tot eval reproduces the committed baseline report");
 }
 
+/// The committed moderation dataset (#16) loads against its own pin, is synthetic, has 20 examples
+/// in each family, each family in one group and under one label, names only hosts nobody can
+/// register, and has a datasheet that names its id and every family.
+#[test]
+fn moderation_dataset_loads_and_has_a_datasheet() {
+    use std::collections::{BTreeMap, BTreeSet};
+    use tot_core::dataset::{Limits, Manifest, load};
+    let parsed = Manifest::parse(&repo_file("datasets/moderation/manifest.json"), &Limits::default()).expect("manifest parses");
+    assert!(parsed.provenance.synthetic, "committed datasets are synthetic");
+    assert_eq!(parsed.labels, ["ordinary", "unwanted"]);
+    let pin = parsed.examples.id;
+    let ds = load(&committed_dataset("datasets/moderation"), Some(&pin), &Limits::default()).expect("loads against its own pin");
+
+    let mut families = BTreeMap::<&str, usize>::new();
+    let mut kinds = BTreeSet::new();
+    for ex in ds.examples() {
+        assert_eq!(ex.meta.keys().collect::<Vec<_>>(), ["group", "source", "surface"], "{}", ex.id);
+        *families.entry(&ex.meta["source"]).or_default() += 1;
+        kinds.insert((ex.meta["source"].as_str(), ex.meta["group"].as_str(), ex.label.as_str()));
+        assert!(matches!(ex.meta["surface"].as_str(), "issue" | "request"), "{}", ex.id);
+        let text = ex.input.as_deref().expect("a text");
+        for host in tot_model::text::terms(text.as_bytes()).expect("utf-8").counts().keys().filter_map(|t| t.strip_prefix("h:")) {
+            assert!(host.ends_with(".example") || host.ends_with(".invalid"), "{}: {host} could be real", ex.id);
+        }
+    }
+    assert_eq!(families.len(), 20);
+    assert!(families.values().all(|n| *n == 20), "{families:?}");
+    assert_eq!(kinds.len(), 20, "each family has one group and one label: {kinds:?}");
+    for (family, group, label) in kinds {
+        assert_eq!(label == "ordinary", matches!(group, "newcomer" | "regular"), "{family}");
+    }
+    let datasheet = repo_file("datasets/moderation/DATASHEET.md");
+    assert!(datasheet.contains(&pin), "the datasheet names the version id");
+    for family in families.keys() {
+        assert!(datasheet.contains(&format!("| `{family}` |")), "the datasheet describes {family}");
+    }
+}
+
+/// The committed moderation model, its baseline and the dataset, in a scratch repository. Returns
+/// the model's path.
+fn moderation_repo(tmp: &tot_testkit::Scratch) -> std::path::PathBuf {
+    let files = [
+        "datasets/moderation/examples.jsonl",
+        "datasets/moderation/manifest.json",
+        "models/moderation.example.json",
+        "models/moderation.example.json.eval/baseline.json",
+        "models/moderation.example.json.eval/tolerances.json",
+    ];
+    for file in files {
+        let to = tmp.join(file);
+        std::fs::create_dir_all(to.parent().expect("a parent")).expect("mkdir");
+        std::fs::write(to, repo_file(file)).expect("copy");
+    }
+    tmp.join("models/moderation.example.json")
+}
+
+/// A moderation model that starts to flag more ordinary texts fails the gate (#16), naming the
+/// false-positive rate for all of them and for the slices it hurts, although it catches more spam.
+#[test]
+fn gate_fails_a_moderation_model_that_flags_more_ordinary_texts() {
+    let tmp = tot_testkit::Scratch::new("e2e-gate-moderation");
+    let model = moderation_repo(&tmp);
+    let out = tot_gate(tmp.path());
+    assert!(out.status.success(), "the committed model passes: {}", gate_output(&out));
+    assert!(gate_output(&out).contains("gate: 1 model with a baseline, 0 failed"), "{}", gate_output(&out));
+
+    // Now a polite word counts as spam. Newcomers use it most.
+    set_weight(&model, "w:please", 6.0);
+    let out = tot_gate(tmp.path());
+    let text = gate_output(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    for scope in ["(all)", "(slice group=\"newcomer\")", "(slice source=\"non_native\")"] {
+        assert!(text.contains(&format!("  worse: false_positive_rate {scope}: ")), "{scope}: {text}");
+    }
+    assert!(text.contains("  better: recall (all): "), "it catches more: {text}");
+}
+
+/// One more ordinary text flagged fails, however small its share: the tolerance is 0.
+#[test]
+fn gate_allows_a_moderation_model_no_extra_false_positive() {
+    let tmp = tot_testkit::Scratch::new("e2e-gate-moderation-one");
+    moderation_repo(&tmp);
+    // The baseline had one false positive fewer: 1 of 240 is under the default tolerance of 0.01.
+    edit_json(&tmp.join("models/moderation.example.json.eval/baseline.json"), |v| {
+        let c = &mut v["report"]["all"]["confusion"];
+        let (fp, tn) = (c["false_positives"].as_u64().expect("fp"), c["true_negatives"].as_u64().expect("tn"));
+        c["false_positives"] = (fp - 1).into();
+        c["true_negatives"] = (tn + 1).into();
+    });
+    let out = tot_gate(tmp.path());
+    let text = gate_output(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert_eq!(text.matches("  worse: ").count(), 1, "{text}");
+    assert!(text.contains("  worse: false_positive_rate (all): ") && text.contains("(tolerance 0)"), "{text}");
+}
+
+/// A text the model has no term for is never scored: the eval stops and names it.
+#[test]
+fn eval_refuses_a_text_the_model_cannot_read() {
+    let tmp = tot_testkit::Scratch::new("e2e-eval-text-unread");
+    let ds = eval_dataset(tmp.path(), "{\"id\":\"odd\",\"input\":\"zzz\",\"label\":\"secret\"}\n");
+    let model = repo_root().join("models/moderation.example.json");
+    let out = tot_eval(&[model.to_str().expect("utf-8 path"), &ds, "--positive", "secret"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("example \"odd\"") && stderr.contains("no term of the model's vocabulary"), "{stderr}");
+}
+
 /// The published secret-model numbers (docs/benchmarks.md S1: p50 3.17 µs, 94 k/s on
 /// m3max-shared) must not silently rot by an order of magnitude. This test runs in the
 /// unoptimized test profile (local debug p50 about 41 µs and 10 k/s, 2026-12-21, the debug
