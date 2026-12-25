@@ -2574,6 +2574,68 @@ fn train_on_a_real_dataset_writes_only_outside_a_work_tree() {
     assert!(outside.exists());
 }
 
+// `tot holdout` (docs/evals.md, "The time split").
+
+/// 60 strings a day apart, newest first: a secret-looking one named `password` every other day.
+fn timed_lines() -> String {
+    let line = |day: i32| {
+        let (label, name) = if day % 2 == 0 { ("secret", "password") } else { ("not_secret", "title") };
+        let (time, kind) = (format!("2026-{:02}-{:02}", day / 28 + 1, day % 28 + 1), if day % 4 < 2 { "a" } else { "b" });
+        let meta = serde_json::json!({"name": name, "time": time, "kind": kind});
+        format!("{}\n", serde_json::json!({"id": format!("d{day}"), "input": "correct horse", "label": label, "meta": meta}))
+    };
+    (0..60).rev().map(line).collect()
+}
+
+fn tot_holdout(args: &[&str]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_tot")).current_dir(repo_root()).arg("holdout").args(args).output().expect("tot holdout")
+}
+
+/// Both kinds of model learn the older part and are right on the newest, beside the baseline; the
+/// report is per slice too, and the same each time.
+#[test]
+fn holdout_compares_recipes_with_the_baseline_on_the_newest_examples() {
+    let tmp = tot_testkit::Scratch::new("e2e-holdout");
+    let dataset = eval_dataset(&tmp.join("timed"), &timed_lines());
+    let (linear, trees) = ("models/recipes/secret.json", "models/recipes/secret-trees.json");
+    let args = [&dataset, "--by", "time", "--recipe", linear, "--recipe", trees, "--slice", "kind", "--share", "0.25"];
+    let out = tot_holdout(&args);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(said.contains("trained on the 45 older examples, scored on the 15 newest by \"time\""), "{said}");
+    let all = said.split("\n\n").find(|part| part.starts_with("all: 15 held out")).expect("all");
+    let first = |name: &str| all.lines().find(|l| l.ends_with(name)).and_then(|l| l.split_whitespace().next()).expect("a row");
+    // The older 45 days hold 23 secrets, the newest 15 hold 7.
+    assert_eq!([first("baseline"), first(linear), first(trees)], ["46.7%", "100.0%", "100.0%"], "{said}");
+    assert!(said.contains("kind=\"a\": ") && said.contains("kind=\"b\": ") && said.contains("reliability"), "{said}");
+    assert_eq!(out.stdout, tot_holdout(&args).stdout);
+}
+
+#[test]
+fn holdout_refuses_what_it_cannot_split_or_show() {
+    let tmp = scratch_outside_work_trees("holdout-refuses");
+    let timed = eval_dataset(&tmp.join("timed"), &timed_lines());
+    let real = eval_dataset_marked(&tmp.join("real"), &real_lines(), false);
+    let recipe = "models/recipes/secret.json";
+    let other = tmp.join("other.json");
+    std::fs::write(&other, repo_file(recipe).replace("\"positive\": \"secret\"", "\"positive\": \"not_secret\"")).expect("write recipe");
+    let other = other.to_str().expect("utf-8 path");
+    for (args, why) in [
+        (&[&*timed, "--by", "when", "--recipe", recipe][..], "example \"d59\" has no \"when\" in its meta"),
+        (&[&*timed, "--by", "time", "--recipe", recipe, "--share", "1"], "--share must be above 0 and below 1"),
+        (&[&*timed, "--by", "time", "--recipe", recipe, "--agree", "90"], "--agree must be above 0 and at most 1"),
+        (&[&*timed, "--by", "time", "--recipe", recipe, "--share", "0.99"], "examples labeled otherwise among the 1 older"),
+        (&[&*timed, "--by", "time", "--recipe", recipe, "--recipe", other], "don't all have the positive label"),
+        (&[&*real, "--by", "source", "--recipe", recipe], "not marked synthetic"),
+        (&[&*real, "--by", "source", "--recipe", recipe, "--allow-real", "--slice", "name"], "a context key's values"),
+    ] {
+        let out = tot_holdout(args);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && err.contains(why), "{args:?}: {err}");
+        assert_no_real_text(&out);
+    }
+}
+
 // `tot plan`: which checks to run for a trust level and a budget (docs/policy.md). The committed
 // example policy has one measured check and two placeholders; these are the example runs the docs show.
 

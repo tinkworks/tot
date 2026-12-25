@@ -126,13 +126,19 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Refuses to slice a dataset that is not synthetic by a context key.
+pub(crate) fn refuse_context_slices(slices: &[String]) -> anyhow::Result<()> {
+    if let Some(key) = slices.iter().find(|s| CONTEXT_KEYS.contains(&s.as_str())) {
+        bail!("--slice {key}: a context key's values are the examples' text, which is not printed for a dataset that is not synthetic");
+    }
+    Ok(())
+}
+
 /// What `--allow-real` doesn't allow with a dataset that is not synthetic: a context key's values
 /// are an example's text, and a saved report, written next to the model, would name data from
 /// outside the repository in a file inside one.
 fn refuse_for_real(a: &Args) -> anyhow::Result<()> {
-    if let Some(key) = a.slices.iter().find(|s| CONTEXT_KEYS.contains(&s.as_str())) {
-        bail!("--slice {key}: a context key's values are the examples' text, which is not printed for a dataset that is not synthetic");
-    }
+    refuse_context_slices(&a.slices)?;
     if a.save || a.accept {
         bail!("--save and --accept are refused for a dataset that is not synthetic: write the report with --out, outside the repository");
     }

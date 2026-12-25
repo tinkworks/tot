@@ -67,7 +67,8 @@ platform: one thread, sums in a fixed order, and tot's own `exp` and `ln`. CI ch
 a linear and a tree model on each platform it tests.
 
 It prints how many of its own examples the model gets right. That says it learned them, not that it is
-good: evaluate it on a dataset it was not trained on.
+good: evaluate it on a dataset it was not trained on, or its
+recipe on the newest part of this one ([`tot holdout`](evals.md#the-time-split)).
 
 A linear record model needs a default for every field of the schema, since it can't score a missing
 value. A tree model doesn't.

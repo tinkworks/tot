@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, bail, ensure};
 use fit::{Fit, Rows};
 use serde::{Deserialize, Serialize};
-use tot_core::dataset::{self, Dataset};
+use tot_core::dataset::{self, Dataset, Example};
 use tot_model::math::ln;
 use tot_model::{EvalError, features, record, text};
 
@@ -52,17 +52,17 @@ pub(crate) struct Args {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Recipe {
+pub(crate) struct Recipe {
     format: u32,
     /// The tag of the features to read (`tot-string-features-v2`, `tot-text-features-v1`, or the
     /// record schema's): one of another version is refused.
     features: String,
     /// The label a higher score stands for; every other label is negative.
-    positive: String,
+    pub(crate) positive: String,
     /// The id of the dataset the recipe is for; another is refused.
     dataset: Option<String>,
     #[serde(default)]
-    margin_threshold: f64,
+    pub(crate) margin_threshold: f64,
     /// The kind of model: this, or `trees`.
     linear: Option<Linear>,
     trees: Option<boost::Settings>,
@@ -87,6 +87,21 @@ struct Vocabulary {
 }
 
 impl Recipe {
+    /// The recipe in the file at `path`, if it is for `ds`.
+    pub(crate) fn read_for(ds: &Dataset, path: &Path) -> anyhow::Result<Recipe> {
+        let recipe = Recipe::read(path).and_then(|r| r.check(ds).map(|()| r));
+        recipe.with_context(|| format!("recipe {}", path.display()))
+    }
+
+    fn check(&self, ds: &Dataset) -> anyhow::Result<()> {
+        if let Some(id) = self.dataset.as_deref().filter(|id| *id != ds.id()) {
+            bail!("the recipe is for the dataset {id}, not {}", ds.id());
+        }
+        let labels = &ds.manifest().labels;
+        ensure!(labels.contains(&self.positive), "positive {:?} is not one of the dataset's labels: {}", self.positive, labels.join(", "));
+        Ok(())
+    }
+
     fn read(path: &Path) -> anyhow::Result<Recipe> {
         let mut bytes = Vec::new();
         std::fs::File::open(path)?.take(MAX_RECIPE + 1).read_to_end(&mut bytes)?;
@@ -121,7 +136,7 @@ impl Recipe {
 
 /// A model file (docs/model-format.md), as it is written.
 #[derive(Serialize)]
-struct ModelFile {
+pub(crate) struct ModelFile {
     format: u32,
     features: usize,
     input_precision: &'static str,
@@ -178,33 +193,31 @@ impl ModelFile {
         }
     }
 
-    fn to_json(&self) -> anyhow::Result<Vec<u8>> {
+    pub(crate) fn to_json(&self) -> anyhow::Result<Vec<u8>> {
         let mut out = serde_json::to_vec_pretty(self)?;
         out.push(b'\n');
         Ok(out)
     }
 }
 
+/// An example, and the line it is on.
+pub(crate) type Numbered<'a> = (usize, &'a Example);
+
 /// The bytes of an example that a string or text model reads.
-fn input(ex: &dataset::Example) -> &[u8] {
+fn input(ex: &Example) -> &[u8] {
     ex.input.as_deref().unwrap_or_default().as_bytes()
 }
 
 pub(crate) fn run(a: Args) -> anyhow::Result<()> {
-    let recipe = Recipe::read(&a.recipe).with_context(|| format!("recipe {}", a.recipe.display()))?;
     let ds = eval::load_dataset(&a.dataset, a.allow_real)?;
-    if let Some(id) = recipe.dataset.as_deref().filter(|id| *id != ds.id()) {
-        bail!("the recipe is for the dataset {id}, and {} is {}", a.dataset.display(), ds.id());
-    }
+    let recipe = Recipe::read_for(&ds, &a.recipe)?;
     if !ds.manifest().provenance.synthetic {
         let dir = a.out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
         dataset::check_outside_repositories(dir)
             .with_context(|| format!("--out {}: a model of a dataset that is not synthetic may hold words of it, so it goes only in a directory that exists, outside every repository", a.out.display()))?;
     }
-    let labels = &ds.manifest().labels;
-    ensure!(labels.contains(&recipe.positive), "positive {:?} is not one of the dataset's labels: {}", recipe.positive, labels.join(", "));
-
-    let (model, took, left_out) = train(&recipe, &ds)?;
+    let lines: Vec<Numbered<'_>> = (1..).zip(ds.examples()).collect();
+    let (model, took, left_out) = train(&recipe, &ds, &lines)?;
     let bytes = model.to_json()?;
     let fitted = eval::model_from(&bytes, "the trained model", &ds)?;
     let right = right(&fitted, &recipe, &ds)?;
@@ -229,11 +242,11 @@ fn right(model: &Fitted, recipe: &Recipe, ds: &Dataset) -> anyhow::Result<usize>
     Ok(right)
 }
 
-/// The trained model, what its fit took, and how many examples it left out.
-fn train(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, String, usize)> {
+/// The model trained on `lines` of the dataset, what its fit took, and how many of them it left out.
+pub(crate) fn train(recipe: &Recipe, ds: &Dataset, lines: &[Numbered<'_>]) -> anyhow::Result<(ModelFile, String, usize)> {
     let schema = ds.manifest().schema.as_ref();
     if let (text::TAG, None) = (recipe.features.as_str(), schema) {
-        return train_text(recipe, ds);
+        return train_text(recipe, ds, lines);
     }
     let (names, meta) = match schema {
         Some(schema) => (record::feature_names(schema), record::meta(schema)),
@@ -250,18 +263,18 @@ fn train(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, String, us
         bail!("the field {:?} has no default, and a linear model can't score a record without it", field.name());
     }
 
-    let mut rows = Vec::with_capacity(ds.examples().len());
-    for (line, ex) in (1..).zip(ds.examples()) {
+    let mut rows = Vec::with_capacity(lines.len());
+    for (line, ex) in lines {
         rows.push(match schema {
             Some(schema) => {
                 let empty = record::Record::new();
                 let found = record::extract(schema, ex.record.as_ref().unwrap_or(&empty));
-                found.with_context(|| eval::name_of(ds, line, ex))?.values().to_vec()
+                found.with_context(|| eval::name_of(ds, *line, ex))?.values().to_vec()
             }
             None => features::extract(input(ex), &eval::context(&ex.meta)).values().to_vec(),
         });
     }
-    let positive: Vec<bool> = ds.examples().iter().map(|ex| ex.label == recipe.positive).collect();
+    let positive: Vec<bool> = lines.iter().map(|(_, ex)| ex.label == recipe.positive).collect();
     check_labels(recipe, &positive)?;
     let mut model = ModelFile::new(recipe, ds, names, meta);
     if let Some(settings) = &recipe.trees {
@@ -295,11 +308,11 @@ fn train(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, String, us
 /// Trains on the vectors that the model being trained gives: its vocabulary and IDFs come first, in
 /// a model with weights of 0. A text with no term of the vocabulary, which the model refuses to
 /// score, is left out.
-fn train_text(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, String, usize)> {
+fn train_text(recipe: &Recipe, ds: &Dataset, lines: &[Numbered<'_>]) -> anyhow::Result<(ModelFile, String, usize)> {
     let Some(vocabulary) = &recipe.text else { bail!("text features need the recipe to say how the vocabulary is chosen (text)") };
     let mut texts: BTreeMap<String, u32> = BTreeMap::new();
-    for (line, ex) in (1..).zip(ds.examples()) {
-        let terms = text::terms(input(ex)).with_context(|| eval::name_of(ds, line, ex))?;
+    for (line, ex) in lines {
+        let terms = text::terms(input(ex)).with_context(|| eval::name_of(ds, *line, ex))?;
         for term in terms.counts().keys() {
             // Not `entry`, which would need a copy of every term of every text.
             match texts.get_mut(term) {
@@ -314,7 +327,7 @@ fn train_text(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, Strin
     terms.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
     terms.truncate(vocabulary.max_terms);
     terms.sort_unstable();
-    let count = ds.examples().len() as f64;
+    let count = lines.len() as f64;
     let idf = terms.iter().map(|(_, n)| 1.0 + ln((1.0 + count) / (1.0 + f64::from(*n)))).collect();
     let names = terms.into_iter().map(|(term, _)| term).collect();
     let mut model = ModelFile::new(recipe, ds, names, BTreeMap::from([(text::META_KEY.to_owned(), text::TAG.to_owned())]));
@@ -325,8 +338,8 @@ fn train_text(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, Strin
         bail!("a model of text features was read as one of others");
     };
     let (mut rows, mut positive) = (Rows::default(), Vec::new());
-    for (line, ex) in (1..).zip(ds.examples()) {
-        let x = untrained.extract(input(ex)).with_context(|| eval::name_of(ds, line, ex))?;
+    for (line, ex) in lines {
+        let x = untrained.extract(input(ex)).with_context(|| eval::name_of(ds, *line, ex))?;
         if x.matched() > 0 {
             rows.push(x.values().iter().copied());
             positive.push(ex.label == recipe.positive);
@@ -335,7 +348,7 @@ fn train_text(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, Strin
     check_labels(recipe, &positive)?;
     let Fit { bias, weights, steps } = solve(recipe, &rows, &positive, model.features)?;
     model.model = Body::Linear(Line { bias, weights });
-    Ok((model, format!("{steps} steps"), ds.examples().len().saturating_sub(positive.len())))
+    Ok((model, format!("{steps} steps"), lines.len().saturating_sub(positive.len())))
 }
 
 fn check_labels(recipe: &Recipe, positive: &[bool]) -> anyhow::Result<()> {
