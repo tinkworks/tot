@@ -27,7 +27,9 @@ Every implementation follows two rules:
 
 - **Deterministic.** The same model and input give the same decision, bit for bit, on every
   platform: no clock, no randomness, no state between calls, one fixed order of addition, no fused
-  multiply-add.
+  multiply-add. That is the rule for linear and tree models, the only kinds there are today. An
+  embedding or language model will give the same decision on one machine and build
+  ([decision 0002](decisions/0002-language-models.md)).
 - **Never panics.** An input the model cannot decide is an `EvalError`: a wrong number of
   features, an infinity (or, under `input_precision` `"f32"`, a value that rounds to one), a
   missing value given to a linear model, or a margin that overflows.
@@ -61,6 +63,10 @@ The explanation keeps every term; nothing is dropped or rounded.
   node, feature, threshold, the input's value as compared, and the side it went), then the leaf it
   ended at and the leaf's value. The base score plus each tree's leaf value, in tree order, is the
   margin.
+
+- **Retrieval** (not built yet, [decision 0002](decisions/0002-language-models.md)): a decision made
+  with retrieval will also show the past decisions it used and the similarity of each to the input.
+  They can hold private text, which tot's rules keep out of logs.
 
 Feature names are the file's `feature_names`, by index (`LoadedModel::feature_name`).
 
@@ -100,6 +106,9 @@ line before it reads the next.
 ```bash
 echo '{"id":"a1","input":"hunter2","meta":{"name":"password"}}' | tot score models/secret.json --drivers 3
 ```
+
+`--kind linear --kind trees` refuses a model of any other kind
+([model-format.md](model-format.md#asking-for-a-kind)).
 
 An input has `input` (the text) or, for a record model, `record`, and optionally `id` and `meta`. With
 a string model `meta` gives the context (`name`, `prefix`, `path`, `surrounding`,

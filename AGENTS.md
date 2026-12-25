@@ -1,15 +1,22 @@
 # tot
 
-This or that: small, fast decision models in Rust that classify, score and detect. No LLMs.
+This or that: small, fast decision models in Rust that classify, score, detect and choose among given
+options. They never write free text.
 
 Small decision models: datasets, model files, recipes, evals. It owns the secret-vs-not
 dataset and models erk uses (#33). Thresholds: open (#13). First model ships; more open.
 
 Never break:
 
-- Never an LLM; never generates text or acts. Classify, score, detect only.
-- Every decision is explainable: features, score, threshold.
-- CPU inference in Rust, no Python; same input, same answer everywhere.
+- Never writes free text as an answer; never acts. A small open language model may read the input,
+  and only picks among given options or scores them (`docs/decisions/0002-language-models.md`).
+- A caller can name the model kinds it allows, and tot refuses any other.
+- Every decision is explainable: features, score, threshold; with retrieval, also the past decisions
+  used and their similarity.
+- CPU inference and the daily path in Rust, no Python. Training may use other tools until a Rust
+  trainer exists.
+- Same input, same answer: everywhere for linear and tree models; for embeddings and language models
+  on one machine and build, and the eval reports the differences between CPUs.
 - Hosted mek's anti-abuse weights and thresholds never enter this repo.
 - Evals are versioned and gate CI. Parsers never panic on bad input and are fuzzed.
 - No secret or real user data in datasets, tests or logs.

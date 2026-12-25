@@ -395,6 +395,14 @@ the version.
   `bit_exact` tests.
 - The `text_features` fuzz target ([fuzzing.md](fuzzing.md)).
 
+## Embeddings
+
+Not built yet ([#155](https://github.com/tinkworks/tot/issues/155)). Every feature set above is
+computed by rules, with the same bits everywhere. An embedding comes from a model that reads the text,
+which [decision 0002](decisions/0002-language-models.md) allows: it runs in Rust, gives the same
+vector on one machine and build, and its features are named by the hash of the model that made them
+and a version that covers its tokenizer too. The feature sets above don't change.
+
 ## Not here
 
 The command that loads a dataset and a model and reports the metrics is `tot eval`
