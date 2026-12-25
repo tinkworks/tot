@@ -61,6 +61,9 @@ How CI is laid out, what a red main means and how to forward-fix it.
   more than its tolerance fails, and so does a threshold or dataset changed without a new
   baseline. It runs when the Rust jobs do. Models, baselines and datasets are Rust paths in
   `ci-verdict.toml`. The evals take a fraction of a second; building `tot` is the rest.
+  On a pull request its last step, `scripts/ci/secret-speed.sh`, compares the secret classifier's speed
+  with main's and writes the answer in the run's summary. It only reports
+  ([benchmarks.md](benchmarks.md#what-catches-a-slowdown)).
 - **`cross`** lints the macOS and Windows code and runs the loom tests. `lint` and `test` decide when a
   pull request is done, so what needs neither's build runs beside them.
 - **`semver`** gets a runner only once a crate has a release. `static` looks that up, so from then on

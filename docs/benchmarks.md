@@ -133,14 +133,27 @@ cold start did not change (2.95 ms and 2.94 ms, 40 runs each in turn), so S2 is 
 | S2 | `secret.json`: cold start (process launch, model load, one decision) | 2.66 ms | — | — | 2.0 MiB | 5 (2.42 ms–2.74 ms) | 4.8–6.6 | 2026-12-21 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
 | S3 | `secret.json`: p50 latency of `classify(candidate, context)` (erk seam: context map + features + linear model, warm) | 1.54 µs | 17 µs | 338 k/s (263 k/s–393 k/s) | 6.5 MiB | 5 (1.33 µs–1.67 µs) | 23.7–25.0 | 2026-12-25 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
 
-A regression in S1 fails CI: `secret_model_decision_latency_stays_within_the_published_tolerance`
-in `apps/tot/tests/e2e.rs` measures 20,000 warm decisions in the unoptimized test profile and
-requires p50 under 100 µs and throughput at least 4 k/s. That is deliberately loose against the
-published release row S1 (about 6x the local debug measurement of 18 µs and 26 k/s, and 70x to 80x
-the release number) so
-shared CI runners do not flake, while a 10x regression still fails; the tolerance is stated in
-the test. S3 is the same decision path plus the library-adapter mapping and is reported for
-#12; it is expected to stay in the low-microsecond range with S1.
+### What catches a slowdown
+
+Two checks, one coarse and one fine:
+
+- **A slowdown of about 6x or more fails CI.**
+  `secret_model_decision_latency_stays_within_the_published_tolerance` in `apps/tot/tests/e2e.rs`
+  measures 20,000 warm decisions in the unoptimized test profile and requires p50 under 100 µs and
+  throughput at least 4 k/s. That is about 6x the local debug measurement of 18 µs and 26 k/s, and
+  70x to 80x the release row S1, so shared CI runners do not flake. It compares with fixed numbers,
+  not with main, so a smaller slowdown passes.
+- **A smaller one is reported, and fails nothing.** On a pull request, `scripts/ci/secret-speed.sh`
+  (a step of the `eval` job) builds the release `bench_secret` of the merge and of main and runs each
+  eight times, in turn on one runner. `perf-report compare` then says for the p50, the p99, the
+  throughput and the allocations per decision whether the change is FASTER, SLOWER, no real
+  difference or can't tell. It names a difference of 2% or more that is also larger than main's own
+  noise, and says CAN'T TELL when the noise could hide one of more than 5%. Allocations are a count over one pass of the
+  dataset: they don't move with the machine. The answer is in the run's summary, with the machine and
+  the date. Run it by hand with `scripts/ci/secret-speed.sh origin/main`.
+
+S3 is the same decision path as S1 plus the library-adapter mapping and is reported for #12; it is
+expected to stay in the low-microsecond range with S1. Neither check runs it.
 
 ## Text features
 
