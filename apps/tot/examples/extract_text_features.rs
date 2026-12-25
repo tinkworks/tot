@@ -9,6 +9,9 @@
 //! cargo run -q -p tot --example extract_text_features -- vectors <model.json> <dataset> > vectors.jsonl
 //! ```
 //!
+//! Each vector names the model file it is for (`model`, the file's id), so that a trainer can refuse
+//! those of another one. `tools/train/text/train.py` is that trainer.
+//!
 //! A text that is not UTF-8 stops the run, naming the example: the model refuses it, so it cannot
 //! be trained on. A vector with `matched` 0 is printed with no values; the model refuses to score
 //! such a text, so a trainer drops it.
@@ -49,7 +52,7 @@ fn main() -> anyhow::Result<()> {
                 let x = model.extract(ex.input.as_deref().unwrap_or_default().as_bytes()).with_context(|| format!("example {}", ex.id))?;
                 let values: Vec<(usize, f64)> = x.values().iter().copied().enumerate().filter(|(_, v)| *v != 0.0).collect();
                 let row = serde_json::json!({
-                    "id": ex.id, "label": ex.label, "dataset": ds.id(), "feature_tag": TAG,
+                    "id": ex.id, "label": ex.label, "dataset": ds.id(), "feature_tag": TAG, "model": pin.to_string(),
                     "truncated": x.truncated(), "matched": x.matched(), "values": values,
                 });
                 println!("{}", serde_json::to_string(&row)?);

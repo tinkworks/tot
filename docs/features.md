@@ -372,11 +372,33 @@ score, and on average over them a lookup meets at most about one other term.
 
 `apps/tot/examples/extract_text_features.rs` prints what a trainer reads, from this code:
 `terms <dataset>` every term of every text with its count, and `vectors <model.json> <dataset>`
-each text's vector under a model file's vocabulary and IDFs. A trainer picks the vocabulary and
-IDFs from the first, writes them in a model file, fits the weights on the second and writes them
-in the same file, so it trains on the bits the model is scored on. A text that is not UTF-8 stops
-the run, naming the example; a vector with `matched` 0 has to be dropped, as the model refuses to
-score it. No trainer or text model is in the repository yet ([#15](https://github.com/tinkworks/tot/issues/15)).
+each text's vector under a model file's vocabulary and IDFs. `tools/train/text/train.py` picks the
+vocabulary and IDFs from the first, writes them in a model file with no weights, fits the weights on
+the second and writes the file with them, so it trains on the bits the model is scored on:
+
+```bash
+cargo build -q --release --locked -p tot --example extract_text_features
+target/release/examples/extract_text_features terms DATASET > terms.jsonl
+python3 -I tools/train/text/train.py vocabulary terms.jsonl untrained.json
+target/release/examples/extract_text_features vectors untrained.json DATASET > vectors.jsonl
+python3 -I tools/train/text/train.py weights vectors.jsonl untrained.json MODEL.json --positive LABEL
+```
+
+- **Vocabulary**: the terms that are in the most texts, at most 32,768 (`--max-terms`), each in at
+  least 2 (`--min-texts`). The IDF is `ln((1 + texts) / (1 + texts with the term)) + 1`.
+- **Weights**: logistic regression with an L2 penalty (`--l2`, 0.001 unless given) on the weights and
+  the bias, fitted until no part of the gradient is above 1e-6. The threshold is a margin of 0.
+- The same rows give the same bytes on every platform, and the script needs only Python's standard
+  library. 400 short texts with 16,484 terms take 3.4 s (2026-12-25, `m3max-shared`, the second
+  `train.py` command on `datasets/moderation`).
+- A text that is not UTF-8 stops the run, naming the example. A vector with `matched` 0 is left out, as
+  the model refuses to score it. Rows of another dataset, or with the vectors of another model file, are
+  refused.
+
+`scripts/ci/check-generated.sh` trains a model on `datasets/moderation` and fails if Rust gives it
+other vectors, another id or other answers than the trainer had; `scripts/ci/train-text.test.sh`
+tests the trainer alone. No text model is in the repository yet: `datasets/moderation` is for evals,
+not training ([#15](https://github.com/tinkworks/tot/issues/15)).
 
 ### Versions and tests
 
