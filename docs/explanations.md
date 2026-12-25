@@ -71,8 +71,9 @@ Feature names are the file's `feature_names`, by index (`LoadedModel::feature_na
 - **Linear:** each feature with a nonzero contribution, by the contribution's size (its absolute
   value), with its signed contribution.
 - **Trees:** each feature tested on the paths taken, by how many splits tested it. Trees store no
-  value on internal nodes, so an exact per-feature share of the margin (Saabas or SHAP) is not
-  available; a split count is exact and cheap.
+  value on internal nodes, so this ranks by split count, which is exact and cheap. `Classifier` divides
+  the margin among the features instead, with a value it works out for each node
+  ([classifier-api.md](classifier-api.md)).
 
 Ties go to the lower feature index, so the ranking is deterministic.
 

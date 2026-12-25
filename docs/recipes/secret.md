@@ -75,7 +75,8 @@ has numbers for that. erk's own corpus and eval
 
 **On strings from real repositories the shipped model does much worse than on its own data.** Trees
 trained on real and synthetic examples together do best at erk's threshold: they find almost as many
-secrets as the shipped model and keep 50.1% of the harmless strings, not 88.8%. None is near the targets of
+secrets as the shipped model and keep 50.1% of the harmless strings, not 88.8%. **But they lose private
+keys**, so the shipped model stays ([below](#why-the-trees-are-not-shipped)). None is near the targets of
 [#126](https://github.com/tinkworks/tot/issues/126) (keep 99% of the secrets, suppress 90% of the
 others).
 
@@ -114,6 +115,29 @@ What to know before using these numbers:
   models miss 22% of the secrets. Trees that never saw a password in prose find 0.0% and 1.9% of them
   at threshold 0, and with the synthetic set 81.2% and 33.3%.
 - Two repositories, both of one owner, give 97% of the harmless strings.
+
+### Why the trees are not shipped
+
+Of the 1,176 harmless strings, 545 are full lines of a PEM block (64 base64 characters, some after a
+diff's `+` or `-`), 453 of them from one test file, mostly certificates. A line of a private key looks the
+same. In a diff that shows no header, erk has only the classifier to go by. The same command prints what
+each model keeps at erk's threshold, the means of the same splits, with 1,000 made-up key lines, each alone
+in a diff (2026-12-25, `m3max-shared`):
+
+| Model | Harmless PEM lines | Other harmless strings | Made-up key lines |
+| --- | --: | --: | --: |
+| shipped (linear, synthetic) | 100.0% | 78.6% | 100.0% |
+| linear, synthetic | 90.6% | 64.7% | 87.2% |
+| trees, synthetic | 69.4% | 65.9% | 44.3% |
+| linear, real | 9.8% | 43.7% | 15.4% |
+| trees, real | 4.0% | 47.9% | 1.8% |
+| linear, real and synthetic | 40.1% | 62.6% | 55.5% |
+| trees, real and synthetic | 10.3% | 69.2% | 9.1% |
+
+Trees trained with made-up key lines as well keep those, and then do no better than the shipped model on the
+other harmless strings ([#211](https://github.com/tinkworks/tot/pull/211), where they were tried and not
+shipped). `secret_model_suppresses_no_erk_shape_more_than_the_model_before_108` (e2e) holds the shipped
+model to keeping key lines in a diff. Better numbers need harmless strings from more places first.
 
 ## Long values (#108), short quoted tokens and passwords (#111)
 

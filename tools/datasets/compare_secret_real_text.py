@@ -10,12 +10,17 @@ The secrets in SET are planted from the same few templates in every repository, 
 template finds it anywhere. So each of the eight splits keeps two things from training: the
 repositories it is tested on (the largest one, or all others) and one family of planted secrets, the
 only secrets it is tested on. The families of the synthetic set with lines like that one's (`KIN`) are
-left out as well. The shipped model is the exception: it was trained on the whole synthetic set. The last table splits by repository alone, to show what the templates
+left out as well. The shipped model is the exception: it was trained on the whole synthetic set.
+
+A line of a certificate looks like a line of a private key, so a model that suppresses the first loses the
+second. The second table shows both. The last one splits by repository alone, to show what the templates
 give away. Prints rates only, never an example.
 """
 
+import base64
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -37,6 +42,14 @@ RECIPES = {"linear": "secret", "trees": "secret-trees"}
 # erk keeps a finding at a score of 0.10 or more: this margin.
 ERK_MARGIN = -2.1972245773362196
 JOBS = 3
+# A full line of a PEM block, after a diff's marker or not: a certificate's or a key's.
+PEM_LINE = re.compile(r"[+-]?[A-Za-z0-9+/]{64}")
+# Made-up lines of a private key's body, each on its own in a diff.
+KEY_LINES = [
+    {"id": f"key-{mark}{i}", "input": mark + base64.b64encode(hashlib.sha512(b"tot-key-line-%d" % i).digest()[:48]).decode()}
+    for i in range(500)
+    for mark in "+-"
+]
 
 
 def run(*args):
@@ -88,6 +101,15 @@ def rates(tot, model, dataset):
     return [every["roc"]["auc"], *out]
 
 
+def kept(tot, model, examples):
+    """The share of `examples` that `model` flags at erk's threshold."""
+    done = subprocess.run([str(tot), "score", str(model), "--drivers", "0"], input="".join(map(compact, examples)), capture_output=True, text=True)
+    if done.returncode:
+        sys.exit(f"score failed: {done.stderr.strip()[:300]}")
+    scores = [json.loads(line)["score"] for line in done.stdout.splitlines()]
+    return sum(s >= ERK_MARGIN for s in scores) / len(examples)
+
+
 def split(tot, manifest, real, work, largest, family):
     """The rates of each model on one split; with no `family`, one by repository alone."""
     here = [r for r in real if (r["meta"]["repo"] == LARGEST) == largest and r["meta"]["source"] != family]
@@ -95,13 +117,17 @@ def split(tot, manifest, real, work, largest, family):
     work = work / f"{'largest' if largest else 'others'}-{family or 'every'}"
     test = write(manifest, work / "test", away)
     made = synthetic(KIN.get(family, ()))
-    found = {"shipped (linear, synthetic)": rates(tot, SHIPPED, test)}
+    others = [r for r in away if r["label"] == "not_secret"]
+    lines = [r for r in others if PEM_LINE.fullmatch(r["input"])]
+    rest = [r for r in others if not PEM_LINE.fullmatch(r["input"])]
+    measure = lambda model: [*rates(tot, model, test), *(kept(tot, model, e) for e in (lines, rest, KEY_LINES))]
+    found = {"shipped (linear, synthetic)": measure(SHIPPED)}
     for name, train in (("synthetic", made), ("real", here), ("real and synthetic", here + made)):
         data = write(manifest, work / name.replace(" ", "-"), train)
         for kind, recipe in RECIPES.items():
             model = work / f"{name.replace(' ', '-')}-{kind}.json"
             run(tot, "train", ROOT / f"models/recipes/{recipe}.json", data, "--out", model, "--allow-real")
-            found[f"{kind}, {name}"] = rates(tot, model, test)
+            found[f"{kind}, {name}"] = measure(model)
     return found
 
 
@@ -124,7 +150,12 @@ def main():
     for name in both[0]:
         columns = list(zip(*(p[name] for p in parts.values())))
         mean = [sum(c) / len(c) for c in columns]
-        print(f"| {name} | {mean[0]:.3f} ({min(columns[0]):.3f}) | {percent(mean[1:])} |")
+        print(f"| {name} | {mean[0]:.3f} ({min(columns[0]):.3f}) | {percent(mean[1:5])} |")
+    print("\nFlagged at erk's threshold")
+    print("| Model | Harmless PEM lines | Other harmless strings | Made-up key lines in a diff |")
+    print("| --- | --: | --: | --: |")
+    for name in both[0]:
+        print(f"| {name} | {percent([sum(p[name][i] for p in parts.values()) / len(parts) for i in (5, 6, 7)])} |")
     print("\nFound at 0 of the family left out, trained on the largest repository / on the others")
     print("| Model | " + " | ".join(FAMILIES) + " |")
     print("| --- |" + " --: |" * len(FAMILIES))

@@ -1945,8 +1945,10 @@ fn short_tokens_in_neutral_quoted_literals_score_above_erks_threshold() {
 /// candidate before the value, text after it, the value kinds tried in it). `-p` belongs to the
 /// candidate: erk reads `-p<password>` as one word.
 const ERK_SHAPES: &[(&str, &str, &str, &str, &[ShapeValue])] = {
-    use ShapeValue::{Alnum, AlnumLong, Hex, Symbols};
+    use ShapeValue::{Alnum, AlnumLong, Hex, KeyLine, Symbols};
     const ALL: &[ShapeValue] = &[Symbols, Alnum, AlnumLong, Hex];
+    // Without hex: alone on a line it reads as a digest, and both models suppress about nine in ten.
+    const DIFF: &[ShapeValue] = &[Symbols, Alnum, AlnumLong, KeyLine];
     &[
         ("prose `pw <v>`", "pw ", "", "", ALL),
         ("prose `log in with <v> …`", "log in with ", "", " for the staging box", ALL),
@@ -1975,18 +1977,23 @@ const ERK_SHAPES: &[(&str, &str, &str, &str, &[ShapeValue])] = {
         ("js `const password = \"<v>\"`", "const password = \"", "", "\";", ALL),
         ("js `fetch(…, { body: \"<v>\" })`", "  fetch(url, { body: \"", "", "\" });", ALL),
         ("bare `<v>`", "", "", "", ALL),
+        ("diff `+<v>`", "@@ -1,3 +1,3 @@\n", "+", "\n", DIFF),
+        ("diff `-<v>`", "@@ -1,3 +1,3 @@\n", "-", "\n", DIFF),
     ]
 };
 
 /// What a value of an [`ERK_SHAPES`] line is: a password with symbols (14 to 24 bytes, two or more
 /// of `!#$%&*?@^~`, as erk's own examples), a random alphanumeric token, short (20 to 24 bytes, erk's
-/// base64 minimum is 20) or long (32 to 64), or lower-case hex (32 to 64, erk's hex minimum is 32).
+/// base64 minimum is 20) or long (32 to 64), lower-case hex (32 to 64, erk's hex minimum is 32), or a
+/// full line of a private key's body (64 base64 characters). A certificate's lines look like a key's:
+/// in a diff that shows no header, both must be kept.
 #[derive(Clone, Copy, Debug)]
 enum ShapeValue {
     Symbols,
     Alnum,
     AlnumLong,
     Hex,
+    KeyLine,
 }
 
 /// erk's examples of passwords its entropy detector redacts, in the lines erk shows them in
@@ -2016,6 +2023,7 @@ fn secret_model_suppresses_no_erk_shape_more_than_the_model_before_108() {
     const ALNUM: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     const SYMBOLS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&*?@^~";
     const HEX: &[u8] = b"0123456789abcdef";
+    const BASE64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     const PER_SHAPE: usize = 100;
     let load = |path: &str| {
         let bytes = std::fs::read(repo_root().join(path)).expect("model");
@@ -2039,6 +2047,7 @@ fn secret_model_suppresses_no_erk_shape_more_than_the_model_before_108() {
             ShapeValue::Alnum => (ALNUM, 20 + next(5)),
             ShapeValue::AlnumLong => (ALNUM, 32 + next(33)),
             ShapeValue::Hex => (HEX, 32 + next(33)),
+            ShapeValue::KeyLine => (BASE64, 64),
         };
         let v: String = (0..len).map(|_| char::from(alphabet[next(alphabet.len())])).collect();
         let has = |f: fn(&u8) -> bool| v.as_bytes().iter().any(f);
@@ -2049,7 +2058,7 @@ fn secret_model_suppresses_no_erk_shape_more_than_the_model_before_108() {
                     && has(u8::is_ascii_lowercase)
                     && has(u8::is_ascii_uppercase)
             }
-            ShapeValue::Alnum | ShapeValue::AlnumLong => {
+            ShapeValue::Alnum | ShapeValue::AlnumLong | ShapeValue::KeyLine => {
                 has(u8::is_ascii_digit) && has(u8::is_ascii_lowercase) && has(u8::is_ascii_uppercase)
             }
             ShapeValue::Hex => has(u8::is_ascii_digit) && has(u8::is_ascii_lowercase),

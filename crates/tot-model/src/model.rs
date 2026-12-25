@@ -161,8 +161,7 @@ impl LoadedModel {
         Decision::new(explanation, self.file.margin_threshold)
     }
 
-    /// The file's body, for tests that check an explanation against the trees it walked.
-    #[cfg(test)]
+    /// The file's body.
     pub(crate) fn body(&self) -> &Body {
         &self.file.model
     }
