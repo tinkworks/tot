@@ -1,12 +1,27 @@
 // What mek (tinkworks/mek) checks on a pull request to tinkworks/tot, beside .github/workflows/ci.yml.
-// Shadow only: mek posts these checks and nothing requires them; ci.yml's checks stay the required
-// ones until mek can run the jobs that need a machine (tinkworks/mek#49, #50).
+// Shadow only: mek posts these checks and nothing requires them; ci.yml's checks stay the required ones.
 //
-// mek runs this file as it is on the default branch, on the files as they would be after the merge.
-// Only the functions that need no machine are here. They read the repository through GitHub's API:
-// nothing builds and no script runs.
+// mek runs this file as it is on the default branch, on the files as they would be after the merge. A
+// function that needs a machine runs on one of mek's, with mek's tools and no network. A call to a
+// function mek doesn't have refuses the whole run, so call only what mek's docs/design.md ("What a
+// pipeline can call") says is built.
 //
-// `plan`'s config is ci-verdict.toml's `nothing` and `[check.rust]` `paths`, copied; keep them equal.
+// Only in ci.yml, because of what it runs on or signs:
+// - `cross`: macOS and Windows lints with this repository's own scripts, and the loom tests.
+// - `bit-exact`: the same bits on x86 and ARM, so it needs a machine of each.
+// - `attest`: the signed statement on the pull request's head commit, against the base's allowlist.
+//
+// Only in ci.yml until mek builds the function:
+// - `cargo deny`: `dependencyPolicy()`.
+// - `cargo shear`: `unusedDependencies()`.
+// - `scripts/check-unsafe.sh`: `checkUnsafe()`.
+// - TLC on docs/verification/ModelSwap.tla: `verify({ check: "tla" })`.
+// - the `semver` job: `publicApi()`.
+// - what merging would release: `release({ changelog })`.
+//
+// `plan`'s config is ci-verdict.toml's `nothing` and `[check.rust]` `paths`, copied.
+// scripts/ci/mek-pipeline.test.sh fails when they differ, and when `floor` or a test's name below is out
+// of date.
 const { rust } = await plan({
   nothing: [
     "**/*.md",
@@ -30,6 +45,7 @@ const { rust } = await plan({
     "bazel/**",
     "changelog.d/**",
     "ci/Dockerfile",
+    "ci/props-bugs.txt",
     "ci/vm/**",
     "docs/**",
     "fuzz/**",
@@ -61,6 +77,7 @@ const { rust } = await plan({
         "apps/**",
         "bench/**",
         "ci/attest-signers.txt",
+        "ci/props-runs.txt",
         "ci/runtime-reads.txt",
         "ci/tools.sha256",
         "ci/tools.txt",
@@ -69,6 +86,8 @@ const { rust } = await plan({
         "datasets/**",
         "deny.toml",
         "docs/benchmarks.md",
+        "docs/model-format.md",
+        "docs/policy.md",
         "models/**",
         "rust-toolchain.toml",
         "rustfmt.toml",
@@ -76,7 +95,10 @@ const { rust } = await plan({
         "scripts/ci/ci-setup.sh",
         "scripts/ci/flaky.sh",
         "scripts/ci/pinned-binary.sh",
+        "scripts/ci/props.sh",
+        "scripts/ci/secret-speed.sh",
         "scripts/ci/stale-base.py",
+        "scripts/ci/together.sh",
         "scripts/ci/tools.sh",
         "scripts/ci/vm-tools.sh",
         "scripts/cloud-env-setup.sh",
@@ -91,8 +113,36 @@ const { rust } = await plan({
   },
 });
 
+// mek builds from a tarball with no `.git`, so the tests that read `git ls-files` can't pass there.
+// ci.yml runs them.
+const readsGit = [
+  "test(=license_is_one_choice_everywhere)",
+  "test(=rules::tests::every_loom_file_is_covered_by_the_loom_check)",
+  "test(=tests::commands_run_and_bad_ones_print_usage)",
+  "test(=tests::every_tracked_path_has_a_rule)",
+  "test(=tests::no_read_in_this_repository_can_be_skipped)",
+  "test(=tests::rust_jobs_scripts_are_rust)",
+  "test(=tests::trace_reports_a_logs_findings)",
+];
+const filter = `not (${readsGit.join(" | ")})`;
+
 await Promise.all([
-  // Compiles nothing.
+  // `static`, for every change as in ci.yml. Compiles nothing.
   repoRules(),
   lockRules({ when: rust }),
+  format(),
+  textLint(),
+  // Not `shfmt`, which ci.yml doesn't run, nor `zizmor`: ci.yml fails from medium up, and mek has no
+  // such option.
+  shellLint({ tools: ["shellcheck", "actionlint"] }),
+  shellTest({ paths: ["scripts/*.test.sh", "scripts/*/*.test.sh"] }),
+
+  // `lint`.
+  clippy({ when: rust, sets: [{ name: "linux", profile: "ci" }] }),
+  // `test`, and `eval`: `tot gate` on the committed models is a test
+  // (gate_passes_the_committed_models in apps/tot/tests/e2e.rs).
+  test({ when: rust, profile: "ci", env: { PBT_FAILURE_DIR: "none", PBT_SEED: "20261212" }, filter }),
+  // `coverage`, which ci.yml runs only after the merge. `floor` is the Makefile's COVERAGE_FLOOR.
+  // No `profile`: mek's report looks for the binaries of the default one only.
+  coverage({ when: rust, floor: 79, filter }),
 ]);
