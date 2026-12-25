@@ -602,6 +602,14 @@ jobs:
                {if(m)print m; m=""}
                END{if(m)print m}' gate.txt
           exit "$status"
+      # The secret classifier's speed on the merge and on main, in turn on this runner, compared by
+      # perf-report (docs/benchmarks.md, "What catches a slowdown"). It only reports: neither a
+      # slower change nor a failure of this step fails the job.
+      - name: Speed against main (report only)
+        if: github.event_name == 'pull_request' && steps.changes.outputs.rust == 'true'
+        continue-on-error: true
+        timeout-minutes: 8
+        run: scripts/ci/secret-speed.sh
 
   # Line coverage under nextest. llvm-cov instruments every crate, so it can't share `test`'s
   # build: its own cache key. Fails below COVERAGE_FLOOR (Makefile), a floor that only rises.
