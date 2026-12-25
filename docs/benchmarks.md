@@ -242,6 +242,7 @@ named, at seed 20261220.
 | D17 | The trace keeps a path's `..`: `parse_never_panics_and_keeps_only_repository_paths` (before its generator started in a test's read: not found in 10,000) | 3,000 | 5 seeds (3–3,000) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D17 "1 2 3 4 5"` |
 | D18 | The reads scan keeps a `..` that climbs out: `scan_never_panics_and_stays_inside` (before its generator started in a read: 10,000) | 300 | 5 seeds (3–300) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D18 "1 2 3 4 5"` |
 | D19 | `terms` and `extract` read one byte past the text cap: `text::props::bytes_past_the_cap_are_not_read` | 3 | 5 seeds (3–3) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D19 "1 2 3 4 5"` |
+| D20 | An n-gram's key holds the bytes after it too: `text::props::assembled_texts_give_valid_terms_and_unit_vectors` | 3 | 5 seeds (3–3) | 2026-12-25 | `m3max-shared` | `scripts/ci/props-bugs.sh cases D20 "1 2 3 4 5"` |
 
 A step is the first at which the test failed, so a "3" is three cases or fewer. A `.cover()` test
 (the circuit breaker's) failed at 3 cases on seed 3 for lack of coverage, with no bug in the code;
