@@ -222,7 +222,7 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     let lines: Vec<Numbered<'_>> = (1..).zip(ds.examples()).collect();
     let (model, took, left_out) = train(&recipe, &ds, &lines)?;
     let bytes = model.to_json()?;
-    let fitted = eval::model_from(&bytes, "the trained model", &ds)?;
+    let fitted = eval::model_from(&bytes, "the trained model", ds.manifest().schema.as_ref())?;
     let right = right(&fitted, &recipe, &ds)?;
     super::write_atomic(&a.out, &bytes).with_context(|| format!("writing {}", a.out.display()))?;
     let count = ds.examples().len().saturating_sub(left_out);
@@ -337,7 +337,7 @@ fn train_text(recipe: &Recipe, ds: &Dataset, lines: &[Numbered<'_>]) -> anyhow::
     model.format = 2;
     model.text = Some(Idf { idf });
 
-    let Fitted::Text(untrained) = eval::model_from(&model.to_json()?, "the untrained model", ds)? else {
+    let Fitted::Text(untrained) = eval::model_from(&model.to_json()?, "the untrained model", None)? else {
         bail!("a model of text features was read as one of others");
     };
     let (mut rows, mut positive) = (Rows::default(), Vec::new());

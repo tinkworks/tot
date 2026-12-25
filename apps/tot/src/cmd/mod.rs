@@ -3,6 +3,7 @@ pub(crate) mod gate;
 pub(crate) mod holdout;
 pub(crate) mod lanes;
 pub(crate) mod plan;
+pub(crate) mod score;
 pub(crate) mod train;
 
 use std::path::Path;

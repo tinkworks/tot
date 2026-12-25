@@ -24,7 +24,7 @@ use tot_model::Model as _;
 use tot_model::features::{self, Candidate, Context, StringModel};
 use tot_model::metrics::file::{self as report_file, BASELINE_FILE, FileError, REPORT_FILE, ReportFile};
 use tot_model::metrics::{self, Config, Costs, Report, Row};
-use tot_model::record::RecordModel;
+use tot_model::record::{Record, RecordModel, Schema};
 use tot_model::text::{self, TextModel};
 
 /// The `meta` keys read as the candidate's context, in `Context` field order.
@@ -102,7 +102,7 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     if !ds.manifest().provenance.synthetic {
         refuse_for_real(&a)?;
     }
-    let model = load_model(&a.model, &ds)?;
+    let model = load_model(&a.model, ds.manifest().schema.as_ref())?;
     let threshold = a.threshold.unwrap_or_else(|| model.model().margin_threshold());
     let mut config = Config::new(model.model().id().as_str(), ds.id(), a.positive, threshold).with_slices(a.slices);
     if let (Some(fp), Some(fn_)) = (a.fp_cost, a.fn_cost) {
@@ -334,36 +334,46 @@ impl Fitted {
         }
     }
 
+    /// The decision on `input`, with the context keys of `meta` for a string model, or on `record` for a
+    /// record model.
+    pub(crate) fn decide(
+        &self,
+        input: &str,
+        meta: &BTreeMap<String, String>,
+        record: Option<&Record>,
+    ) -> Result<tot_model::Decision, tot_model::EvalError> {
+        match self {
+            Fitted::String(m) => m.decide(&Candidate::new(input.as_bytes(), &context(meta))),
+            Fitted::Text(m) => m.decide(input.as_bytes()),
+            Fitted::Record(m) => m.decide(record.unwrap_or(&Record::new())),
+        }
+    }
+
     /// The margin for one example: its `input`, with its context for a string model, or its
     /// `record`. A text that a text model refuses is an error: it has no margin to report.
     pub(crate) fn margin(&self, ex: &dataset::Example) -> anyhow::Result<f64> {
-        let decision = match self {
-            Fitted::String(m) => m.decide(&Candidate::new(ex.input.as_deref().unwrap_or_default().as_bytes(), &context(&ex.meta))),
-            Fitted::Text(m) => m.decide(ex.input.as_deref().unwrap_or_default().as_bytes()),
-            Fitted::Record(m) => m.decide(ex.record.as_ref().unwrap_or(&tot_model::record::Record::new())),
-        };
-        Ok(decision?.margin())
+        Ok(self.decide(ex.input.as_deref().unwrap_or_default(), &ex.meta, ex.record.as_ref())?.margin())
     }
 }
 
 /// Reads `path` (at most one byte past the format's size limit), pins it to its own id and checks
-/// that it reads what `ds` holds: tot's string features, or its text features if the model's `meta`
-/// names them, or the dataset's record schema.
-pub(crate) fn load_model(path: &Path, ds: &dataset::Dataset) -> anyhow::Result<Fitted> {
+/// what it reads: records of `schema` if there is one, or else tot's string features, or its text
+/// features if the model's `meta` names them.
+pub(crate) fn load_model(path: &Path, schema: Option<&Schema>) -> anyhow::Result<Fitted> {
     let limits = tot_model::Limits::default();
     let file = std::fs::File::open(path).with_context(|| format!("model {}", path.display()))?;
     let cap = u64::try_from(limits.max_bytes).unwrap_or(u64::MAX).saturating_add(1);
     let mut bytes = Vec::new();
     file.take(cap).read_to_end(&mut bytes).with_context(|| format!("model {}", path.display()))?;
-    model_from(&bytes, &format!("model {}", path.display()), ds)
+    model_from(&bytes, &format!("model {}", path.display()), schema)
 }
 
 /// The model in `bytes`, called `name` in errors, pinned and checked as [`load_model`] does.
-pub(crate) fn model_from(bytes: &[u8], name: &str, ds: &dataset::Dataset) -> anyhow::Result<Fitted> {
+pub(crate) fn model_from(bytes: &[u8], name: &str, schema: Option<&Schema>) -> anyhow::Result<Fitted> {
     let limits = tot_model::Limits::default();
     let id = tot_model::id_of(bytes, &limits).with_context(|| name.to_owned())?;
     let loaded = tot_model::load(bytes, &id, &limits).with_context(|| name.to_owned())?;
-    match &ds.manifest().schema {
+    match schema {
         None if loaded.meta().get(text::META_KEY).is_some_and(|t| t == text::TAG) => {
             text::fits(loaded).map(Fitted::Text).with_context(|| format!("{name} does not read tot's text features ({})", text::TAG))
         }
