@@ -169,7 +169,7 @@ It reads, per campaign directory (its name gives the repository, `__` read as `/
 
 | File | Rows | What is used |
 | --- | --- | --- |
-| `lanes.tsv` | `worktree branch issues files agent status`, or the same with an ISO time first | one lane per row |
+| `lanes.tsv` | `worktree branch issues files agent status`, or the same with an ISO time first or last | one lane per branch |
 | `reviews.tsv` | `iso pr verdict head note [session]` | each pull request's review history |
 | `--prs` file | `repo branch pr merged\|closed\|open`, made locally | which pull request a lane's branch opened |
 
@@ -179,6 +179,10 @@ file. Why: `tot eval --positive merged_clean` counts every other label as negati
 lane in `examples.jsonl` would be scored, and trained on, as a lane that needed a fix round. The
 manifest's `labels` are `merged_clean` and `not_clean` only, so the reader refuses a row labeled
 `unknown`. The summary line counts all three.
+
+A branch with several rows (launched again) is one lane: its last row stands, and the summary
+counts the others. If its rows disagree on the model, the lane is `unknown`. Rows with `-` for the
+branch are each their own lane.
 
 Blank lines and lines starting with `#` are skipped. Any other row that doesn't parse (a column
 count, an issue list that isn't numbers, a verdict outside `ship`, `fix-first`, `rethink`,
@@ -206,7 +210,9 @@ call `gh`.
   `not_clean` if it had one, `unknown` if it has no review row. A fix round is a head whose latest
   verdict is `fix-first` or `rethink` (a `ship` on the same head after a `fix-first` reverses it;
   a row repeated exactly counts once), a `fix-first` or `rethink` with no head (`-`: nothing ties
-  a later `ship` to it, so it stands) or any `fixing`, `repairing` or `repaired` row.
+  a later `ship` to it, so it stands) or any `fixing`, `repairing` or `repaired` row. A short head
+  is the longer one it starts, when it fits only one commit of the pull request; one that fits two
+  counts as no head.
 - A pull request closed unmerged, or a lane `abandoned` or `closed`, is `not_clean`; an open one,
   an unfinished lane, and a `merged` or `done` lane with no pull request in the `--prs` map are
   `unknown`. `lanes.tsv` doesn't name the pull request, so without the map no merged lane is

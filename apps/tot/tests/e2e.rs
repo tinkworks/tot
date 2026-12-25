@@ -2560,7 +2560,7 @@ fn tot_lanes_writes_a_dataset_of_lane_outcomes() {
     let text = String::from_utf8_lossy(&done.stdout);
     assert!(
         text.starts_with(
-            "3 rows (1 merged_clean, 1 not_clean, 1 unknown written to unlabeled.jsonl, not in the dataset), 1 malformed rows skipped"
+            "3 rows (1 merged_clean, 1 not_clean, 1 unknown written to unlabeled.jsonl, not in the dataset), 0 repeated branch rows left out, 1 malformed rows skipped"
         ),
         "{text}"
     );

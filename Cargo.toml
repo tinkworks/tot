@@ -39,7 +39,7 @@ ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 # `float_roundtrip`: a number reads back to the f64 it was written from, so a model file's canonical
 # form (tot-model) is a fixed point and its weights are the ones trained.
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1", default-features = false, features = ["std", "float_roundtrip"] }
 thiserror = "2"
 # Property and model tests (dev-dependency only): tear's engine, with shrinking and `tpbt2_`
 # replay tokens (docs/development.md#property-and-model-tests). Not on crates.io: pinned to a
