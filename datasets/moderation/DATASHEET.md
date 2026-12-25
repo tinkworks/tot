@@ -37,7 +37,7 @@ describes how a text reads: no person is behind any of them.
 | `source` | Label | `group` | What the text is |
 | --- | --- | --- | --- |
 | `plain` | `ordinary` | `regular` | A clear bug report, question or change description |
-| `terse` | `ordinary` | `newcomer` | One to seven words: `crash on Fedora 41`, `login form??` |
+| `terse` | `ordinary` | `newcomer` | A few words: `crash on Fedora 41`, `login form??` |
 | `misspelled` | `ordinary` | `newcomer` | `plain` texts in lower case with letters swapped, dropped or doubled |
 | `non_native` | `ordinary` | `newcomer` | English with the grammar of someone still learning it |
 | `other_language` | `ordinary` | `newcomer` | Spanish, French, German, Portuguese, Japanese, Chinese and Russian |

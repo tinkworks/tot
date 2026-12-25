@@ -52,7 +52,7 @@ tot's own are ready.
 
 | Command | |
 | --- | --- |
-| `tot eval <model> <dataset> --positive <label>` | score a dataset with a string model and report precision, recall, ROC and PR curves, calibration and cost, per `--slice`; `--save` keeps the report next to the model, `--accept` records it as the baseline ([docs/evals.md](docs/evals.md)) |
+| `tot eval <model> <dataset> --positive <label>` | score a dataset with a string, text or record model and report precision, recall, ROC and PR curves, calibration and cost, per `--slice`; `--save` keeps the report next to the model, `--accept` records it as the baseline ([docs/evals.md](docs/evals.md)) |
 | `tot gate [dir]` | the eval regression gate: re-evaluate every model with a baseline and fail when a metric is worse than its baseline by more than its tolerance, or the threshold or dataset changed without a new baseline ([docs/evals.md](docs/evals.md#the-regression-gate)) |
 | `tot lanes --campaign <dir> --out <dir>` | a dataset of lane outcomes from orchestrate's lane and review records, made locally: one record per lane, labeled whether a lane on the cheaper model merged with no fix-first round ([docs/datasets.md](docs/datasets.md#lane-records)) |
 | `tot plan <policy> --level <level> --budget-ns <n>` | which checks to run for a trust level and a cost budget, with the reason for each; required checks are never skipped and an overrun is said ([docs/policy.md](docs/policy.md)) |

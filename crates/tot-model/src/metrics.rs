@@ -1,7 +1,6 @@
 //! Metrics for a binary decision model over scored rows: precision, recall, F1 and the
-//! false-positive rate at a threshold,
-//! ROC and PR curves with their AUC, a reliability table and the Brier score, and the cost of the
-//! errors at the threshold. Reported for all rows and per slice (a `meta` column), as text or
+//! false-positive rate at a threshold, ROC and PR curves with their AUC, a reliability table and the
+//! Brier score, and the cost of the errors at the threshold. Reported for all rows and per slice (a `meta` column), as text or
 //! JSON. The rules, ties and undefined cases included, are docs/evals.md.
 //!
 //! The input is one [`Row`] per example: the model's margin, the example's label and its `meta`.

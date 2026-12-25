@@ -4,8 +4,8 @@
 apps/                # e2e walks every crate's src/ for includes from outside the crate
 bench/               # e2e's license test reads every Cargo.toml; tot-classify's tests scan every tracked Rust source
 crates/              # e2e walks every crate's src/ for includes from outside the crate
-datasets/            # e2e loads the committed secret-vs-not dataset against its pin
-models/              # e2e evaluates the committed secret classifier against its baseline
+datasets/            # e2e loads the committed datasets against their pins
+models/              # e2e evaluates the committed models against their baselines
 tools/               # tot-classify's audit scans every Rust source; e2e's license test reads every Cargo.toml
 fuzz/Cargo.toml      # e2e's license test reads every Cargo.toml # strip:fuzz
 ci/runtime-reads.txt # tot-classify reads these declarations

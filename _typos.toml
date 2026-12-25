@@ -26,4 +26,6 @@ extend-exclude = [
     "crates/tot-model/tests/golden/text-bits.txt",
     # Generated dataset examples carry random tokens; only the datasheet and generator are prose.
     "datasets/*/examples.jsonl",
+    # Its sentences are in eight languages, and some in broken English on purpose.
+    "tools/datasets/gen_moderation.py",
 ]

@@ -16,7 +16,7 @@ Never break:
 
 Next:
 
-- The moderation and trust models and evals (milestones 4 and 5) and erk's use of the classifier (#12) are open.
+- The moderation and trust models (milestones 4 and 5), trust evals and erk's use of the classifier (#12) are open.
 - `bazel` job needs the owner's grotz secrets; repo settings are not set.
 
 ## Working rules
