@@ -67,8 +67,49 @@ The per-slice report and the full metrics are committed in
 `models/secret.json.eval/baseline.json` (and `report.json`); `tot gate` re-evaluates every model
 with a baseline in CI, so a retrain or threshold/dataset change must be accepted with
 `tot eval … --accept` (a person's review). The report is on the training dataset: it shows the
-model fits what it was trained on, not performance on real traffic. erk's own corpus and eval
+model fits what it was trained on, not performance on real traffic. [On real text](#on-real-text)
+has numbers for that. erk's own corpus and eval
 (erk#23, erk#28) is where the classifier is measured for its production use.
+
+## On real text
+
+**On strings from real repositories the shipped model does much worse than on its own data.** Trees
+trained on real and synthetic examples together do best, on repositories and kinds of secret they
+have not seen. None is near the targets of
+[#126](https://github.com/tinkworks/tot/issues/126) (keep 99% of the secrets, suppress 90% of the
+others).
+
+| Model | AUC | Found at 0 | Others flagged at 0 | Found at erk's | Others flagged at erk's |
+| --- | --: | --: | --: | --: | --: |
+| shipped (linear, synthetic) | 0.678 (0.470) | 73.6% | 53.3% | 99.7% | 88.8% |
+| linear, synthetic | 0.691 (0.556) | 57.9% | 26.0% | 98.1% | 85.2% |
+| trees, synthetic | 0.761 (0.521) | 72.1% | 36.2% | 95.2% | 77.9% |
+| linear, real | 0.815 (0.553) | 60.3% | 17.9% | 78.3% | 33.4% |
+| trees, real | 0.867 (0.614) | 65.3% | 18.4% | 78.1% | 33.2% |
+| linear, real and synthetic | 0.835 (0.675) | 63.2% | 19.9% | 98.6% | 65.2% |
+| trees, real and synthetic | 0.880 (0.760) | 84.1% | 26.8% | 99.4% | 56.2% |
+
+Each number is the mean of eight splits, the worst AUC in brackets. "Found" is the share of secrets
+kept and "others flagged" the share of harmless strings kept, at threshold 0 and at erk's (a score of
+0.10). The set is [`secret-real-text`](../../datasets/secret-real-text/DATASHEET.md) 2.0.0, built
+locally: 1,176 strings that erk's entropy detector flags in public repositories, and 1,185 made-up
+secrets planted in the same documents. 2026-12-25, on `m3max-shared`, tot at `8f1ae28`:
+
+```bash
+python3 -I tools/datasets/compare_secret_real_text.py target/release/tot ~/secret-real-text ~/compare
+```
+
+What to know before using these numbers:
+
+- **The harmless strings are the hard ones**: only what erk's detector already flags is in the set. The
+  share of all strings flagged is far lower.
+- **The secrets are planted from a few templates**, the same in every repository. So a split leaves out
+  of training both the repositories it tests on and one family of secrets, the only one it tests on.
+  Split by repository alone, trees trained on real text reach an AUC of 0.935 and 0.954: part of that
+  is the templates.
+- **Real examples alone are not enough.** Without the synthetic set, a model that never saw a password
+  in prose finds 0% to 4.5% of them at threshold 0; trees trained on both find 65% and 94%.
+- Two repositories, both of one owner, give 97% of the harmless strings.
 
 ## Long values (#108), short quoted tokens and passwords (#111)
 
