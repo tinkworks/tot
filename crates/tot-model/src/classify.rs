@@ -8,14 +8,18 @@
 //! [`Decision::score`] is the calibrated probability `logistic(margin)` in `0.0..=1.0`,
 //! [`Decision::confidence`] is `|2*score - 1|` (distance from the 0.5 boundary scaled to
 //! `0.0..=1.0`), and [`Decision::explanation`] lists the model's bias and each named feature's
-//! contribution, which sum to the raw margin. The caller owns the keep/suppress policy; tot never
+//! contribution, which sum to the raw margin. For a tree ensemble a feature's contribution is how
+//! far the splits on it moved the margin: a node stands for the mean of its two children, a split
+//! adds the node it went to less the node it left, and the bias is the base score and every root.
+//! The caller owns the keep/suppress policy; tot never
 //! makes that decision for it.
 
 use std::path::Path;
 
 use crate::features::{self, Context as FeatureContext, NAMES, StringModel, Unfit};
+use crate::file::{Body, Node, Tree};
 use crate::math::logistic;
-use crate::{Explanation, Kind, Limits, LoadedModel, ModelId, load, load_file};
+use crate::{Explanation, Limits, LoadedModel, ModelId, load, load_file};
 
 /// The default bound on context bytes kept on each side of a candidate: 256 bytes per side,
 /// matching erk's `CONTEXT_BYTES` (the agreed 256 to 512 byte recommendation).
@@ -70,7 +74,8 @@ impl<'a> Context<'a> {
 pub struct FeatureContribution {
     /// A static feature name; never input bytes.
     pub feature: &'static str,
-    /// The feature's contribution to the raw margin.
+    /// The feature's contribution to the raw margin: weight times value in a linear model, and in
+    /// a tree ensemble the sum of the steps its splits took ([the module](self)).
     pub contribution: f64,
 }
 
@@ -83,7 +88,7 @@ pub struct Decision {
     /// either extreme. It is a distance, not a separately calibrated probability.
     pub confidence: f64,
     /// The bias and each named feature's contribution to the raw margin, in feature order.
-    /// They sum to the model's raw margin; they never contain candidate or context bytes.
+    /// They sum to the model's raw margin, to rounding; they never contain candidate or context bytes.
     pub explanation: Vec<FeatureContribution>,
 }
 
@@ -95,10 +100,6 @@ pub enum ClassifyError {
     /// The model file was refused, or does not read tot's string features (`fits` failed).
     #[error("classifier model is not available or does not read tot's string features")]
     ModelUnavailable,
-    /// The classifier API supports linear models only: a tree ensemble has no additive
-    /// per-feature contribution to report as an explanation.
-    #[error("classifier supports only linear string models")]
-    UnsupportedModel,
     /// The model failed to score. `reason` is a static tag, never input bytes.
     #[error("classifier failed: {reason}")]
     Failed {
@@ -115,12 +116,37 @@ pub enum ClassifyError {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Classifier {
     model: StringModel,
+    /// What each node of each tree stands for ([`means`]); empty for a linear model.
+    means: Vec<Vec<f64>>,
     id: String,
     version: String,
 }
 
+/// What each node of a tree stands for in an explanation: a leaf its value, a split the mean of its
+/// two children. The loader made every child come after its parent, so one pass from the end does it.
+fn means(tree: &Tree) -> Vec<f64> {
+    let mut means = vec![0.0; tree.nodes.len()];
+    for (i, node) in tree.nodes.iter().enumerate().rev() {
+        let of = |child: u32| at(&means, child);
+        let mean = match node {
+            Node::Leaf(value) => *value,
+            // Halved first: the sum of two large leaves could overflow.
+            Node::Split(s) => of(s.left) / 2.0 + of(s.right) / 2.0,
+        };
+        if let Some(m) = means.get_mut(i) {
+            *m = mean;
+        }
+    }
+    means
+}
+
+/// The value at `i`, or 0 if there is none, which the loader rules out.
+fn at(values: &[f64], i: u32) -> f64 {
+    usize::try_from(i).ok().and_then(|i| values.get(i)).copied().unwrap_or_default()
+}
+
 impl Classifier {
-    /// Loads `bytes` against `pin` and checks it reads tot's string features and is linear.
+    /// Loads `bytes` against `pin` and checks it reads tot's string features.
     pub fn load(bytes: &[u8], pin: &ModelId, limits: &Limits) -> Result<Self, ClassifyError> {
         let loaded = load(bytes, pin, limits).map_err(|_| ClassifyError::ModelUnavailable)?;
         Self::from_model(loaded)
@@ -132,16 +158,16 @@ impl Classifier {
         Self::from_model(loaded)
     }
 
-    /// Wraps an already loaded model. Refuses a model that does not read tot's string features,
-    /// or is a tree ensemble rather than a linear model.
+    /// Wraps an already loaded model. Refuses a model that does not read tot's string features.
     pub fn from_model(model: LoadedModel) -> Result<Self, ClassifyError> {
-        if model.kind() != Kind::Linear {
-            return Err(ClassifyError::UnsupportedModel);
-        }
+        let means = match model.body() {
+            Body::Linear(_) => Vec::new(),
+            Body::Trees(trees) => trees.trees.iter().map(means).collect(),
+        };
         let id = model.id().as_str().to_owned();
         let version = model.meta().get("model_version").cloned().unwrap_or_else(|| features::TAG.to_owned());
         let model = features::fits(model).map_err(|_: Unfit| ClassifyError::ModelUnavailable)?;
-        Ok(Self { model, id, version })
+        Ok(Self { model, means, id, version })
     }
 
     /// The model's stable, non-secret identifier: its `sha256:...` id.
@@ -187,8 +213,27 @@ impl Classifier {
                     }
                 }
             }
-            // `from_model` refuses trees; this is unreachable for a value built through the API.
-            Explanation::Trees { .. } => return Err(ClassifyError::UnsupportedModel),
+            Explanation::Trees { base_score, paths } => {
+                let mut bias = *base_score;
+                let mut terms = [0.0; NAMES.len()];
+                for (path, means) in paths.iter().zip(&self.means) {
+                    let mut here = at(means, 0);
+                    bias += here;
+                    let nodes = path.steps.iter().map(|s| s.node).skip(1).chain([path.leaf]);
+                    for (step, node) in path.steps.iter().zip(nodes) {
+                        let next = at(means, node);
+                        if let Some(term) = usize::try_from(step.feature).ok().and_then(|f| terms.get_mut(f)) {
+                            *term += next - here;
+                        }
+                        here = next;
+                    }
+                }
+                explanation.push(FeatureContribution { feature: "bias", contribution: bias });
+                explanation.extend(NAMES.iter().zip(terms).map(|(feature, contribution)| FeatureContribution { feature, contribution }));
+            }
+        }
+        if !explanation.iter().all(|term| term.contribution.is_finite()) {
+            return Err(ClassifyError::Failed { reason: "a contribution is not finite" });
         }
         Ok(Decision { score, confidence, explanation })
     }
@@ -271,6 +316,53 @@ mod tests {
         let contribution = decision.explanation.iter().find(|c| c.feature == "prefix_secret_word").expect("prefix feature");
         assert!(contribution.contribution > 0.0);
         assert!(decision.score > 0.5);
+    }
+
+    /// Trees that split on `provider_prefix`, then on `prefix_quote` where there is a prefix, with the
+    /// leaves `[no prefix, no quote, quote]`.
+    fn trees_json(trees: &[[f64; 3]]) -> String {
+        let split = |name: &str, left: u32, right: u32| {
+            let feature = features::index(name).expect("feature name");
+            serde_json::json!({"split": {"feature": feature, "threshold": 0.5, "left": left, "right": right, "missing": "left"}})
+        };
+        let tree = |[a, b, c]: &[f64; 3]| serde_json::json!({"nodes": [split("provider_prefix", 1, 2), {"leaf": a}, split("prefix_quote", 3, 4), {"leaf": b}, {"leaf": c}]});
+        let trees: Vec<_> = trees.iter().map(tree).collect();
+        serde_json::json!({
+            "format": 1, "features": NAMES.len(), "input_precision": "f64", "feature_names": NAMES.to_vec(), "margin_threshold": 0.0,
+            "meta": {"features": features::TAG},
+            "model": {"trees": {"base_score": 0.25, "trees": trees}}
+        })
+        .to_string()
+    }
+
+    const PREFIXED: &[u8] = b"AKIAexample00";
+
+    fn prefixed_in_quotes() -> Context<'static> {
+        Context::around(b"api_key = \"AKIAexample00\"", 11..24, "high-entropy", CONTEXT_BYTES)
+    }
+
+    #[test]
+    fn a_tree_models_terms_are_the_steps_its_splits_took() {
+        let model = classifier(&trees_json(&[[-2.0, 1.0, 3.0], [1.0, 0.0, 0.0]]));
+        let decision = model.classify(PREFIXED, &prefixed_in_quotes()).expect("decision");
+        let term = |name: &str| decision.explanation.iter().find(|c| c.feature == name).expect("term").contribution;
+        // The first tree: 0 at the root (the mean of -2 and 2), 2 with a prefix, 3 at the leaf. The
+        // second: 0.5 at the root, 0 with a prefix, 0 at the leaf.
+        assert_eq!([term("bias"), term("provider_prefix"), term("prefix_quote")], [0.75, 1.5, 1.0]);
+        assert_eq!(decision.explanation.len(), NAMES.len() + 1);
+        assert_eq!(decision.explanation.iter().filter(|c| c.contribution != 0.0).count(), 3);
+        assert_eq!(decision.score.to_bits(), logistic(3.25).to_bits());
+    }
+
+    /// Every leaf and the margin are finite, but not the sum of the steps on one feature.
+    #[test]
+    fn a_term_that_is_not_finite_is_an_error() {
+        let max = f64::MAX;
+        let model = classifier(&trees_json(&[[-max, max, max], [max, -max, -max], [-max, max, max], [max, -max, -max]]));
+        assert!(model.classify(PREFIXED, &prefixed_in_quotes()).is_ok(), "the steps cancel");
+        let model = classifier(&trees_json(&[[-max, max, max], [-max, 0.0, 0.0]]));
+        let got = model.classify(PREFIXED, &prefixed_in_quotes());
+        assert_eq!(got, Err(ClassifyError::Failed { reason: "a contribution is not finite" }));
     }
 
     #[test]

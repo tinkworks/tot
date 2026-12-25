@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Trains the first secret-vs-not model (`models/secret.json`, issue #11) from feature rows.
+"""Trains the linear secret-vs-not model from feature rows: the one shipped until 2026-12-25 (issue #11).
 
     cargo run -q -p tot --example extract_features -- datasets/secret-vs-not > /tmp/secret-features.jsonl
-    python3 -I tools/train/secret/train.py /tmp/secret-features.jsonl models/secret.json
+    python3 -I tools/train/secret/train.py /tmp/secret-features.jsonl apps/tot/tests/models/secret-1.1.0.json
 
 The feature rows come from `apps/tot/examples/extract_features.rs`, which calls the same
 `tot_model::features::extract` and `Context` keys `tot eval` uses, so training sees exactly the

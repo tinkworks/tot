@@ -9,12 +9,12 @@ folder outside every repository for the parts and the models, which are made fro
 The secrets in SET are planted from the same few templates in every repository, so a model that saw a
 template finds it anywhere. So each of the eight splits keeps two things from training: the
 repositories it is tested on (the largest one, or all others) and one family of planted secrets, the
-only secrets it is tested on. The families of the synthetic set with lines like that one's (`KIN`) are
-left out as well. The shipped model is the exception: it was trained on the whole synthetic set. The last table splits by repository alone, to show what the templates
-give away. Prints rates only, never an example.
+only secrets it is tested on. The synthetic families with lines like that one's (`KIN`) are left out as
+well. The linear model shipped before is the exception: it was trained on all of `secret-vs-not`. The last
+table splits by repository alone, to show what the templates give away. Prints rates only, never an
+example.
 """
 
-import hashlib
 import json
 import subprocess
 import sys
@@ -22,15 +22,17 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SHIPPED = ROOT / "models/secret.json"
-SYNTHETIC = ROOT / "datasets/secret-vs-not"
+sys.path.insert(0, str(ROOT / "tools/datasets"))
+from gen_secret_train import outside_repositories, rows, synthetic, write  # noqa: E402
+
+LINEAR = ROOT / "apps/tot/tests/models/secret-1.1.0.json"
 LARGEST = "tinkworks/spectra"
-# Each family of planted secrets, and the `secret-vs-not` families whose lines look like it.
+# Each family of planted secrets, and the synthetic families whose lines look like it.
 KIN = {
-    "key_literal": ["quoted_token", "api_key_generic"],
-    "neutral_literal": ["quoted_token"],
+    "key_literal": ["quoted_token", "api_key_generic", "hex_token"],
+    "neutral_literal": ["quoted_token", "hex_token"],
     "password_text": ["password_in_text"],
-    "command_line": ["password_on_command_line", "api_key_generic"],
+    "command_line": ["password_on_command_line", "api_key_generic", "command_line_long", "command_line_long_65"],
 }
 FAMILIES = list(KIN)
 RECIPES = {"linear": "secret", "trees": "secret-trees"}
@@ -44,37 +46,6 @@ def run(*args):
     if done.returncode:
         sys.exit(f"{args[1]} failed: {done.stderr.strip()[:300]}")
     return done.stdout
-
-
-def compact(value):
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n"
-
-
-def rows(dataset):
-    # Not `splitlines`: a value may hold a character that it splits at and JSON lines do not.
-    return [json.loads(line) for line in (dataset / "examples.jsonl").read_text("utf-8").split("\n") if line]
-
-
-def write(manifest, out, examples):
-    header = {k: v for k, v in manifest.items() if k != "examples"}
-    body = "".join(map(compact, examples)).encode()
-    ident = "sha256:" + hashlib.sha256(("tot-dataset-v1\n" + compact(header)).encode() + body).hexdigest()
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "examples.jsonl").write_bytes(body)
-    header["examples"] = {"file": "examples.jsonl", "count": len(examples), "id": ident}
-    (out / "manifest.json").write_text(json.dumps(header, indent=2, ensure_ascii=False) + "\n", "utf-8")
-    return out
-
-
-def synthetic(without=()):
-    """The committed set, but for the families `without`, as erk would show it: with no name and no path."""
-    out = []
-    for r in rows(SYNTHETIC):
-        if r["meta"]["source"] in without:
-            continue
-        meta = {k: v for k, v in r.get("meta", {}).items() if k in ("prefix", "surrounding")}
-        out.append({"id": "synthetic-" + r["id"], "input": r["input"], "label": r["label"], **({"meta": meta} if meta else {})})
-    return out
 
 
 def rates(tot, model, dataset):
@@ -95,7 +66,7 @@ def split(tot, manifest, real, work, largest, family):
     work = work / f"{'largest' if largest else 'others'}-{family or 'every'}"
     test = write(manifest, work / "test", away)
     made = synthetic(KIN.get(family, ()))
-    found = {"shipped (linear, synthetic)": rates(tot, SHIPPED, test)}
+    found = {"the linear model shipped before": rates(tot, LINEAR, test)}
     for name, train in (("synthetic", made), ("real", here), ("real and synthetic", here + made)):
         data = write(manifest, work / name.replace(" ", "-"), train)
         for kind, recipe in RECIPES.items():
@@ -109,8 +80,7 @@ def main():
     if len(sys.argv) != 4:
         sys.exit(__doc__)
     tot, dataset, work = (Path(a).resolve() for a in sys.argv[1:])
-    if any((p / entry).exists() for p in (work, *work.parents) for entry in (".git", ".jj")):
-        sys.exit("WORK is inside a repository, and it will hold real text")
+    outside_repositories(work)
     manifest = json.loads((dataset / "manifest.json").read_text("utf-8"))
     real = rows(dataset)
     with ThreadPoolExecutor(JOBS) as pool:
