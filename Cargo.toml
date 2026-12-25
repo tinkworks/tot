@@ -35,6 +35,10 @@ allocation-counter = { version = "0.8", default-features = false }
 anyhow = "1"
 base64 = "0.23"
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "env"] }
+# Unicode case folding for the text features of tot-model. Pinned with `unicode-normalization` below:
+# both have the tables of Unicode 16.0, the version that `text::TAG_V2` names. Tables of another
+# version change terms, so they need a new tag, and both crates must have the same.
+caseless = { version = "=0.2.2", default-features = false }
 # Reads ci-verdict.toml (crates/tot-classify); pinned to the binary version in ci/tools.txt.
 ci-verdict = { version = "=0.4.3", default-features = false }
 ring = "0.17"
@@ -43,6 +47,8 @@ serde = { version = "1", features = ["derive"] }
 # form (tot-model) is a fixed point and its weights are the ones trained.
 serde_json = { version = "1", default-features = false, features = ["std", "float_roundtrip"] }
 thiserror = "2"
+# NFKC for the same features: the last release with the tables of Unicode 16.0 (0.1.25 has 17.0).
+unicode-normalization = { version = "=0.1.24", default-features = false }
 # Property and model tests (dev-dependency only): tear's engine, with shrinking and `tpbt2_`
 # replay tokens (docs/development.md#property-and-model-tests). Not on crates.io: pinned to a
 # commit, and Dependabot bumps the rev. Dev-dependencies without a version are dropped on publish.

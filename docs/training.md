@@ -27,7 +27,7 @@ A JSON file. An unknown field is refused.
 | Field | Meaning |
 | --- | --- |
 | `format` | 1 |
-| `features` | The tag of the [features](features.md) to read: `tot-string-features-v2`, `tot-text-features-v1`, or the tag of the dataset's record schema. A recipe for another version, or for another kind than the dataset holds, is refused. |
+| `features` | The tag of the [features](features.md) to read: `tot-string-features-v2`, `tot-text-features-v1`, `tot-text-features-v2+unicode-16.0`, or the tag of the dataset's record schema. A recipe for another version, or for another kind than the dataset holds, is refused. |
 | `positive` | The label a higher score stands for. Every other label is negative. |
 | `linear` | For a linear model. A recipe has this or `trees`. |
 | `linear.l2` | The penalty on the squared weights, from 1e-6 to 1e3. A larger one gives smaller weights: a model that is less sure, and that fits its examples less closely. |

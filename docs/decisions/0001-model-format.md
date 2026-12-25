@@ -2,6 +2,9 @@
 
 Status: decided by the owner on 2026-12-15, in [#3](https://github.com/tinkworks/tot/issues/3).
 
+[Decision 0002](0002-language-models.md) later changed the rules quoted below for embeddings and
+language models. This decision stands for linear and tree models.
+
 ## Context
 
 tot runs small decision models that are not LLMs: trees, linear and logistic models, and maybe

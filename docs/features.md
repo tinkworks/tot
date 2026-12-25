@@ -266,8 +266,10 @@ let decision = model.evaluate(body.as_bytes())?; // Err(NotUtf8) or Err(NoKnownT
 let drivers = decision.drivers(8);               // the terms that moved the score, by name
 ```
 
-This is version 1, `tot-text-features-v1`. Every rule below is fixed by the version: the model file
-supplies only the vocabulary, the IDFs and the weights.
+There are two versions, and a model names its own by tag: version 1, `tot-text-features-v1`, and
+[version 2](#version-2), `tot-text-features-v2+unicode-16.0`, which adds one step to version 1's
+normalization. Every rule below is fixed by the version: the model file supplies only the vocabulary,
+the IDFs and the weights.
 
 ### Reading
 
@@ -290,11 +292,57 @@ Each code point, in order:
 3. ASCII letters `A` to `Z` become `a` to `z`.
 4. Every other code point stays as it is.
 
-There is no Unicode normalization (no NFC or NFKC) and no Unicode case mapping: `Été` stays
+Version 1 has no Unicode normalization (no NFC or NFKC) and no Unicode case mapping: `Été` stays
 `Été` and fullwidth `ＦＲＥＥ` is not `free`. Both need Unicode's tables, which change between
-Unicode versions and Rust releases, so a term could change without a new feature version. A later
-version can add NFKC with the Unicode version in its tag
+Unicode versions, so a term could change without a new feature version. Version 2 has both, with the
+Unicode version in its tag.
+
+### Version 2
+
+After the four steps above, each line is put in NFKC
+([UAX #15](https://www.unicode.org/reports/tr15/)), then case-folded (Unicode's full case folding,
+without the Turkic rules), then put in NFKC again, as folding can leave a letter and a mark that
+compose. Fullwidth `ＦＲＥＥ`, mathematical bold `𝐅𝐫𝐞𝐞` and circled `ⓕⓡⓔⓔ` are `free`, `É` is `é`
+whether it is one code point or two, and `Straße` is `strasse`
 ([#167](https://github.com/tinkworks/tot/issues/167)).
+
+- **One Unicode version.** The tables are Unicode 16.0's, and the tag says so. They come from
+  `unicode-normalization` 0.1.24 and `caseless` 0.2.2, both pinned exactly: later releases of the first
+  have the tables of 17.0 and 18.0, and the second has 16.0's only. Tables of another version are
+  another tag. Tests fail if either crate's Unicode version is not the tag's, and if any code point's
+  normalization changes.
+- **Unassigned code points stay as they are.** Unicode 16.0 has no mapping for a code point it does not
+  assign. A later version may add one, so a text with such a code point can have other terms under a
+  later tag, but never under this one. Refusing the text instead would refuse any that holds a character
+  newer than the tables.
+- **What sees the result.** URLs, hosts, words, n-grams and their caps: `ｈｔｔｐｓ：／／ｓｈｏｐ．ｅｘａｍｐｌｅ`
+  is a URL on `shop.example`. Code fences are found before it, as in version 1, since Markdown does not read
+  fullwidth backticks as a fence.
+- **Not covered:** letters of another script that look the same (Cyrillic `е` in `frее`). That needs
+  the confusables of UTS #39, a separate and larger step.
+
+**Compared with version 1**, on the only prose set in the repository, `datasets/moderation`, with ten
+models per version, each scored on sentences it was not trained on (2026-12-25, threshold 0, the
+recipe `models/recipes/text.example.json`). "Disguised" is every held-out text, ordinary or unwanted,
+rewritten by the script; the training texts are as written.
+
+| Held-out texts | Unwanted caught, of 160: v1 | v2 | Ordinary flagged, of 240: v1 | v2 | No known term: v1 | v2 |
+| --- | --- | --- | --- | --- | --- | --- |
+| As written | 110 | 110 | 3 | 3 | 0 | 0 |
+| All capitals | 110 | 110 | 3 | 3 | 0 | 0 |
+| Disguised in fullwidth letters | 0 | 110 | 0 | 3 | 400 | 0 |
+| Disguised in mathematical bold | 0 | 110 | 2 | 3 | 177 | 0 |
+
+```bash
+python3 -I tools/datasets/compare_text_features.py target/release/tot /tmp/compare
+```
+
+As written, the versions differ in the terms of 4 of the 400 texts, two in Russian (capitals) and two in
+Chinese (a fullwidth comma becomes `,`, which separates words), so that row says only that version 2 costs
+nothing there. The disguised rows show what it is for, not how often spammers do this: the
+set is made up and has no such text. Version 2 is slower ([X3](benchmarks.md#text-features)). Which
+version the spam model uses is decided when it is trained
+([#15](https://github.com/tinkworks/tot/issues/15)); the example recipe stays on version 1.
 
 ### Markdown, URLs and code blocks
 
@@ -329,10 +377,10 @@ Each term is a string with a prefix that says its kind, and is a feature name in
 | `h:<host>` | a URL's host, as above |
 | `m:url`, `m:code_fence` | one per URL and one per code fence line |
 
-`tot_model::text::terms` lists every term of a text with its count: what a trainer builds a
-vocabulary and document frequencies from. `fits` refuses a model with a feature name this version
-cannot produce (an upper-case ASCII letter, a 6-code-point n-gram, an unknown prefix), since it
-would never match.
+`tot_model::text::terms_of` lists every term of a text in a version with its count (`terms` is the
+same for version 1): what a trainer builds a vocabulary and document frequencies from. `fits` refuses
+a model with a feature name its version cannot produce (an upper-case ASCII letter, a 6-code-point
+n-gram, an unknown prefix; in version 2, one that is not normalized), since it would never match.
 
 ### The vector
 
@@ -357,11 +405,12 @@ The IDFs come from the trainer, which computes them as it likes (sklearn's smoot
 
 The work is linear in the bytes read: at most 16,384 bytes give at most about 50,000 n-gram terms,
 each one lookup in the vocabulary, by a 16-byte key that for nearly every term is the term itself.
+In version 2 a code point can become up to 18 (U+FDFA, 3 bytes), so the worst text gives about 300,000.
 The vocabulary is at most 32,768 terms ([model-format.md](model-format.md#what-the-loader-refuses)),
 and a decision holds one contribution per term. A hostile model file cannot be made for slow lookups:
 where a term is kept depends on random numbers made when the model is loaded, which never change a
 score, and on average over them a lookup meets at most about one other term.
-[X1](benchmarks.md#text-features) gives the time for a 2 KiB body.
+[X1 and X3](benchmarks.md#text-features) give the time for a 2 KiB body.
 
 ### Evaluation
 
@@ -372,17 +421,19 @@ score, and on average over them a lookup meets at most about one other term.
 
 `tot train` trains a text model on the vectors this code gives ([training.md](training.md)).
 `apps/tot/examples/extract_text_features.rs` prints what a trainer reads, from the same code:
-`terms <dataset>` every term of every text with its count, and `vectors <model.json> <dataset>`
+`terms <dataset> [<tag>]` every term of every text with its count (version 1's without a tag), and `vectors <model.json> <dataset>`
 each text's vector under a model file's vocabulary and IDFs, for a trainer elsewhere. A text that is
 not UTF-8 stops the run, naming the example; a vector with `matched` 0 has to be dropped, as the model
 refuses to score it. No text model is in the repository yet ([#15](https://github.com/tinkworks/tot/issues/15)).
 
 ### Versions and tests
 
-A text model records `"features": "tot-text-features-v1"` in its `meta`, like the string
-features; `fits` checks it and that the model reads its input at `f64`. Any change to a rule above
+A text model records its version's tag in its `meta` (`"features": "tot-text-features-v1"`), like the
+string features; `fits` checks it and that the model reads its input at `f64`. Any change to a rule above
 is a new version. `the_spec_is_pinned` hashes every cap, prefix and list; its failure says to bump
-the version.
+the version. For version 2, `version_2_gives_every_code_point_the_same_normalization` hashes what each
+code point becomes, on every platform with the other `bit_exact` tests, and
+`both_tables_are_those_of_the_unicode_version_in_the_tag` checks the two crates.
 
 - Unit tests (`text/tests.rs`): terms and values worked out by hand for each rule, every refusal
   of `fits` and of the loader, and drivers named by terms.
@@ -394,6 +445,14 @@ the version.
   `crates/tot-model/tests/golden/text-bits.txt`; CI runs it on x86 and ARM with the other
   `bit_exact` tests.
 - The `text_features` fuzz target ([fuzzing.md](fuzzing.md)).
+
+## Embeddings
+
+Not built yet ([#155](https://github.com/tinkworks/tot/issues/155)). Every feature set above is
+computed by rules, with the same bits everywhere. An embedding comes from a model that reads the text,
+which [decision 0002](decisions/0002-language-models.md) allows: it runs in Rust, gives the same
+vector on one machine and build, and its features are named by the hash of the model that made them
+and a version that covers its tokenizer too. The feature sets above don't change.
 
 ## Not here
 

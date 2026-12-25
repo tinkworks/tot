@@ -9,8 +9,8 @@
 use tear_pbt::prelude::*;
 use tear_pbt::property;
 
-use super::tests::model;
-use super::{MAX_TEXT, Terms, TextModel, bad_term, terms};
+use super::tests::model_of;
+use super::{MAX_TEXT, Terms, TextModel, Version, bad_term, terms, terms_of};
 use crate::EvalError;
 use crate::math::ln;
 
@@ -55,19 +55,56 @@ const PIECES: &[&str] = &[
     "\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}",
 ];
 
+/// Pieces that version 2's Unicode step changes, alone or with those beside them.
+const UNICODE_PIECES: &[&str] = &[
+    "E",
+    "\u{301}",
+    "\u{308}",
+    "\u{345}",
+    "\u{323}",
+    "É",
+    "ᾳ",
+    "ΰ",
+    "Σς",
+    "İı",
+    "ß",
+    "ŉ",
+    "ﬁ",
+    "ﷺ",
+    "\u{a8}",
+    "．",
+    "／",
+    "ｈｔｔｐ：",
+    "ガ",
+    "\u{ff76}\u{ff9e}",
+    "\u{1100}",
+    "\u{1161}",
+    "\u{11a8}",
+    "Ꭰꭰ",
+    "\u{378}",
+];
+
+fn pick(pieces: &[&str], picks: &[u64]) -> String {
+    picks.iter().map(|i| pieces[usize::try_from(*i).unwrap_or(0) % pieces.len()]).collect()
+}
+
 fn assemble(picks: &[u64]) -> String {
-    picks.iter().map(|i| PIECES[usize::try_from(*i).unwrap_or(0) % PIECES.len()]).collect()
+    pick(PIECES, picks)
 }
 
 /// A model whose vocabulary is every term of all the pieces together, so assembled texts match it.
 fn piece_model() -> TextModel {
-    let all: String = PIECES.concat();
-    let all = format!("{all} {}", PIECES.join(" "));
-    let found = terms(all.as_bytes()).expect("utf-8");
+    model_over(Version::V1, PIECES)
+}
+
+fn model_over(version: Version, pieces: &[&str]) -> TextModel {
+    let all: String = pieces.concat();
+    let all = format!("{all} {}", pieces.join(" "));
+    let found = terms_of(version, all.as_bytes()).expect("utf-8");
     let names: Vec<&str> = found.counts().keys().map(String::as_str).collect();
     let idf: Vec<f64> = (0..names.len()).map(|i| 1.0 + f64::from(u32::try_from(i % 7).unwrap_or(0)) / 3.0).collect();
     let weights: Vec<f64> = (0..names.len()).map(|i| f64::from(u32::try_from(i % 5).unwrap_or(0)) - 2.0).collect();
-    model(&names, &idf, &weights)
+    model_of(version, &names, &idf, &weights)
 }
 
 fn bits(v: &[f64]) -> Vec<u64> {
@@ -94,7 +131,7 @@ fn plain(m: &TextModel, found: &Terms) -> Vec<f64> {
 
 /// Checks one text against the model: the vector's invariants and that every term is valid.
 fn check(m: &TextModel, text: &[u8]) -> Result<bool, String> {
-    let found = match terms(text) {
+    let found = match terms_of(m.version(), text) {
         Ok(t) if text.len() <= MAX_TEXT && std::str::from_utf8(text).is_err() => {
             return Err(format!("read a text that is not UTF-8 as {:?}", t.counts().keys().take(3).collect::<Vec<_>>()));
         }
@@ -108,7 +145,7 @@ fn check(m: &TextModel, text: &[u8]) -> Result<bool, String> {
         Err(e) => return Err(format!("unexpected error {e}")),
     };
     for (t, c) in found.counts() {
-        if let Some(reason) = bad_term(t) {
+        if let Some(reason) = bad_term(m.version(), t) {
             return Err(format!("the tokenizer made {t:?}, which fits refuses: {reason}"));
         }
         if *c == 0 {
@@ -167,6 +204,23 @@ fn assembled_texts_give_valid_terms_and_unit_vectors() {
             if t.counts().keys().any(|k| k.starts_with(kind)) {
                 cx.collect(kind);
             }
+        }
+    })
+    .check();
+}
+
+/// The same for version 2, on pieces that compose, reorder, expand and fold across their edges.
+#[test]
+fn unicode_texts_give_valid_version_2_terms_and_unit_vectors() {
+    let pieces = [PIECES, UNICODE_PIECES].concat();
+    let m = model_over(Version::V2, &pieces);
+    property(gens::vec(gens::u64_range(0..=u64::MAX), 0..=40), |cx, picks: Vec<u64>| {
+        // Half the picks from the Unicode pieces, so that marks meet letters often.
+        let text: String = picks.iter().map(|i| pick(if i % 2 == 0 { UNICODE_PIECES } else { &pieces }, &[i / 2])).collect();
+        let matched = check(&m, text.as_bytes());
+        prop_assert!(matched.is_ok(), "{text:?}: {:?}", matched);
+        if matched == Ok(true) {
+            cx.collect("matched");
         }
     })
     .check();

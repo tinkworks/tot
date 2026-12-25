@@ -90,6 +90,26 @@ trees (Saabas or SHAP) needs a value on every internal node, which this version 
 [explanations.md](explanations.md) says what a decision and its explanation contain, and how the
 top drivers are ranked.
 
+### Asking for a kind
+
+A model is of the kind its `model` field names, `linear` or `trees` (`LoadedModel::kind`). A caller
+that relies on what a kind promises, such as "no language model"
+([decision 0002](decisions/0002-language-models.md)) or the same bits on every platform, lists the
+kinds it allows:
+
+```rust
+model.require_kind(&[Kind::Linear, Kind::Trees])?;   // Err(OtherKind) for a model of any other kind
+```
+
+`tot score MODEL --kind linear --kind trees` does the same. The list says what is allowed, so a kind
+added later is refused until the caller adds it. Without a list, every kind this version reads is
+accepted; today those are the two above.
+
+A language model or an embedding model will be a new kind in a new format version
+([Versions](#versions)), with its weights and its retrieval index in files of their own, each pinned
+by hash. That format is not defined yet. What this page promises about bits holds for linear and tree
+models; a new kind gives the same answer on one machine and build.
+
 ### Input precision
 
 `input_precision` is required; there is no default, so an exporter has to say which it means.
@@ -149,7 +169,7 @@ one per feature, in the same order:
 - The evaluation is the one above: the IDFs only make the input (`tot_model::text`), and the
   model's arithmetic is unchanged.
 - The loader checks the block's shape; `text::fits` checks the rest of the text features' rules
-  (each name a term of the version, the `meta` tag, `input_precision` `"f64"`).
+  (each name a term of the version that the `meta` tag names, `input_precision` `"f64"`).
 
 ## What the loader refuses
 

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tot_core::dataset;
 use tot_model::math::logistic;
 use tot_model::record::{Record, Schema};
-use tot_model::{DEFAULT_DRIVERS, Decision, DecisionRecord, EvalError, ExplainConfig, RecordDriver};
+use tot_model::{DEFAULT_DRIVERS, Decision, DecisionRecord, EvalError, ExplainConfig, Kind, RecordDriver};
 
 use super::eval::{self, Fitted};
 
@@ -31,11 +31,30 @@ pub(crate) struct Args {
     /// For a record model: the `manifest.json` that has its schema, or the dataset directory it is in.
     #[arg(long, value_name = "MANIFEST")]
     schema: Option<PathBuf>,
+    /// Refuse a model of any other kind. Give it once per kind to allow [default: every kind].
+    #[arg(long = "kind", value_name = "KIND")]
+    kinds: Vec<KindArg>,
     /// The most features to name as the reasons for a decision. Those of a text model are words of
     /// the text, and those of a record model can be a category's value or the
     /// start of a path.
     #[arg(long, value_name = "N", default_value_t = DEFAULT_DRIVERS)]
     drivers: usize,
+}
+
+/// A model kind on the command line. The kind of a new model needs its own name here.
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum KindArg {
+    Linear,
+    Trees,
+}
+
+impl From<KindArg> for Kind {
+    fn from(kind: KindArg) -> Self {
+        match kind {
+            KindArg::Linear => Kind::Linear,
+            KindArg::Trees => Kind::Trees,
+        }
+    }
 }
 
 /// One input. An example of a dataset is one too: its label is not looked at.
@@ -86,6 +105,10 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
             e
         }
     })?;
+    if !a.kinds.is_empty() {
+        let allowed: Vec<Kind> = a.kinds.iter().copied().map(Kind::from).collect();
+        model.model().require_kind(&allowed).with_context(|| format!("model {}", a.model.display()))?;
+    }
     let names: Vec<String> = (0..model.model().features()).map(|i| name_of(&model, i)).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut reader: Box<dyn std::io::BufRead> = match &a.inputs {
