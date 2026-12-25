@@ -30,6 +30,8 @@ tot-core = { path = "crates/tot-core", version = "=0.1.0" }
 tot-model = { path = "crates/tot-model", version = "=0.1.0" }
 tot-testkit = { path = "crates/tot-testkit", version = "=0.1.0" }
 
+# Counts heap allocations (the `bench_secret` example, a dev-dependency only).
+allocation-counter = { version = "0.8", default-features = false }
 anyhow = "1"
 base64 = "0.23"
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "env"] }

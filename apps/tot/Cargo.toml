@@ -16,6 +16,11 @@ exclude = ["tests/"]
 name = "tot"
 path = "src/main.rs"
 
+# Its report's format has unit tests.
+[[example]]
+name = "bench_secret"
+test = true
+
 [lints]
 workspace = true
 
@@ -27,6 +32,8 @@ tot-core.workspace = true
 tot-model.workspace = true
 
 [dev-dependencies]
+# Counts a decision's allocations in the `bench_secret` example, with no `unsafe` here.
+allocation-counter.workspace = true
 # Property tests (tear-pbt), as in tot-core.
 tear-pbt.workspace = true
 # Scratch directories removed on drop (AGENTS.md, "Tests leave nothing behind").
