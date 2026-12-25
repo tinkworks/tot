@@ -9,7 +9,8 @@ folder outside every repository for the parts and the models, which are made fro
 The secrets in SET are planted from the same few templates in every repository, so a model that saw a
 template finds it anywhere. So each of the eight splits keeps two things from training: the
 repositories it is tested on (the largest one, or all others) and one family of planted secrets, the
-only secrets it is tested on. The last table splits by repository alone, to show what the templates
+only secrets it is tested on. The families of the synthetic set with lines like that one's (`KIN`) are
+left out as well. The shipped model is the exception: it was trained on the whole synthetic set. The last table splits by repository alone, to show what the templates
 give away. Prints rates only, never an example.
 """
 
@@ -24,7 +25,14 @@ ROOT = Path(__file__).resolve().parents[2]
 SHIPPED = ROOT / "models/secret.json"
 SYNTHETIC = ROOT / "datasets/secret-vs-not"
 LARGEST = "tinkworks/spectra"
-FAMILIES = ["key_literal", "neutral_literal", "password_text", "command_line"]
+# Each family of planted secrets, and the `secret-vs-not` families whose lines look like it.
+KIN = {
+    "key_literal": ["quoted_token", "api_key_generic"],
+    "neutral_literal": ["quoted_token"],
+    "password_text": ["password_in_text"],
+    "command_line": ["password_on_command_line", "api_key_generic"],
+}
+FAMILIES = list(KIN)
 RECIPES = {"linear": "secret", "trees": "secret-trees"}
 # erk keeps a finding at a score of 0.10 or more: this margin.
 ERK_MARGIN = -2.1972245773362196
@@ -58,10 +66,12 @@ def write(manifest, out, examples):
     return out
 
 
-def synthetic():
-    """The committed set as erk would show it: it passes no name and no path."""
+def synthetic(without=()):
+    """The committed set, but for the families `without`, as erk would show it: with no name and no path."""
     out = []
     for r in rows(SYNTHETIC):
+        if r["meta"]["source"] in without:
+            continue
         meta = {k: v for k, v in r.get("meta", {}).items() if k in ("prefix", "surrounding")}
         out.append({"id": "synthetic-" + r["id"], "input": r["input"], "label": r["label"], **({"meta": meta} if meta else {})})
     return out
@@ -84,7 +94,7 @@ def split(tot, manifest, real, work, largest, family):
     away = [r for r in real if (r["meta"]["repo"] == LARGEST) != largest and (r["label"] == "not_secret" or family in (None, r["meta"]["source"]))]
     work = work / f"{'largest' if largest else 'others'}-{family or 'every'}"
     test = write(manifest, work / "test", away)
-    made = synthetic()
+    made = synthetic(KIN.get(family, ()))
     found = {"shipped (linear, synthetic)": rates(tot, SHIPPED, test)}
     for name, train in (("synthetic", made), ("real", here), ("real and synthetic", here + made)):
         data = write(manifest, work / name.replace(" ", "-"), train)
@@ -99,7 +109,7 @@ def main():
     if len(sys.argv) != 4:
         sys.exit(__doc__)
     tot, dataset, work = (Path(a).resolve() for a in sys.argv[1:])
-    if any((p / ".git").exists() for p in (work, *work.parents)):
+    if any((p / entry).exists() for p in (work, *work.parents) for entry in (".git", ".jj")):
         sys.exit("WORK is inside a repository, and it will hold real text")
     manifest = json.loads((dataset / "manifest.json").read_text("utf-8"))
     real = rows(dataset)

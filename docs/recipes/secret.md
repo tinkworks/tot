@@ -74,20 +74,20 @@ has numbers for that. erk's own corpus and eval
 ## On real text
 
 **On strings from real repositories the shipped model does much worse than on its own data.** Trees
-trained on real and synthetic examples together do best, on repositories and kinds of secret they
-have not seen. None is near the targets of
+trained on real and synthetic examples together do best at erk's threshold: they find as many secrets
+as the shipped model and keep 50.1% of the harmless strings, not 88.8%. None is near the targets of
 [#126](https://github.com/tinkworks/tot/issues/126) (keep 99% of the secrets, suppress 90% of the
 others).
 
 | Model | AUC | Found at 0 | Others flagged at 0 | Found at erk's | Others flagged at erk's |
 | --- | --: | --: | --: | --: | --: |
 | shipped (linear, synthetic) | 0.678 (0.470) | 73.6% | 53.3% | 99.7% | 88.8% |
-| linear, synthetic | 0.691 (0.556) | 57.9% | 26.0% | 98.1% | 85.2% |
-| trees, synthetic | 0.761 (0.521) | 72.1% | 36.2% | 95.2% | 77.9% |
+| linear, synthetic | 0.547 (0.233) | 39.7% | 19.9% | 68.8% | 76.1% |
+| trees, synthetic | 0.684 (0.407) | 55.7% | 26.1% | 82.1% | 69.5% |
 | linear, real | 0.815 (0.553) | 60.3% | 17.9% | 78.3% | 33.4% |
 | trees, real | 0.867 (0.614) | 65.3% | 18.4% | 78.1% | 33.2% |
-| linear, real and synthetic | 0.835 (0.675) | 63.2% | 19.9% | 98.6% | 65.2% |
-| trees, real and synthetic | 0.880 (0.760) | 84.1% | 26.8% | 99.4% | 56.2% |
+| linear, real and synthetic | 0.788 (0.557) | 54.8% | 19.9% | 93.2% | 61.0% |
+| trees, real and synthetic | 0.862 (0.723) | 76.0% | 25.8% | 99.3% | 50.1% |
 
 Each number is the mean of eight splits, the worst AUC in brackets. "Found" is the share of secrets
 kept and "others flagged" the share of harmless strings kept, at threshold 0 and at erk's (a score of
@@ -104,11 +104,14 @@ What to know before using these numbers:
 - **The harmless strings are the hard ones**: only what erk's detector already flags is in the set. The
   share of all strings flagged is far lower.
 - **The secrets are planted from a few templates**, the same in every repository. So a split leaves out
-  of training both the repositories it tests on and one family of secrets, the only one it tests on.
-  Split by repository alone, trees trained on real text reach an AUC of 0.935 and 0.954: part of that
-  is the templates.
-- **Real examples alone are not enough.** Without the synthetic set, a model that never saw a password
-  in prose finds 0% to 4.5% of them at threshold 0; trees trained on both find 65% and 94%.
+  of training the repositories it tests on, one family of secrets, the only one it tests on, and the
+  synthetic families with lines like it (`KIN` in the script). Split by repository alone, trees trained
+  on real text reach an AUC of 0.935 and 0.954: part of that is the templates.
+- **The shipped model has an advantage**: it was trained on the whole synthetic set, so it has seen lines
+  like those of every family.
+- **Real examples alone are not enough.** By AUC they do as well (0.867), but at erk's threshold those
+  models miss 22% of the secrets. Trees that never saw a password in prose find 0.0% and 1.9% of them
+  at threshold 0, and with the synthetic set 81.2% and 33.3%.
 - Two repositories, both of one owner, give 97% of the harmless strings.
 
 ## Long values (#108), short quoted tokens and passwords (#111)
