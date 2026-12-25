@@ -348,6 +348,12 @@ fn names_split_into_words() {
         ("token_count", [1.0, 0.0, 0.0, 0.0]),
         ("token_limit", [1.0, 0.0, 0.0, 0.0]),
         ("token_ttl_seconds", [1.0, 0.0, 0.0, 0.0]),
+        // The neighbor is compared without its trailing digits.
+        ("max2_tokens", [1.0, 0.0, 0.0, 0.0]),
+        ("token_ttl2", [1.0, 0.0, 0.0, 0.0]),
+        // The longest word that a run-together secret starts with, and the longest it ends with.
+        ("authorizationtoken", [1.0, 1.0, 0.0, 0.0]),
+        ("apiauthorization", [1.0, 1.0, 0.0, 0.0]),
         // The exclusion is the exact neighboring word, not a word starting with it.
         ("maximum_token", [1.0, 1.0, 0.0, 0.0]),
         ("api_token", [1.0, 1.0, 0.0, 0.0]),

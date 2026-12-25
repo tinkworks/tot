@@ -1718,9 +1718,9 @@ fn eval_refuses_a_text_the_model_cannot_read() {
     assert!(stderr.contains("example \"odd\"") && stderr.contains("no term of the model's vocabulary"), "{stderr}");
 }
 
-/// The published secret-model numbers (docs/benchmarks.md S1: p50 3.17 µs, 94 k/s on
+/// The published secret-model numbers (docs/benchmarks.md S1: p50 1.42 µs, 333 k/s on
 /// m3max-shared) must not silently rot by an order of magnitude. This test runs in the
-/// unoptimized test profile (local debug p50 about 41 µs and 10 k/s, 2026-12-21, the debug
+/// unoptimized test profile (local debug p50 about 18 µs and 26 k/s, 2026-12-25, the debug
 /// `bench_secret` example), and CI runners are shared and slower than m3max-shared, so the
 /// tolerance is deliberately loose: p50 under 100 µs (about 6x the local debug measurement, ~70x
 /// the release row) and at least 4 k decisions/s (about 6x below local debug, ~80x below
