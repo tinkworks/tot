@@ -223,7 +223,8 @@ field `os` was changed: the model was trained on tot-record:flaky_or_real/v1, th
 Then the same fields under another name or version (`Unfit::Version`), and feature names that
 don't follow from the schema (`Unfit::Name`). Any change to a field is a new `version`; the
 digests catch an edit that kept the version too. A model's `meta` value is at most 1024 bytes, so
-the digests are short and a schema has at most 64 fields (64 × 13 bytes); a schema's full identity,
+the digests are short and a schema has at most 64 fields (64 × 13 bytes). A model that needs more
+fields should store the digests another way, not raise the `meta` limit. A schema's full identity,
 for datasets, is its `id`, the SHA-256 of `tot-record-schema-v1`, `\n` and its canonical form.
 
 ### Trust signals (#19)
@@ -240,14 +241,15 @@ versioned. The hosted mek's weights and thresholds still never enter this reposi
 - `tot-core` `record` (unit and property tests): schemas and records parse or are refused with the
   field named, round-trip through their canonical forms, and the schema id is pinned.
 - `tot-core` `dataset`: a dataset of records loads under a pinned id, its records are normalized
-  before hashing, and a dataset without a schema keeps its header.
+  before hashing (a property test: equal datasets have equal ids, one changed value another), and
+  a dataset without a schema keeps its header.
 - `tot-model` `record/tests.rs`: features worked out by hand, missing values as default or NaN, a
   tree's `missing` branch, every refusal of `fits`, and a property test that any fitting record gives
   one value per name, NaN exactly where a field is missing without a default.
 - End-to-end: the committed record dataset loads under its pin, `tot eval` scores the committed
   record model on it, and the model is refused for the same records under a v2 schema with the
   field named; secret-vs-not keeps its published id.
-- The `record_parse` fuzz target ([fuzzing.md](fuzzing.md)).
+- The `record_parse` and `record_fits` fuzz targets ([fuzzing.md](fuzzing.md)).
 
 ## Text
 

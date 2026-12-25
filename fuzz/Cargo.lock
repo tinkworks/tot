@@ -231,6 +231,7 @@ name = "tot-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
+ "serde_json",
  "tot-core",
  "tot-model",
 ]
