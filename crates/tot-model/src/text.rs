@@ -25,10 +25,14 @@
 //!   scored, never a score of the bias alone.
 #![deny(clippy::arithmetic_side_effects)]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use crate::math::ln;
 use crate::{Decision, EvalError, LoadedModel, Model, Precision};
+
+mod index;
+
+use index::{Index, Kind, Padded};
 
 /// The version of the text features: normalization, the term kinds and every list and cap below.
 pub const VERSION: u32 = 1;
@@ -59,9 +63,11 @@ pub const NGRAM: &str = "c:";
 pub const HOST: &str = "h:";
 pub const MARK: &str = "m:";
 
-/// The marks: one per URL, one per code fence line.
+/// The marks: one per URL, one per code fence line. [`MARK`], then one of the two below.
 pub const URL_MARK: &str = "m:url";
 pub const FENCE_MARK: &str = "m:code_fence";
+const URL: &str = "url";
+const FENCE: &str = "code_fence";
 
 /// Code points removed before anything else is read: soft hyphen, zero-width space, non-joiner and
 /// joiner, word joiner, byte order mark. Sorted.
@@ -217,34 +223,30 @@ impl Normalized {
     }
 }
 
-/// Calls `f` with every term of a normalized text, once per occurrence, each spelled with its
-/// prefix: the marks, the hosts, the words, then the n-grams from [`NGRAM_MIN`] to [`NGRAM_MAX`].
-fn for_each_term(n: &Normalized, mut f: impl FnMut(&str)) {
+/// Calls `f` with every term of a normalized text but its n-grams, once per occurrence, by its kind
+/// and what follows the prefix: the marks, the hosts, then the words.
+fn for_each_token(n: &Normalized, mut f: impl FnMut(Kind, &str)) {
     for _ in 0..n.urls {
-        f(URL_MARK);
+        f(Kind::Mark, URL);
     }
     for _ in 0..n.fences {
-        f(FENCE_MARK);
+        f(Kind::Mark, FENCE);
     }
-    let mut term = String::new();
-    let mut emit = |prefix: &str, body: &str| {
-        term.clear();
-        term.push_str(prefix);
-        term.push_str(body);
-        f(&term);
-    };
     for host in &n.hosts {
-        emit(HOST, host);
+        f(Kind::Host, host);
     }
     for word in n.chars.split(|c: char| !word_char(c)).filter(|w| !w.is_empty() && w.len() <= MAX_WORD) {
-        emit(WORD, word);
+        f(Kind::Word, word);
     }
+}
+
+/// Calls `f` with where every n-gram of a normalized text, from [`NGRAM_MIN`] to [`NGRAM_MAX`] code
+/// points, starts and ends.
+fn for_each_ngram(n: &Normalized, mut f: impl FnMut(usize, usize)) {
     let starts: Vec<usize> = n.chars.char_indices().map(|(i, _)| i).chain([n.chars.len()]).collect();
     for len in NGRAM_MIN..=NGRAM_MAX {
-        for w in starts.windows(len.saturating_add(1)) {
-            if let (Some(a), Some(b)) = (w.first(), w.last()) {
-                emit(NGRAM, n.chars.get(*a..*b).unwrap_or_default());
-            }
+        for (start, end) in starts.iter().zip(starts.get(len..).unwrap_or_default()) {
+            f(*start, *end);
         }
     }
 }
@@ -272,11 +274,14 @@ impl Terms {
 /// The terms of `text` with their counts. Refuses a text that is not UTF-8 in the part read.
 pub fn terms(text: &[u8]) -> Result<Terms, EvalError> {
     let (s, truncated) = read(text)?;
+    let n = Normalized::of(s);
     let mut counts = BTreeMap::new();
-    for_each_term(&Normalized::of(s), |t| {
-        let c: &mut u32 = counts.entry(t.to_owned()).or_default();
+    let mut count = |kind: Kind, body: &str| {
+        let c: &mut u32 = counts.entry([kind.prefix(), body].concat()).or_default();
         *c = c.saturating_add(1);
-    });
+    };
+    for_each_token(&n, &mut count);
+    for_each_ngram(&n, |start, end| count(Kind::Ngram, n.chars.get(start..end).unwrap_or_default()));
     Ok(Terms { counts, truncated })
 }
 
@@ -333,16 +338,24 @@ pub fn fits(model: LoadedModel) -> Result<TextModel, Unfit> {
     if model.input_precision() != Precision::F64 {
         return Err(Unfit::Precision);
     }
-    let mut index = HashMap::with_capacity(model.features());
     for i in 0..model.features() {
         // The loader requires names with a text block, unique and non-empty.
         let term = model.feature_name(i).unwrap_or_default();
         if let Some(reason) = bad_term(term) {
             return Err(Unfit::Term { index: i, term: term.to_owned(), reason });
         }
-        index.insert(Box::from(term), i);
     }
-    Ok(TextModel { model, index })
+    let index = Index::new(&model);
+    let tf_weights = (0..TF_WEIGHTS).map(tf_weight).collect();
+    Ok(TextModel { model, index, tf_weights })
+}
+
+/// How many of the smallest term counts have their [`tf_weight`] kept.
+const TF_WEIGHTS: u32 = 256;
+
+/// What a term that occurs `tf` times weighs before its IDF.
+fn tf_weight(tf: u32) -> f64 {
+    1.0 + ln(f64::from(tf.max(1)))
 }
 
 /// A model that reads these text features: [`fits`] made it. It scores a text, refusing one it
@@ -350,7 +363,9 @@ pub fn fits(model: LoadedModel) -> Result<TextModel, Unfit> {
 #[derive(Clone, Debug)]
 pub struct TextModel {
     model: LoadedModel,
-    index: HashMap<Box<str>, usize>,
+    index: Index,
+    /// The [`tf_weight`] of each count below [`TF_WEIGHTS`].
+    tf_weights: Vec<f64>,
 }
 
 /// A text's input to a [`TextModel`]: one TF-IDF value per vocabulary term, in vocabulary order.
@@ -395,15 +410,32 @@ impl TextModel {
     /// order. All zeros when no term matched. Refuses a text that is not UTF-8 in the part read.
     pub fn extract(&self, text: &[u8]) -> Result<TextFeatures, EvalError> {
         let (s, truncated) = read(text)?;
-        let mut hits = Vec::new();
-        for_each_term(&Normalized::of(s), |t| hits.extend(self.index.get(t).copied()));
-        hits.sort_unstable();
+        let n = Normalized::of(s);
+        let mut counts = vec![0u32; self.model.features()];
+        // One bit for each feature counted, to go through them in order without a look at the rest.
+        let mut counted = vec![0u64; counts.len().div_ceil(64)];
+        let mut count = |feature: Option<usize>| {
+            let Some(i) = feature else { return };
+            if let (Some(c), Some(bits)) = (counts.get_mut(i), counted.get_mut(i / 64)) {
+                *c = c.saturating_add(1);
+                *bits |= 1 << (i % 64);
+            }
+        };
+        for_each_token(&n, |kind, body| count(self.index.term(&self.model, kind, body)));
+        let text = Padded::new(&n.chars);
+        for_each_ngram(&n, |start, end| count(self.index.ngram(&self.model, &text, start, end)));
+
         let idf = self.model.idf().unwrap_or_default();
         let mut weighted: Vec<(usize, f64)> = Vec::new();
-        for run in hits.chunk_by(|a, b| a == b) {
-            let (Some(i), Ok(tf)) = (run.first().copied(), u32::try_from(run.len())) else { continue };
-            let w = idf.get(i).copied().unwrap_or(0.0);
-            weighted.push((i, (1.0 + ln(f64::from(tf))) * w));
+        for (word, bits) in counted.iter().enumerate() {
+            let mut bits = *bits;
+            while bits != 0 {
+                let i = word.saturating_mul(64).saturating_add(bits.trailing_zeros() as usize);
+                bits &= bits.wrapping_sub(1);
+                let tf = counts.get(i).copied().unwrap_or_default();
+                let weight = usize::try_from(tf).ok().and_then(|tf| self.tf_weights.get(tf).copied()).unwrap_or_else(|| tf_weight(tf));
+                weighted.push((i, weight * idf.get(i).copied().unwrap_or(0.0)));
+            }
         }
         let mut squares = 0.0;
         for (_, x) in &weighted {

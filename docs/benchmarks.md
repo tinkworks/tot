@@ -149,14 +149,16 @@ One decision of a text model ([features.md](features.md#text)) on a made-up body
 and the linear model with its explanation, warm. `bench_text` builds a vocabulary of the most
 common terms over 400 made-up bodies (fixed seed; no model is trained or shipped), padded to the
 size asked for; a body matches 1,829 of its terms. Each run times 5,000 decisions after a 300 ms
-warm-up; values are medians over 5 runs, with the range of their p50s. The time is mostly the hash
+warm-up; values are medians over 5 runs, with the range of their p50s. The time is mostly the
 lookup of each of the body's about 6,500 n-grams and words, so it grows with the body's length, and
-the vocabulary's size adds the dense pass over every feature.
+the vocabulary's size adds the dense pass over every feature. On the same machine, in turn with
+these runs, the version before (a `HashMap` keyed by each term's text) took 199 µs, p99 280 µs, for X1
+and 221 µs, p99 308 µs, for X2.
 
 | Row | Measure | Value | p99 | Runs (range) | Load | Date | Machine | Command |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| X1 | p50 latency of one decision, 2 KiB body, vocabulary of 20,000 terms | 522 µs | 590 µs | 5 (515 µs–525 µs) | 1.5–1.7 | 2026-12-22 | `hive-vm` | `cargo build --release --locked -p tot --example bench_text && target/release/examples/bench_text` |
-| X2 | p50 latency of one decision, 2 KiB body, vocabulary of 32,768 terms (the loader's largest) | 616 µs | 740 µs | 5 (609 µs–635 µs) | 1.1 | 2026-12-22 | `hive-vm` | as X1, `bench_text 32768` |
+| X1 | p50 latency of one decision, 2 KiB body, vocabulary of 20,000 terms | 103 µs | 149 µs | 5 (100 µs–103 µs) | 24–32 | 2026-12-25 | `m3max-shared` | `cargo build --release --locked -p tot --example bench_text && target/release/examples/bench_text` |
+| X2 | p50 latency of one decision, 2 KiB body, vocabulary of 32,768 terms (the loader's largest) | 129 µs | 193 µs | 5 (128 µs–131 µs) | 24–32 | 2026-12-25 | `m3max-shared` | as X1, `bench_text 32768` |
 
 ## What a check costs
 

@@ -1,7 +1,7 @@
 //! Property tests (tear-pbt) of the tokenizer and the vector: on arbitrary bytes and on texts
 //! assembled from pieces that reach every rule, [`terms`] never panics and refuses only text that is
 //! not UTF-8, every term it gives is one [`fits`] accepts in a vocabulary, and the vector is finite,
-//! non-negative, of norm 1 or all zeros, and the same bits twice. A failure prints a
+//! non-negative, of norm 1 or all zeros, the bits that the counted terms give, and the same twice. A failure prints a
 //! `PBT_REPLAY=tpbt2_...` line that replays it.
 
 #![expect(clippy::arithmetic_side_effects, reason = "test arithmetic on small constants")]
@@ -10,8 +10,9 @@ use tear_pbt::prelude::*;
 use tear_pbt::property;
 
 use super::tests::model;
-use super::{MAX_TEXT, TextModel, bad_term, terms};
+use super::{MAX_TEXT, Terms, TextModel, bad_term, terms};
 use crate::EvalError;
+use crate::math::ln;
 
 /// Pieces that reach the normalization, word, URL, host, fence and n-gram rules.
 const PIECES: &[&str] = &[
@@ -50,6 +51,8 @@ const PIECES: &[&str] = &[
     "'",
     "@",
     "1234",
+    "alongerwordthanakey",
+    "\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}",
 ];
 
 fn assemble(picks: &[u64]) -> String {
@@ -69,6 +72,24 @@ fn piece_model() -> TextModel {
 
 fn bits(v: &[f64]) -> Vec<u64> {
     v.iter().map(|x| x.to_bits()).collect()
+}
+
+/// The vector worked out from the counted terms, each looked for by its name: what
+/// [`TextModel::extract`], which never spells a term out, must give.
+fn plain(m: &TextModel, found: &Terms) -> Vec<f64> {
+    let idf = m.model().idf().expect("a text model");
+    let mut x: Vec<f64> = (0..m.model().features())
+        .map(|i| found.counts().get(m.model().feature_name(i).expect("named")).map_or(0.0, |tf| (1.0 + ln(f64::from(*tf))) * idf[i]))
+        .collect();
+    let mut squares = 0.0;
+    for v in x.iter().filter(|v| **v > 0.0) {
+        squares += v * v;
+    }
+    let norm = f64::sqrt(squares);
+    for v in x.iter_mut().filter(|v| **v > 0.0) {
+        *v /= norm;
+    }
+    x
 }
 
 /// Checks one text against the model: the vector's invariants and that every term is valid.
@@ -108,6 +129,9 @@ fn check(m: &TextModel, text: &[u8]) -> Result<bool, String> {
         }
     } else if (squares - 1.0).abs() > 1e-12 {
         return Err(format!("norm squared {squares}"));
+    }
+    if bits(&plain(m, &found)) != bits(x.values()) {
+        return Err("not what the counted terms give".to_owned());
     }
     if bits(m.extract(text).map_err(|e| e.to_string())?.values()) != bits(x.values()) {
         return Err("not the same bits twice".to_owned());

@@ -173,6 +173,10 @@ impl LoadedModel {
         }
         let linear = matches!(self.file.model, Body::Linear(_));
         let precision = self.file.input_precision;
+        // Nearly always all are finite, which this says without a branch for each.
+        if x.iter().fold(true, |finite, v| finite & precision.read(*v).is_finite()) {
+            return Ok(());
+        }
         for (feature, v) in x.iter().enumerate() {
             // Checked as read: under f32, a finite value past f32::MAX + half an ulp reads as an
             // infinity, which XGBoost refuses when it builds a DMatrix.
