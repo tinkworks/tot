@@ -32,7 +32,7 @@ A JSON file. An unknown field is refused.
 | `linear` | For a linear model. A recipe has this or `trees`. |
 | `linear.l2` | The penalty on the squared weights, from 1e-6 to 1e3. A larger one gives smaller weights: a model that is less sure, and that fits its examples less closely. |
 | `trees` | For a tree model, over string or record features, with all of the fields below. |
-| `trees.rounds` | How many trees, 1 to 10,000. Fewer are made when no split helps any more. |
+| `trees.rounds` | How many trees, 1 to 10,000. Together they have at most 250,000 nodes: a fit that makes more is stopped. |
 | `trees.depth` | The most splits from a root to a leaf, 1 to 12. |
 | `trees.learning_rate` | The share of each tree's step that is taken, 0.001 to 1. |
 | `trees.l2` | The penalty on the squared leaves, 1e-6 to 1e3. |
@@ -58,7 +58,7 @@ A JSON file. An unknown field is refused.
    **Fit** (trees). Gradient boosting on the log loss, as XGBoost's exact method does it: each round
    adds one tree, grown level by level, that splits where the second-order estimate of the loss falls
    the most, over every feature and every place between two of its values. A missing value goes to the
-   side that is better, or right if that makes no difference. Of splits as good as each other the first
+   side that is better, or right if that makes no difference. Of splits whose gains come out the same the first
    is kept: the lowest feature, then the lowest threshold.
 4. **Check.** The file's bytes are read as `tot eval` reads them before they are written.
 
@@ -89,9 +89,7 @@ two reasons:
 - **The same bits everywhere** need tot's own `exp`: the platform's differs in the last bit between
   systems.
 
-The tree trainer (`apps/tot/src/cmd/train/boost.rs`) is about 200 lines for the second reason too. Of
-the crates on 2026-12-25, `gbdt` was at 0.1.3, `perpetual` 3 a release candidate, and `forust-ml` had no
-license on crates.io.
+The tree trainer (`apps/tot/src/cmd/train/boost.rs`) is about 200 lines for the second reason too.
 
 ## Trees or linear, for secrets?
 

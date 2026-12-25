@@ -2,17 +2,22 @@
 //!
 //! Each round adds one tree, grown level by level. A node is split where the second-order estimate
 //! of the loss falls the most, over every feature and every place between two of its values; a
-//! missing value goes to the side that is better. Of splits as good as each other the first is
+//! missing value goes to the side that is better. Of splits whose gains come out the same the first is
 //! kept: the lowest feature, then the lowest threshold.
 //!
 //! One thread, sums in the order of the values (then of the rows), and tot's own [`logistic`] and
 //! [`ln`]: the same rows give the same bits on every platform.
 
+use anyhow::ensure;
 use serde::{Deserialize, Serialize};
 use tot_model::math::{ln, logistic};
 
 /// The least a split has to lower the loss by: less is a rounding error.
 const LEAST_GAIN: f64 = 1e-6;
+
+/// The most nodes of all trees together. A node is at most about 110 bytes of the model file, so
+/// a file of these is within the loader's limit of 32 MiB.
+const MAX_NODES: usize = 250_000;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -136,7 +141,7 @@ struct Column {
 
 /// Fits trees to `rows`, each with `features` values, whose labels are `positive`, one each. Some
 /// must be positive and some not. A value that is NaN is missing.
-pub(super) fn fit(rows: &[Vec<f64>], positive: &[bool], features: usize, s: &Settings) -> Ensemble {
+pub(super) fn fit(rows: &[Vec<f64>], positive: &[bool], features: usize, s: &Settings) -> anyhow::Result<Ensemble> {
     let columns: Vec<Column> = (0..features)
         .map(|f| {
             let (missing, mut sorted): (Vec<usize>, Vec<usize>) = (0..rows.len()).partition(|r| rows[*r][f].is_nan());
@@ -148,6 +153,7 @@ pub(super) fn fit(rows: &[Vec<f64>], positive: &[bool], features: usize, s: &Set
     let base_score = ln(yes as f64 / (positive.len() - yes) as f64);
     let mut margins = vec![base_score; rows.len()];
     let mut trees = Vec::new();
+    let mut nodes = 0;
     for _ in 0..s.rounds {
         let each: Vec<Sums> = margins
             .iter()
@@ -161,14 +167,12 @@ pub(super) fn fit(rows: &[Vec<f64>], positive: &[bool], features: usize, s: &Set
         for (margin, leaf) in margins.iter_mut().zip(leaves) {
             *margin += leaf;
         }
-        let done = tree.nodes.len() == 1;
+        nodes += tree.nodes.len();
+        ensure!(nodes <= MAX_NODES, "more than {MAX_NODES} nodes after {} trees; lower trees.rounds or trees.depth", trees.len() + 1);
         trees.push(tree);
-        if done {
-            // No split helps any more, and the trees after this one would only move the base.
-            break;
-        }
     }
-    Ensemble { base_score, trees }
+    ensure!(nodes > trees.len(), "no split lowers the loss; lower trees.min_weight or trees.l2, or add examples");
+    Ok(Ensemble { base_score, trees })
 }
 
 /// What one tree is grown from.
@@ -237,6 +241,10 @@ impl Round<'_> {
                 open.missing = open.missing.plus(each[*row]);
             }
         }
+        for open in &mut *level {
+            // Only what is missing on the left, as no value is below this, and every value on the right.
+            open.consider(feature, -f64::MAX, &[Side::Left], s);
+        }
         for row in &column.sorted {
             let Some(open) = at[*row].checked_sub(first).and_then(|n| level.get_mut(n)) else { continue };
             let value = rows[*row][feature];
@@ -245,12 +253,6 @@ impl Round<'_> {
             }
             open.left = open.left.plus(each[*row]);
             open.last = Some(value);
-        }
-        if !column.missing.is_empty() {
-            // Every value on the left, and only what is missing on the right.
-            for open in level {
-                open.consider(feature, f64::MAX, &[Side::Right], s);
-            }
         }
     }
 }
@@ -262,6 +264,10 @@ mod tests {
     use tear_pbt::property;
 
     const ONE: Settings = Settings { rounds: 1, depth: 1, learning_rate: 1.0, l2: 0.0, min_weight: 0.0 };
+
+    fn trained(rows: &[Vec<f64>], positive: &[bool], features: usize, s: &Settings) -> Ensemble {
+        fit(rows, positive, features, s).expect("a fit")
+    }
 
     fn split(tree: &Tree) -> Option<(usize, f64, Side)> {
         match tree.nodes.first() {
@@ -275,21 +281,74 @@ mod tests {
     #[test]
     fn one_split_is_where_and_what_it_should_be() {
         let rows = [vec![5.0, 1.0], vec![5.0, 2.0], vec![5.0, 4.0], vec![5.0, 9.0]];
-        let found = fit(&rows, &[true, true, false, false], 2, &ONE);
+        let found = trained(&rows, &[true, true, false, false], 2, &ONE);
         assert_eq!(found.base_score.to_bits(), 0.0_f64.to_bits());
         assert_eq!(found.trees.len(), 1);
         assert_eq!(split(&found.trees[0]), Some((1, 3.0, Side::Right)));
         assert_eq!(found.trees[0].nodes[1..], [Node::Leaf(2.0), Node::Leaf(-2.0)]);
     }
 
+    /// Two rounds worked out by hand: the penalty and the learning rate are in each leaf, and the
+    /// second tree starts from the margins that the first one gives.
+    #[test]
+    fn each_tree_adds_to_the_ones_before() {
+        let s = Settings { rounds: 2, learning_rate: 0.5, l2: 1.0, ..ONE };
+        let found = trained(&[vec![0.0], vec![1.0]], &[true, false], 1, &s);
+        // At 0 each slope is a half and each weight a quarter.
+        let first = 0.5 / (0.25 + 1.0) * 0.5;
+        let p = logistic(first);
+        let second = (1.0 - p) / (p * (1.0 - p) + 1.0) * 0.5;
+        assert_eq!(found.trees.len(), 2);
+        for (tree, leaf) in found.trees.iter().zip([first, second]) {
+            assert!(
+                matches!(tree.nodes[..], [Node::Split { .. }, Node::Leaf(a), Node::Leaf(b)] if (a - leaf).abs() < 1e-12 && (b + leaf).abs() < 1e-12),
+                "{tree:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tree_is_as_deep_as_it_may_be() {
+        let rows: Vec<Vec<f64>> = (0..8).map(|i| vec![f64::from(i)]).collect();
+        let positive: Vec<bool> = (0..8).map(|i| i % 2 == 0).collect();
+        for (depth, most) in [(1, 3), (2, 7)] {
+            let nodes = trained(&rows, &positive, 1, &Settings { depth, ..ONE }).trees[0].nodes.len();
+            assert!((3..=most).contains(&nodes) && (depth == 1 || nodes > 3), "depth {depth}: {nodes} nodes");
+        }
+    }
+
+    /// A round that finds no split only moves the base, and a later one can split again.
+    #[test]
+    fn a_round_without_a_split_is_not_the_last() {
+        let s = Settings { rounds: 40, depth: 1, learning_rate: 1.0, l2: 0.01, min_weight: 0.05 };
+        let mut again = false;
+        for labels in 1..7 {
+            let positive: Vec<bool> = (0..3).map(|i| labels >> i & 1 == 1).collect();
+            let sizes: Vec<usize> =
+                trained(&[vec![0.0], vec![1.0], vec![2.0]], &positive, 1, &s).trees.iter().map(|t| t.nodes.len()).collect();
+            again |= sizes.iter().skip_while(|n| **n > 1).any(|n| *n > 1);
+        }
+        assert!(again);
+    }
+
+    #[test]
+    fn trees_that_never_split_or_are_too_many_are_refused() {
+        let rows: Vec<Vec<f64>> = (0..8).map(|i| vec![f64::from(i)]).collect();
+        let positive: Vec<bool> = (0..8).map(|i| i % 2 == 0).collect();
+        let err = |s: &Settings| fit(&rows, &positive, 1, s).expect_err("refused").to_string();
+        assert!(err(&Settings { min_weight: 9.0, ..ONE }).contains("no split lowers the loss"));
+        let many = err(&Settings { rounds: MAX_NODES, learning_rate: 0.001, l2: 1.0, ..ONE });
+        assert!(many.contains("lower trees.rounds or trees.depth"), "{many}");
+    }
+
     /// A missing value goes to the side it is like, and being missing can be all that tells.
     #[test]
     fn missing_values_go_where_they_belong() {
         let rows = [vec![1.0], vec![2.0], vec![8.0], vec![f64::NAN]];
-        assert_eq!(split(&fit(&rows, &[true, true, false, true], 1, &ONE).trees[0]), Some((0, 5.0, Side::Left)));
-        assert_eq!(split(&fit(&rows, &[true, true, false, false], 1, &ONE).trees[0]), Some((0, 5.0, Side::Right)));
+        assert_eq!(split(&trained(&rows, &[true, true, false, true], 1, &ONE).trees[0]), Some((0, 5.0, Side::Left)));
+        assert_eq!(split(&trained(&rows, &[true, true, false, false], 1, &ONE).trees[0]), Some((0, 5.0, Side::Right)));
         let rows = [vec![1.0], vec![2.0], vec![f64::NAN], vec![f64::NAN]];
-        assert_eq!(split(&fit(&rows, &[true, true, false, false], 1, &ONE).trees[0]), Some((0, f64::MAX, Side::Right)));
+        assert_eq!(split(&trained(&rows, &[true, true, false, false], 1, &ONE).trees[0]), Some((0, -f64::MAX, Side::Left)));
     }
 
     #[test]
@@ -332,7 +391,7 @@ mod tests {
                     }
                 }
             }
-            let found = split(&fit(&rows, &positive, 2, &s).trees[0]);
+            let found = fit(&rows, &positive, 2, &s).ok().and_then(|e| split(&e.trees[0]));
             cx.collect(if found.is_some() { "split" } else { "no split" });
             let got = found.map_or(Some(0.0), gain);
             prop_assert!(got.is_some_and(|got| (got - most).abs() < 2e-6), "{found:?} gains {got:?}, the best {most}");

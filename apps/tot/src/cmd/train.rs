@@ -106,7 +106,7 @@ impl Recipe {
                 ensure!((0.0..=1e6).contains(&t.min_weight), "trees.min_weight must be from 0 to 1e6, not {}", t.min_weight);
                 ensure!(recipe.features != text::TAG, "trees can't read text features; use linear");
             }
-            _ => bail!("a recipe has either linear or trees"),
+            _ => bail!("a recipe has exactly one of linear and trees"),
         }
         if let Some(text) = &recipe.text {
             let most = tot_model::Limits::default().max_vocabulary;
@@ -179,7 +179,9 @@ impl ModelFile {
     }
 
     fn to_json(&self) -> anyhow::Result<Vec<u8>> {
-        let mut out = serde_json::to_vec_pretty(self)?;
+        // A tree model has many nodes: indented, its file would be more than twice as large.
+        let compact = matches!(self.model, Body::Trees(_));
+        let mut out = if compact { serde_json::to_vec(self)? } else { serde_json::to_vec_pretty(self)? };
         out.push(b'\n');
         Ok(out)
     }
@@ -265,7 +267,7 @@ fn train(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, String, us
     check_labels(recipe, &positive)?;
     let mut model = ModelFile::new(recipe, ds, names, meta);
     if let Some(settings) = &recipe.trees {
-        let fitted = boost::fit(&rows, &positive, model.features, settings);
+        let fitted = boost::fit(&rows, &positive, model.features, settings)?;
         let took = format!("{} trees", fitted.trees.len());
         model.model = Body::Trees(fitted);
         return Ok((model, took, 0));
