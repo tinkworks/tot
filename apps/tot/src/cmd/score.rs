@@ -4,7 +4,7 @@
 //! A line is answered before the next is read, so another program can keep one `tot score` running
 //! and ask it as it goes. An input can be a secret or a stranger's text: no answer and no error
 //! quotes one. The names of the drivers can say what is in it, though: a text model's are words of the
-//! text, and a record model's can be a category's value.
+//! text, and a record model's can be a category's value or the start of a path.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead as _, Read as _, Write as _};
@@ -32,7 +32,8 @@ pub(crate) struct Args {
     #[arg(long, value_name = "MANIFEST")]
     schema: Option<PathBuf>,
     /// The most features to name as the reasons for a decision. Those of a text model are words of
-    /// the text, and those of a record model can be a category's value.
+    /// the text, and those of a record model can be a category's value or the
+    /// start of a path.
     #[arg(long, value_name = "N", default_value_t = DEFAULT_DRIVERS)]
     drivers: usize,
 }
