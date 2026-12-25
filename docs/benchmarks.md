@@ -141,9 +141,9 @@ Two checks, one coarse and one fine:
 
 - **A slowdown of about 6x or more fails CI.**
   `secret_model_decision_latency_stays_within_the_published_tolerance` in `apps/tot/tests/e2e.rs`
-  measures 20,000 warm decisions in the unoptimized test profile and requires p50 under 100 µs and
-  throughput at least 4 k/s. That is about 6x the local debug measurement of 18 µs and 26 k/s, and
-  70x to 80x the release row S1, so shared CI runners do not flake. It compares with fixed numbers,
+  measures 20,000 warm decisions in the unoptimized test profile and requires p50 under 250 µs and
+  throughput at least 3 k/s. That is about 6x the local debug measurement of 42 µs and 18 k/s, and
+  about 50x the release row S1, so shared CI runners do not flake. It compares with fixed numbers,
   not with main, so a smaller slowdown passes.
 - **A smaller one is reported, and fails nothing.** On a pull request, `scripts/ci/secret-speed.sh`
   (a step of the `eval` job) builds the release `bench_secret` of the merge and of main and runs each
