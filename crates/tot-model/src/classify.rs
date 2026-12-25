@@ -13,9 +13,9 @@
 
 use std::path::Path;
 
-use crate::features::{self, Candidate, Context as FeatureContext, NAMES, StringModel, Unfit};
+use crate::features::{self, Context as FeatureContext, NAMES, StringModel, Unfit};
 use crate::math::logistic;
-use crate::{Explanation, Kind, Limits, LoadedModel, Model as _, ModelId, load, load_file};
+use crate::{Explanation, Kind, Limits, LoadedModel, ModelId, load, load_file};
 
 /// The default bound on context bytes kept on each side of a candidate: 256 bytes per side,
 /// matching erk's `CONTEXT_BYTES` (the agreed 256 to 512 byte recommendation).
@@ -172,8 +172,8 @@ impl Classifier {
         }
         joined.extend_from_slice(context.after);
         let feature_context = context.feature_context(&joined);
-        let candidate = Candidate::new(candidate, &feature_context);
-        let decision = self.model.decide(&candidate).map_err(|_| ClassifyError::Failed { reason: "model evaluation failed" })?;
+        let features = features::extract(candidate, &feature_context);
+        let decision = self.model.evaluate(&features).map_err(|_| ClassifyError::Failed { reason: "model evaluation failed" })?;
         let margin = decision.margin();
         let score = logistic(margin);
         let confidence = (2.0_f64.mul_add(score, -1.0)).abs().clamp(0.0, 1.0);
