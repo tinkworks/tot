@@ -50,7 +50,8 @@ A JSON file. An unknown field is refused.
    the model refuses to score it.
 2. **Scale** (linear). String and record features are put on one scale, mean 0 and standard deviation 1, for the
    fit; the weights that are written are turned back to the features' own scale. A feature that is the same in
-   every example, or differs only by rounding noise (1e-12 of its mean), gets the weight 0. A text's
+   every example, or differs only by rounding noise (1e-12 of its mean), gets the weight 0. Noise around
+   0 can't be told from small values: give a field that is a computed difference rounded values. A text's
    vector already has norm 1.
 3. **Fit** (linear). Logistic regression: the least mean log loss plus `l2 / 2` times the sum of the squared
    weights, the bias one of them. Gradient descent with Nesterov's momentum, until no part of the
