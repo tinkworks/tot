@@ -281,7 +281,8 @@ Pass a pin whenever the dataset came from somewhere you don't control: the manif
 swapped together with the data, the pin can't. The pin covers the labels and provenance too, not
 only the examples. The symlink check is made before the open and on the open handle; swapping the
 file in between needs write access to the dataset directory, which already decides its content. Errors are `dataset::Error`; nothing panics on bad
-input, and `fuzz/fuzz_targets/dataset_parse.rs` and `record_parse.rs` ([fuzzing.md](fuzzing.md)) check that.
+input, and `fuzz/fuzz_targets/dataset_parse.rs`, `record_parse.rs` and `record_fits.rs`
+([fuzzing.md](fuzzing.md)) check that.
 
 ## Where datasets live
 
