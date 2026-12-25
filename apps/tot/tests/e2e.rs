@@ -1322,8 +1322,10 @@ fn gate_passes_the_committed_models() {
     let out = tot_gate(tmp.path());
     let text = gate_output(&out);
     assert!(out.status.success(), "{text}");
-    for model in ["models/secret.json", "models/moderation.example.json"] {
-        assert!(text.contains(&format!("ok   {}\n", tmp.join(model).display())), "{model} was gated: {text}");
+    for model in ["secret.json", "moderation.example.json"] {
+        // One component at a time: on Windows a joined `models/x` would keep its `/`, and the gate prints `\`.
+        let path = tmp.join("models").join(model);
+        assert!(text.contains(&format!("ok   {}\n", path.display())), "{model} was gated: {text}");
     }
 }
 
