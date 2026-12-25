@@ -1295,6 +1295,38 @@ fn gate_output(out: &std::process::Output) -> String {
     format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
 }
 
+/// Copies the files of `from` to `to`, directories included, each as a file of its own: under Bazel
+/// they are symlinks, which the gate doesn't follow.
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).expect("mkdir");
+    for entry in std::fs::read_dir(from).unwrap_or_else(|e| panic!("{}: {e}", from.display())) {
+        let path = entry.expect("entry").path();
+        let copy = to.join(path.file_name().expect("a name"));
+        if path.is_dir() {
+            copy_tree(&path, &copy);
+        } else {
+            std::fs::copy(&path, &copy).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        }
+    }
+}
+
+/// Every committed model with a baseline passes the gate, as CI's `eval` job asks of `tot gate .`,
+/// so that whoever runs only the tests (mek/pull-request.js) runs the gate too. On a copy of the two
+/// directories the gate needs: the checkout also has the build's output and other tests' files.
+#[test]
+fn gate_passes_the_committed_models() {
+    let tmp = tot_testkit::Scratch::new("e2e-gate-committed");
+    for dir in ["models", "datasets"] {
+        copy_tree(&repo_root().join(dir), &tmp.join(dir));
+    }
+    let out = tot_gate(tmp.path());
+    let text = gate_output(&out);
+    assert!(out.status.success(), "{text}");
+    for model in ["models/secret.json", "models/moderation.example.json"] {
+        assert!(text.contains(&format!("ok   {}\n", tmp.join(model).display())), "{model} was gated: {text}");
+    }
+}
+
 /// A dataset that is not synthetic is refused, outside every work tree too, where `tot eval
 /// --allow-real` would read it.
 #[test]
