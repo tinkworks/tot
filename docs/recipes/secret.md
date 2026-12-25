@@ -177,7 +177,8 @@ in a diff:
 A model keeps key lines only if its training has some, and then it keeps the certificate lines as well: the
 gain is in the other harmless strings. The shipped trees keep 997 of the 1,000 key lines.
 `secret_model_suppresses_no_erk_shape_more_than_the_model_before_108` (e2e) holds the model to keeping them.
-Hex alone on a line of a diff reads as a digest, and both models suppress most of it.
+Hex alone on a line of a diff reads as a digest: of 400 made-up values of 32 to 64 digits the trees keep 36%
+and the linear model 5%.
 
 ## Long values (#108), short quoted tokens and passwords (#111)
 
