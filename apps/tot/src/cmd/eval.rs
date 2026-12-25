@@ -1,9 +1,10 @@
-//! `tot eval`: score every example of a dataset with a string or record model and report the
+//! `tot eval`: score every example of a dataset with a string, text or record model and report the
 //! metrics (docs/evals.md).
 //!
 //! In a dataset of strings, each example's `input` is the candidate value; the reserved `meta`
 //! keys `name`, `prefix`, `path` and `surrounding` are its context (docs/datasets.md), a missing key
-//! an empty one, and the model must read tot's string features (`tot_model::features::fits`). In a
+//! an empty one, and the model must read tot's string features (`tot_model::features::fits`). A
+//! model of tot's text features (`tot_model::text::fits`) reads the `input` as a text instead. In a
 //! dataset of records (a manifest with a `schema`), each example's `record` is scored, and the
 //! model must have been trained on that schema and version (`tot_model::record::fits`). The report
 //! is `tot_model::metrics`, deterministic to the bit.
@@ -24,6 +25,7 @@ use tot_model::features::{self, Candidate, Context, StringModel};
 use tot_model::metrics::file::{self as report_file, BASELINE_FILE, FileError, REPORT_FILE, ReportFile};
 use tot_model::metrics::{self, Config, Costs, Report, Row};
 use tot_model::record::RecordModel;
+use tot_model::text::{self, TextModel};
 
 /// The `meta` keys read as the candidate's context, in `Context` field order.
 pub(crate) const CONTEXT_KEYS: &[&str] = &["name", "prefix", "path", "surrounding"];
@@ -38,8 +40,8 @@ enum Format {
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
-    /// The model file (tot's model format); it must read tot's string features, or the dataset's
-    /// record schema.
+    /// The model file (tot's model format); it must read tot's string or text features, or the
+    /// dataset's record schema.
     model: PathBuf,
     /// The dataset: its directory, or the `manifest.json` in it.
     dataset: PathBuf,
@@ -308,10 +310,11 @@ fn record(model: &Path, report: &Report, commit: Option<String>, accept: bool) -
     Ok(())
 }
 
-/// A model checked against what a dataset holds: tot's string features, or the dataset's record
-/// schema.
+/// A model checked against what a dataset holds: tot's string or text features, or the dataset's
+/// record schema.
 pub(crate) enum Fitted {
     String(StringModel),
+    Text(TextModel),
     Record(RecordModel),
 }
 
@@ -320,14 +323,17 @@ impl Fitted {
     pub(crate) fn model(&self) -> &tot_model::LoadedModel {
         match self {
             Fitted::String(m) => m.model(),
+            Fitted::Text(m) => m.model(),
             Fitted::Record(m) => m.model(),
         }
     }
 
-    /// The margin for one example: its `input` and context, or its `record`.
+    /// The margin for one example: its `input`, with its context for a string model, or its
+    /// `record`. A text that a text model refuses is an error: it has no margin to report.
     fn margin(&self, ex: &dataset::Example) -> anyhow::Result<f64> {
         let decision = match self {
             Fitted::String(m) => m.decide(&Candidate::new(ex.input.as_deref().unwrap_or_default().as_bytes(), &context(&ex.meta))),
+            Fitted::Text(m) => m.decide(ex.input.as_deref().unwrap_or_default().as_bytes()),
             Fitted::Record(m) => m.decide(ex.record.as_ref().unwrap_or(&tot_model::record::Record::new())),
         };
         Ok(decision?.margin())
@@ -335,7 +341,8 @@ impl Fitted {
 }
 
 /// Reads `path` (at most one byte past the format's size limit), pins it to its own id and checks
-/// that it reads what `ds` holds: tot's string features, or the dataset's record schema.
+/// that it reads what `ds` holds: tot's string features, or its text features if the model's `meta`
+/// names them, or the dataset's record schema.
 pub(crate) fn load_model(path: &Path, ds: &dataset::Dataset) -> anyhow::Result<Fitted> {
     let limits = tot_model::Limits::default();
     let file = std::fs::File::open(path).with_context(|| format!("model {}", path.display()))?;
@@ -345,6 +352,9 @@ pub(crate) fn load_model(path: &Path, ds: &dataset::Dataset) -> anyhow::Result<F
     let id = tot_model::id_of(&bytes, &limits).with_context(|| format!("model {}", path.display()))?;
     let loaded = tot_model::load(&bytes, &id, &limits).with_context(|| format!("model {}", path.display()))?;
     match &ds.manifest().schema {
+        None if loaded.meta().get(text::META_KEY).is_some_and(|t| t == text::TAG) => text::fits(loaded)
+            .map(Fitted::Text)
+            .with_context(|| format!("model {} does not read tot's text features ({})", path.display(), text::TAG)),
         None => features::fits(loaded)
             .map(Fitted::String)
             .with_context(|| format!("model {} does not read tot's string features ({})", path.display(), features::TAG)),

@@ -25,6 +25,7 @@ pub enum Metric {
     Precision,
     Recall,
     F1,
+    FalsePositiveRate,
     RocAuc,
     PrAuc,
     Brier,
@@ -32,8 +33,16 @@ pub enum Metric {
 }
 
 /// Every metric the gate compares, in the order it reports them.
-pub const METRICS: &[Metric] =
-    &[Metric::Precision, Metric::Recall, Metric::F1, Metric::RocAuc, Metric::PrAuc, Metric::Brier, Metric::CostPerExample];
+pub const METRICS: &[Metric] = &[
+    Metric::Precision,
+    Metric::Recall,
+    Metric::F1,
+    Metric::FalsePositiveRate,
+    Metric::RocAuc,
+    Metric::PrAuc,
+    Metric::Brier,
+    Metric::CostPerExample,
+];
 
 impl Metric {
     /// The name in messages and in [`TOLERANCES_FILE`].
@@ -43,6 +52,7 @@ impl Metric {
             Metric::Precision => "precision",
             Metric::Recall => "recall",
             Metric::F1 => "f1",
+            Metric::FalsePositiveRate => "false_positive_rate",
             Metric::RocAuc => "roc_auc",
             Metric::PrAuc => "pr_auc",
             Metric::Brier => "brier",
@@ -56,11 +66,11 @@ impl Metric {
         METRICS.iter().copied().find(|m| m.name() == name)
     }
 
-    /// Whether a higher value is better: the rates and areas. The Brier score and the cost are
-    /// better lower.
+    /// Whether a higher value is better: precision, recall, F1 and the areas. The false-positive
+    /// rate, the Brier score and the cost are better lower.
     #[must_use]
     pub fn higher_is_better(self) -> bool {
-        !matches!(self, Metric::Brier | Metric::CostPerExample)
+        !matches!(self, Metric::FalsePositiveRate | Metric::Brier | Metric::CostPerExample)
     }
 
     /// How much worse than the baseline a value may be and pass, without a per-model override:
@@ -82,6 +92,7 @@ impl Metric {
             Metric::Precision => m.precision,
             Metric::Recall => m.recall,
             Metric::F1 => m.f1,
+            Metric::FalsePositiveRate => m.false_positive_rate(),
             Metric::RocAuc => m.roc.auc,
             Metric::PrAuc => m.pr.auc,
             Metric::Brier => m.calibration.brier,
@@ -223,6 +234,10 @@ impl Verdict {
 
 /// Compares `current` with `baseline` under `tolerances`: the configuration first, then every
 /// metric of [`METRICS`] for all rows and each slice.
+///
+/// Precision and F1 are not compared where there is no positive: they are 0 with a false positive
+/// and undefined without one, so the first false positive would read as an improvement and the last
+/// one gone as a regression. The false-positive rate says it right.
 #[must_use]
 pub fn compare(baseline: &ReportFile, current: &Report, tolerances: &Tolerances) -> Verdict {
     let mut verdict = Verdict::default();
@@ -244,7 +259,11 @@ pub fn compare(baseline: &ReportFile, current: &Report, tolerances: &Tolerances)
             .map(|(b, c)| (Scope::Slice { column: b.column.clone(), value: b.value.clone() }, &b.metrics, &c.metrics)),
     );
     for (scope, b, c) in scopes {
+        let no_positives = b.positives == 0 && c.positives == 0;
         for &metric in METRICS {
+            if no_positives && matches!(metric, Metric::Precision | Metric::F1) {
+                continue;
+            }
             let tolerance = tolerances.of(metric);
             let change = Change { metric, scope: scope.clone(), baseline: metric.of(b), current: metric.of(c), tolerance };
             match (change.baseline, change.current) {
@@ -330,6 +349,33 @@ mod tests {
         assert!(v.passed());
         assert_eq!(v.improvements.len(), 1);
         assert!(v.improvements[0].to_string().contains(", better by "), "{}", v.improvements[0]);
+    }
+
+    /// A slice of ordinary rows only: its first false positive is a regression, by the
+    /// false-positive rate, and one fewer an improvement, though precision and F1 go from
+    /// undefined to 0 and back.
+    #[test]
+    fn false_positives_are_judged_by_their_rate_where_there_is_no_positive() {
+        let ordinary = BTreeMap::from([("group".to_owned(), "newcomer".to_owned())]);
+        let empty = BTreeMap::new();
+        let of = |margin: f64| {
+            let rows = [Row::new(margin, "no", &ordinary), Row::new(-1.0, "no", &ordinary), Row::new(2.0, "yes", &empty)];
+            report(&rows, &Config::new(MODEL, DATASET, "yes", 0.0).with_slices(vec!["group".into()])).expect("report")
+        };
+        let (clean, flagged) = (of(-0.5), of(0.5));
+        let slice = |v: &[Change]| -> Vec<String> {
+            v.iter().map(ToString::to_string).filter(|c| c.contains("newcomer") && !c.starts_with("brier")).collect()
+        };
+        let file = |r: &Report| ReportFile::new(r.clone(), 0, None, None).expect("file");
+
+        let v = compare(&file(&clean), &flagged, &Tolerances::default());
+        assert!(!v.passed());
+        assert_eq!(slice(&v.regressions), ["false_positive_rate (slice group=\"newcomer\"): 0 -> 0.5, worse by 0.5 (tolerance 0.01)"]);
+        assert_eq!(slice(&v.improvements), [""; 0]);
+
+        let v = compare(&file(&flagged), &clean, &Tolerances::default());
+        assert!(v.passed(), "{v:?}");
+        assert_eq!(slice(&v.improvements), ["false_positive_rate (slice group=\"newcomer\"): 0.5 -> 0, better by 0.5 (tolerance 0.01)"]);
     }
 
     #[test]
