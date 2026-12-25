@@ -121,7 +121,7 @@ impl Recipe {
                 ensure!((0.0..=1e6).contains(&t.min_weight), "trees.min_weight must be from 0 to 1e6, not {}", t.min_weight);
                 ensure!(recipe.features != text::TAG, "trees can't read text features; use linear");
             }
-            _ => bail!("a recipe has either linear or trees"),
+            _ => bail!("a recipe has exactly one of linear and trees"),
         }
         if let Some(text) = &recipe.text {
             let most = tot_model::Limits::default().max_vocabulary;
@@ -194,7 +194,9 @@ impl ModelFile {
     }
 
     pub(crate) fn to_json(&self) -> anyhow::Result<Vec<u8>> {
-        let mut out = serde_json::to_vec_pretty(self)?;
+        // A tree model has many nodes: indented, its file would be more than twice as large.
+        let compact = matches!(self.model, Body::Trees(_));
+        let mut out = if compact { serde_json::to_vec(self)? } else { serde_json::to_vec_pretty(self)? };
         out.push(b'\n');
         Ok(out)
     }
@@ -278,7 +280,7 @@ pub(crate) fn train(recipe: &Recipe, ds: &Dataset, lines: &[Numbered<'_>]) -> an
     check_labels(recipe, &positive)?;
     let mut model = ModelFile::new(recipe, ds, names, meta);
     if let Some(settings) = &recipe.trees {
-        let fitted = boost::fit(&rows, &positive, model.features, settings);
+        let fitted = boost::fit(&rows, &positive, model.features, settings)?;
         let took = format!("{} trees", fitted.trees.len());
         model.model = Body::Trees(fitted);
         return Ok((model, took, 0));
@@ -287,7 +289,7 @@ pub(crate) fn train(recipe: &Recipe, ds: &Dataset, lines: &[Numbered<'_>]) -> an
         .zip(&model.feature_names)
         .map(|(i, name)| {
             Scale::of(rows.iter().filter_map(|r: &Vec<f64>| r.get(i).copied()))
-                .with_context(|| format!("the values of {name:?} are too large, or too close together, to be put on one scale"))
+                .with_context(|| format!("the values of {name:?} are too far apart to be put on one scale"))
         })
         .collect::<anyhow::Result<_>>()?;
     let mut scaled = Rows::default();
@@ -366,29 +368,40 @@ fn solve(recipe: &Recipe, rows: &Rows, positive: &[bool], features: usize) -> an
         .map_err(|left| anyhow::anyhow!("the fit did not end (a gradient of {left:e} is left); raise linear.l2, now {l2}"))
 }
 
+/// The most that a feature's deviation can be, as a share of its mean, and still be rounding noise:
+/// `0.3` in some examples and `0.1 + 0.2` in others.
+const NOISE: f64 = 1e-12;
+
 /// A feature's mean and standard deviation over the examples.
 #[derive(Debug, PartialEq)]
 struct Scale {
     mean: f64,
+    /// Infinite for a feature that never changes but for [`NOISE`]: scaled by it, every value is 0, and
+    /// so is the weight.
     deviation: f64,
 }
 
 impl Scale {
-    /// `None` if the values are too large or too close together for their deviation to be a number
-    /// above 0. A feature that is the same in every example is found by comparing, as its rounded mean
-    /// can differ from it: its deviation is 1, so that it is exactly 0 in each scaled row.
+    /// `None` if the values are too far apart for their differences to be numbers.
     fn of(values: impl Iterator<Item = f64> + Clone) -> Option<Scale> {
         let first = values.clone().next()?;
-        if values.clone().all(|v| v - first == 0.0) {
-            return Some(Scale { mean: first, deviation: 1.0 });
-        }
         let mean_of = |values: &mut dyn Iterator<Item = f64>| {
             let (sum, count) = values.fold((0.0, 0.0), |(sum, count), v| (sum + v, count + 1.0));
             sum / count
         };
-        let mean = mean_of(&mut values.clone());
-        let deviation = mean_of(&mut values.map(|v| (v - mean) * (v - mean))).sqrt();
-        (deviation.is_finite() && deviation > 0.0).then_some(Scale { mean, deviation })
+        // From the first value, so that the rounding error doesn't grow with the number of examples
+        // when all are near each other; and in units of the farthest, so that no square is too large
+        // or too small for a number.
+        let mean = first + mean_of(&mut values.clone().map(|v| v - first));
+        let farthest = values.clone().fold(0.0, |most: f64, v| most.max((v - mean).abs()));
+        if !(mean.is_finite() && farthest.is_finite()) {
+            return None;
+        }
+        if farthest <= NOISE * mean.abs() {
+            return Some(Scale { mean, deviation: f64::INFINITY });
+        }
+        let squares = mean_of(&mut values.map(|v| (v - mean) / farthest).map(|v| v * v));
+        Some(Scale { mean, deviation: farthest * squares.sqrt() })
     }
 }
 
@@ -396,21 +409,28 @@ impl Scale {
 mod tests {
     use super::*;
 
-    /// However many rows and however large the value, a feature that never changes is 0 when scaled;
-    /// the mean of 100,000 times 0.1 is not 0.1.
+    /// However many rows and however large the value, a feature that never changes, or only by a
+    /// rounding error, is left out: the plain sum of 100,000 times 0.1 is not 10,000.
     #[test]
-    fn a_constant_feature_scales_to_zero() {
-        for (value, count) in [(0.1, 100_000), (1.7e18, 1_001), (1.234_567_890_1e22, 1_001), (0.0, 3)] {
-            let values = std::iter::repeat_n(value, count);
-            assert_eq!(Scale::of(values), Some(Scale { mean: value, deviation: 1.0 }), "{value}");
+    fn a_feature_that_never_changes_is_left_out() {
+        for (a, b) in [(0.1, 0.1), (0.3, 0.1 + 0.2), (1.7e18, 1.7e18), (1.234_567_890_1e22, 1.234_567_890_1e22), (0.0, -0.0)] {
+            for count in [1, 1_001, 100_000] {
+                let scale = Scale::of([a, b].into_iter().cycle().take(count));
+                assert!(scale.as_ref().is_some_and(|s| s.deviation.is_infinite()), "{count} of {a} and {b}: {scale:?}");
+            }
         }
     }
 
     #[test]
-    fn a_feature_that_changes_scales_to_deviation_one_or_is_refused() {
+    fn a_feature_that_changes_scales_to_deviation_one() {
         assert_eq!(Scale::of([1.0, 5.0].into_iter()), Some(Scale { mean: 3.0, deviation: 2.0 }));
-        for values in [[1e200, -1e200], [1e-170, 0.0], [1.7e308, 1.6e308]] {
-            assert_eq!(Scale::of(values.into_iter()), None, "{values:?}");
+        for (a, b) in [(1e200, -1e200), (1e-170, 0.0), (1.7e308, 1.6e308), (1.0, 1.0 + 1e-9)] {
+            let scale = Scale::of([a, b, a, b].into_iter()).expect("a scale");
+            for v in [a, b] {
+                let scaled = ((v - scale.mean) / scale.deviation).abs();
+                assert!((scaled - 1.0).abs() < 1e-6, "{v} of {a} and {b}: {scaled}, {scale:?}");
+            }
         }
+        assert_eq!(Scale::of([f64::MAX, -f64::MAX].into_iter()), None);
     }
 }

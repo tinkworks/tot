@@ -2359,7 +2359,7 @@ fn eval_all(model: &str, dataset: &str, positive: &str) -> Value {
 /// shipped one. If the trainer or the dataset changes on purpose, take the id it prints.
 #[test]
 fn train_gives_one_secret_model_as_good_as_the_shipped_one() {
-    const ID: &str = "sha256:46e76e51c4701c8c841bb45e24488144cd868d9254ea12415e6a0fc1aad7f84b";
+    const ID: &str = "sha256:7ecff71d53d3df1f297daa9203dea901673a321b1ceaaea1aa35949ffd0a8976";
     let tmp = tot_testkit::Scratch::new("e2e-train-secret");
     let dataset = committed_dataset("datasets/secret-vs-not");
     let dataset = dataset.to_str().expect("utf-8 path");
@@ -2517,7 +2517,13 @@ fn train_refuses_what_it_cannot_train() {
         (serde_json::json!({"format": 2}), strings, "format 2"),
         (serde_json::json!({"seed": 1}), strings, "unknown field `seed`"),
         (serde_json::json!({"linear": {"l2": 0.0}}), strings, "linear.l2 must be from"),
-        (serde_json::json!({"linear": null}), strings, "either linear or trees"),
+        (serde_json::json!({"linear": null}), strings, "exactly one of linear and trees"),
+        (serde_json::json!({"trees": trees("depth", 2.into())["trees"]}), strings, "exactly one of linear and trees"),
+        (
+            serde_json::json!({"linear": null, "trees": trees("depth", 2.into())["trees"], "features": text}),
+            strings,
+            "trees can't read text",
+        ),
         (trees("rounds", 0.into()), strings, "trees.rounds must be from"),
         (trees("depth", 13.into()), strings, "trees.depth must be from"),
         (trees("learning_rate", 1.5.into()), strings, "trees.learning_rate must be from"),
