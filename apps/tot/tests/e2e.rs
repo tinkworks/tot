@@ -441,6 +441,20 @@ fn agents_md_keeps_its_sections_and_size_budget() {
     assert!(!agents.contains("Push directly to `main`"), "branch and PR, never push to main");
 }
 
+/// The one-unit commands AGENTS.md gives: each `--ignore` is our word that a path can't affect a
+/// crate, so the list never covers `datasets/` or `models/`, which tests evaluate.
+#[test]
+fn agents_md_one_unit_commands_ignore_only_prose() {
+    let agents = repo_file("AGENTS.md");
+    assert!(agents.contains("`one-unit test <crate>::<target> <test> --range <green>..<red>`"), "the red-main command");
+    let command = agents
+        .split('`')
+        .find(|code| code.starts_with("one-unit affected origin/main"))
+        .expect("AGENTS.md gives the `one-unit affected` command");
+    let ignored: Vec<&str> = command.split(" --ignore ").skip(1).map(str::trim).collect();
+    assert_eq!(ignored, ["docs", "CHANGELOG.md", "changelog.d"], "only prose is ignored: {command}");
+}
+
 /// `text`'s length in bytes with the names init.py gave this copy (`.template.toml`'s `name` and
 /// `bin`) counted as the template's `tot`; the plain length in the template itself.
 fn len_as_template(text: &str) -> usize {

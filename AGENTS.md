@@ -97,6 +97,7 @@ changes touch different lines:
 PRs get fast, change-scoped feedback; main is checked after the merge, with coalesced runs.
 Require only the `ci` job. Main red: read the run summary's merge range, then bisect with
 `scripts/ci/dispatch.sh ci <job> <sha>` and fix forward (docs/ci.md).
+For one test, `one-unit test <crate>::<target> <test> --range <green>..<red>` finds the commit here.
 
 ## Build & validate
 
@@ -114,6 +115,11 @@ scripts/ci/repo-rules.sh origin/main   # repo-rules.toml
 ```
 
 After any change: `cargo c && cargo lint && cargo t`. Before pushing: `scripts/prepush.sh`.
+
+When few crates changed, a quicker check (`cargo install one-unit --version 0.3.7 --locked`):
+`one-unit affected origin/main --ignore docs --ignore CHANGELOG.md --ignore changelog.d`.
+It lints the changed crates and their users but tests only the changed ones, and tests read some of
+`docs/`: `cargo t` still decides. Exit 125 is "can't tell", never "passed".
 
 ## Unsafe boundaries
 
