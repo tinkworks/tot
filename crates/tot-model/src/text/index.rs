@@ -222,7 +222,7 @@ mod tests {
     /// and past it.
     #[test]
     fn different_terms_have_different_keys() {
-        let bodies = ["a", "A", "ab", "url", "caf\u{e9}", "fifteen-bytes-x", "fifteen-bytes-y", "sixteen-bytes-xy", "sixteen-bytes-xz"];
+        let bodies = ["a", "A", "ab", "url", "café", "fifteen-bytes-x", "fifteen-bytes-y", "sixteen-bytes-xy", "sixteen-bytes-xz"];
         let random = RandomState::new();
         let mut keys: Vec<u128> = Kind::ALL.iter().flat_map(|kind| bodies.iter().map(|b| key_of(&random, *kind, b.as_bytes()))).collect();
         keys.sort_unstable();
