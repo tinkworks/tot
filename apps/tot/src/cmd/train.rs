@@ -1,0 +1,323 @@
+//! `tot train`: train a linear model from a dataset, by a recipe file, into tot's model format
+//! (docs/training.md).
+//!
+//! The recipe names the features, which decide what an example is read as, just as a model's `meta`
+//! does for `tot eval`: tot's string features, its text features, or the dataset's record schema.
+//! The features are those the model is scored on, from the same code. String and record features are
+//! put on one scale for the fit (mean 0, deviation 1), and the weights are then turned back to the
+//! features' own; a text's vector has norm 1 already.
+//!
+//! The file that is written is first read back by the loader and checked as `tot eval` checks it, so
+//! a model that is written can be scored. The same recipe and dataset give the same bytes.
+
+mod fit;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, bail, ensure};
+use fit::{Fit, Rows};
+use serde::{Deserialize, Serialize};
+use tot_core::dataset::{self, Dataset};
+use tot_model::math::ln;
+use tot_model::{EvalError, features, record, text};
+
+use super::eval::{self, Fitted};
+
+/// The version of the recipe file that this build reads.
+const FORMAT: u32 = 1;
+
+/// The largest recipe file, in bytes.
+const MAX_RECIPE: usize = 65_536;
+
+#[derive(clap::Args)]
+pub(crate) struct Args {
+    /// The recipe: a JSON file (docs/training.md).
+    recipe: PathBuf,
+    /// The dataset: its directory, or the `manifest.json` in it.
+    dataset: PathBuf,
+    /// Write the model file here.
+    #[arg(long)]
+    out: PathBuf,
+    /// Also read a dataset marked `synthetic: false`, as `tot eval --allow-real` does. The model may
+    /// then hold words of it, so `--out` must be outside every git work tree and jj workspace too.
+    #[arg(long)]
+    allow_real: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Recipe {
+    format: u32,
+    /// The tag of the features to read (`tot-string-features-v2`, `tot-text-features-v1`, or the
+    /// record schema's): one of another version is refused.
+    features: String,
+    /// The label a higher score stands for; every other label is negative.
+    positive: String,
+    /// The id of the dataset the recipe is for; another is refused.
+    dataset: Option<String>,
+    #[serde(default)]
+    margin_threshold: f64,
+    linear: Linear,
+    /// How the vocabulary is chosen: for text features, and only for them.
+    text: Option<Vocabulary>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Linear {
+    /// The penalty on the squared weights.
+    l2: f64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Vocabulary {
+    /// The most terms: those in the most texts are kept.
+    max_terms: usize,
+    /// The fewest texts a term must be in.
+    min_texts: u32,
+}
+
+impl Recipe {
+    fn read(path: &Path) -> anyhow::Result<Recipe> {
+        let bytes = std::fs::read(path)?;
+        ensure!(bytes.len() <= MAX_RECIPE, "larger than {MAX_RECIPE} bytes");
+        let recipe: Recipe = serde_json::from_slice(&bytes)?;
+        ensure!(recipe.format == FORMAT, "format {}, and this build reads {FORMAT}", recipe.format);
+        ensure!(recipe.margin_threshold.is_finite(), "margin_threshold must be finite");
+        ensure!((1e-6..=1e3).contains(&recipe.linear.l2), "linear.l2 must be from 1e-6 to 1e3, not {}", recipe.linear.l2);
+        if let Some(text) = &recipe.text {
+            let most = tot_model::Limits::default().max_vocabulary;
+            ensure!(
+                (1..=most as usize).contains(&text.max_terms) && text.min_texts > 0,
+                "text.max_terms must be from 1 to {most}, and text.min_texts at least 1"
+            );
+        }
+        Ok(recipe)
+    }
+}
+
+/// A model file (docs/model-format.md), as it is written.
+#[derive(Serialize)]
+struct ModelFile {
+    format: u32,
+    features: usize,
+    input_precision: &'static str,
+    feature_names: Vec<String>,
+    margin_threshold: f64,
+    meta: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<Idf>,
+    model: Body,
+}
+
+#[derive(Serialize)]
+struct Idf {
+    idf: Vec<f64>,
+}
+
+#[derive(Serialize)]
+struct Body {
+    linear: Line,
+}
+
+#[derive(Serialize)]
+struct Line {
+    bias: f64,
+    weights: Vec<f64>,
+}
+
+impl ModelFile {
+    /// A model of these features with weights of 0.
+    fn new(recipe: &Recipe, ds: &Dataset, feature_names: Vec<String>, features_meta: BTreeMap<String, String>) -> ModelFile {
+        let mut meta = features_meta;
+        // As JSON: what `{:?}` escapes changes with Rust's Unicode tables, and the model's id with it.
+        let positive = serde_json::Value::from(recipe.positive.as_str());
+        meta.insert("dataset".to_owned(), ds.id().to_owned());
+        meta.insert("recipe".to_owned(), format!("tot train: logistic regression for {positive}, L2 {}", recipe.linear.l2));
+        ModelFile {
+            format: 1,
+            features: feature_names.len(),
+            input_precision: "f64",
+            margin_threshold: recipe.margin_threshold,
+            meta,
+            text: None,
+            model: Body { linear: Line { bias: 0.0, weights: vec![0.0; feature_names.len()] } },
+            feature_names,
+        }
+    }
+
+    fn to_json(&self) -> anyhow::Result<Vec<u8>> {
+        let mut out = serde_json::to_vec_pretty(self)?;
+        out.push(b'\n');
+        Ok(out)
+    }
+}
+
+/// The bytes of an example that a string or text model reads.
+fn input(ex: &dataset::Example) -> &[u8] {
+    ex.input.as_deref().unwrap_or_default().as_bytes()
+}
+
+pub(crate) fn run(a: Args) -> anyhow::Result<()> {
+    let recipe = Recipe::read(&a.recipe).with_context(|| format!("recipe {}", a.recipe.display()))?;
+    let ds = eval::load_dataset(&a.dataset, a.allow_real)?;
+    if let Some(id) = recipe.dataset.as_deref().filter(|id| *id != ds.id()) {
+        bail!("the recipe is for the dataset {id}, and {} is {}", a.dataset.display(), ds.id());
+    }
+    if !ds.manifest().provenance.synthetic {
+        let dir = a.out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        dataset::check_outside_repositories(dir)
+            .with_context(|| format!("--out {}: a model of a dataset that is not synthetic may hold words of it", a.out.display()))?;
+    }
+    let labels = &ds.manifest().labels;
+    ensure!(labels.contains(&recipe.positive), "positive {:?} is not one of the dataset's labels: {}", recipe.positive, labels.join(", "));
+
+    let (model, steps, left_out) = train(&recipe, &ds)?;
+    let bytes = model.to_json()?;
+    let fitted = eval::model_from(&bytes, "the trained model", &ds)?;
+    let right = right(&fitted, &recipe, &ds)?;
+    super::write_atomic(&a.out, &bytes).with_context(|| format!("writing {}", a.out.display()))?;
+    let count = ds.examples().len().saturating_sub(left_out);
+    println!("wrote {}: {} features, {steps} steps", a.out.display(), model.features);
+    println!("{right} right of the {count} examples it was fitted on, {left_out} left out");
+    println!("model id: {}", fitted.model().id());
+    Ok(())
+}
+
+/// How many of the examples it can score the model gets right.
+fn right(model: &Fitted, recipe: &Recipe, ds: &Dataset) -> anyhow::Result<usize> {
+    let mut right = 0_usize;
+    for (line, ex) in (1..).zip(ds.examples()) {
+        match model.margin(ex) {
+            Ok(margin) => right += usize::from((margin >= recipe.margin_threshold) == (ex.label == recipe.positive)),
+            Err(e) if matches!(e.downcast_ref(), Some(EvalError::NoKnownTerms)) => {}
+            Err(e) => return Err(e.context(eval::name_of(ds, line, ex))),
+        }
+    }
+    Ok(right)
+}
+
+/// The trained model, the steps of its fit, and how many examples it left out.
+fn train(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, u32, usize)> {
+    let schema = ds.manifest().schema.as_ref();
+    if let (text::TAG, None) = (recipe.features.as_str(), schema) {
+        return train_text(recipe, ds);
+    }
+    ensure!(recipe.text.is_none(), "the recipe has a vocabulary (text), and its features are not {}", text::TAG);
+    let (names, meta) = match schema {
+        Some(schema) => (record::feature_names(schema), record::meta(schema)),
+        None => (
+            features::NAMES.iter().map(|n| (*n).to_owned()).collect(),
+            BTreeMap::from([(features::META_KEY.to_owned(), features::TAG.to_owned())]),
+        ),
+    };
+    let tag = meta.get(features::META_KEY).map_or("", String::as_str);
+    ensure!(recipe.features == tag, "the recipe is for the features {:?}, and the dataset's are {tag:?}", recipe.features);
+    if let Some(field) = schema.and_then(|s| s.fields().iter().find(|f| f.default().is_none())) {
+        bail!("the field {:?} has no default, and a linear model can't score a record without it", field.name());
+    }
+
+    let mut rows = Vec::with_capacity(ds.examples().len());
+    for (line, ex) in (1..).zip(ds.examples()) {
+        rows.push(match schema {
+            Some(schema) => {
+                let empty = record::Record::new();
+                let found = record::extract(schema, ex.record.as_ref().unwrap_or(&empty));
+                found.with_context(|| eval::name_of(ds, line, ex))?.values().to_vec()
+            }
+            None => features::extract(input(ex), &eval::context(&ex.meta)).values().to_vec(),
+        });
+    }
+    let positive: Vec<bool> = ds.examples().iter().map(|ex| ex.label == recipe.positive).collect();
+    let mut model = ModelFile::new(recipe, ds, names, meta);
+    let scales = scales(&rows, model.features);
+    let mut scaled = Rows::default();
+    for row in &rows {
+        scaled.push(row.iter().zip(&scales).map(|(v, s)| (v - s.mean) / s.deviation));
+    }
+    let Fit { bias, weights, steps } = solve(recipe, &scaled, &positive, model.features)?;
+    let line = &mut model.model.linear;
+    line.weights = weights.iter().zip(&scales).map(|(w, s)| w / s.deviation).collect();
+    line.bias = line.weights.iter().zip(&scales).fold(bias, |bias, (w, s)| bias - w * s.mean);
+    if let Some((name, _)) = model.feature_names.iter().zip(&line.weights).find(|(_, w)| !w.is_finite()) {
+        bail!("the weight of {name:?} is not finite: its values are too large");
+    }
+    Ok((model, steps, 0))
+}
+
+/// Trains on the vectors that the model being trained gives: its vocabulary and IDFs come first, in
+/// a model with weights of 0. A text with no term of the vocabulary, which the model refuses to
+/// score, is left out.
+fn train_text(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, u32, usize)> {
+    let Some(vocabulary) = &recipe.text else { bail!("text features need the recipe to say how the vocabulary is chosen (text)") };
+    let mut texts: BTreeMap<String, u32> = BTreeMap::new();
+    for (line, ex) in (1..).zip(ds.examples()) {
+        let terms = text::terms(input(ex)).with_context(|| eval::name_of(ds, line, ex))?;
+        for term in terms.counts().keys() {
+            // Not `entry`, which would need a copy of every term of every text.
+            match texts.get_mut(term) {
+                Some(n) => *n = n.saturating_add(1),
+                None => _ = texts.insert(term.clone(), 1),
+            }
+        }
+    }
+    // Of terms in as many texts, those first in byte order are kept: the sort keeps their order.
+    let mut terms: Vec<(String, u32)> = texts.into_iter().filter(|(_, n)| *n >= vocabulary.min_texts).collect();
+    ensure!(!terms.is_empty(), "no term is in {} texts or more", vocabulary.min_texts);
+    terms.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    terms.truncate(vocabulary.max_terms);
+    terms.sort_unstable();
+    let count = ds.examples().len() as f64;
+    let idf = terms.iter().map(|(_, n)| 1.0 + ln((1.0 + count) / (1.0 + f64::from(*n)))).collect();
+    let names = terms.into_iter().map(|(term, _)| term).collect();
+    let mut model = ModelFile::new(recipe, ds, names, BTreeMap::from([(text::META_KEY.to_owned(), text::TAG.to_owned())]));
+    model.format = 2;
+    model.text = Some(Idf { idf });
+
+    let Fitted::Text(untrained) = eval::model_from(&model.to_json()?, "the untrained model", ds)? else {
+        bail!("a model of text features was read as one of others");
+    };
+    let (mut rows, mut positive) = (Rows::default(), Vec::new());
+    for (line, ex) in (1..).zip(ds.examples()) {
+        let x = untrained.extract(input(ex)).with_context(|| eval::name_of(ds, line, ex))?;
+        if x.matched() > 0 {
+            rows.push(x.values().iter().copied());
+            positive.push(ex.label == recipe.positive);
+        }
+    }
+    let Fit { bias, weights, steps } = solve(recipe, &rows, &positive, model.features)?;
+    model.model.linear = Line { bias, weights };
+    Ok((model, steps, ds.examples().len().saturating_sub(positive.len())))
+}
+
+fn solve(recipe: &Recipe, rows: &Rows, positive: &[bool], features: usize) -> anyhow::Result<Fit> {
+    ensure!(
+        positive.contains(&true) && positive.contains(&false),
+        "need examples labeled {:?} and examples labeled otherwise",
+        recipe.positive
+    );
+    let l2 = recipe.linear.l2;
+    fit::fit(rows, positive, features, l2)
+        .map_err(|left| anyhow::anyhow!("the fit did not end (a gradient of {left:e} is left); raise linear.l2, now {l2}"))
+}
+
+/// A feature's mean and standard deviation over the examples.
+struct Scale {
+    mean: f64,
+    /// 1 for a feature that is the same in every example, which then is 0 in each scaled row.
+    deviation: f64,
+}
+
+fn scales(rows: &[Vec<f64>], features: usize) -> Vec<Scale> {
+    let count = rows.len() as f64;
+    let mean_of = |i: usize, value: &dyn Fn(f64) -> f64| rows.iter().filter_map(|r| r.get(i)).fold(0.0, |sum, v| sum + value(*v)) / count;
+    let scale = |i: usize| {
+        let mean = mean_of(i, &|v| v);
+        let deviation = mean_of(i, &|v| (v - mean) * (v - mean)).sqrt();
+        // A feature that is the same everywhere can miss its own mean by a rounding error.
+        Scale { mean, deviation: if deviation > 1e-12 * mean.abs() { deviation } else { 1.0 } }
+    };
+    (0..features).map(scale).collect()
+}

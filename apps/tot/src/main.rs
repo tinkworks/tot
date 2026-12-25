@@ -21,6 +21,8 @@ enum Command {
     Lanes(cmd::lanes::Args),
     /// Which checks to run for a trust level and a cost budget, with the reason for each.
     Plan(cmd::plan::Args),
+    /// Train a linear model from a dataset, by a recipe, into a model file.
+    Train(cmd::train::Args),
 }
 
 fn main() -> anyhow::Result<()> {
@@ -30,5 +32,6 @@ fn main() -> anyhow::Result<()> {
         Command::Gate(a) => cmd::gate::run(a),
         Command::Lanes(a) => cmd::lanes::run(a),
         Command::Plan(a) => cmd::plan::run(a),
+        Command::Train(a) => cmd::train::run(a),
     }
 }

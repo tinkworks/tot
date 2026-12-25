@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "features": "tot-text-features-v1",
+  "positive": "unwanted",
+  "linear": {"l2": 0.001},
+  "text": {"max_terms": 32768, "min_texts": 2}
+}
