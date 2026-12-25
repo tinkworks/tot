@@ -82,6 +82,47 @@ example:
 `tot gate` has no `--allow-real`: it gates only on datasets under the directory it searches, and
 refuses one that is not synthetic.
 
+## The time split
+
+```
+tot holdout DATASET --by COLUMN --recipe RECIPE [--recipe RECIPE]... [--share S]
+            [--confidence P | --agree S] [--slice COLUMN]... [--allow-real]
+```
+
+How well would a model trained yesterday have done today? `tot holdout` puts a dataset's examples in
+order by a `meta` column, trains each [recipe](training.md#the-recipe) on the older part as `tot train`
+does, and scores the newest part ([#145](https://github.com/tinkworks/tot/issues/145)). It writes no
+model.
+
+- `--by`: the column, compared as text, so ISO 8601 times in one time zone are in order. An example
+  without it is refused.
+- `--share`: how much to hold out, 0.2 by default. Examples of the same moment stay on one side, so
+  the held-out part can be larger.
+- `--slice` and `--allow-real` are as for `tot eval`.
+
+For all held-out examples, and for each value of a sliced column, it prints one line for the baseline,
+which always answers what the older part has most, the positive label or not, and one for each recipe:
+
+| Column | Meaning |
+| --- | --- |
+| `agrees` | The share of answers that are the example's label, at the recipe's `margin_threshold`. |
+| `gain` | That less the baseline's, in points. |
+| `noise` | A gain or loss up to this can be chance (95%): `1.96·√d / n` in points, with `n` examples of which `d` are right for one of the two and wrong for the other. It is rough when `d` is below about 25, as in a small slice: 4 answers that all go one way pass it, and chance does that 1 time in 8. |
+| `AUC`, `Brier` | As in `tot eval`. |
+| `confident` | The least probability of the given answer that counts as confident: `--confidence`, 0.85 by default. |
+| `covers` | The share of answers that are confident. |
+| `of those` | The share of those that are the example's label. |
+
+`--agree 0.9` chooses each recipe's `confident` from the older part alone: it holds out the newest
+`--share` of that part too, trains on the rest, and takes the lowest probability at which at least 20
+answers are confident and 90% of them agree, or rather halfway from there to the next lower one, so that
+a model trained again, on all of the older part, doesn't lose the answers at the edge. Without one it
+is `none`, and the model covers nothing.
+
+A text with no term that a text model knows gets the older part's share of the positive label as its
+probability. Last comes each recipe's
+reliability table on the held-out part, without the empty bins.
+
 ## Input
 
 One `Row` per example:

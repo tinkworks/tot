@@ -68,7 +68,8 @@ platform: one thread, sums in a fixed order, and tot's own `exp` and `ln`. CI ch
 a linear and a tree model on each platform it tests.
 
 It prints how many of its own examples the model gets right. That says it learned them, not that it is
-good: evaluate it on a dataset it was not trained on.
+good: evaluate it on a dataset it was not trained on, or its
+recipe on the newest part of this one ([`tot holdout`](evals.md#the-time-split)).
 
 A linear record model needs a default for every field of the schema, since it can't score a missing
 value. A tree model doesn't.
@@ -91,6 +92,7 @@ two reasons:
   systems.
 
 The tree trainer (`apps/tot/src/cmd/train/boost.rs`) is about 200 lines for the second reason too.
+`gbdt` 0.1.3 and `perpetual` 2.7.1 are the pure-Rust crates for boosting; neither was measured.
 
 ## Trees or linear, for secrets?
 

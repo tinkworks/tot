@@ -57,6 +57,7 @@ tot's own are ready.
 | `tot lanes --campaign <dir> --out <dir>` | a dataset of lane outcomes from orchestrate's lane and review records, made locally: one record per lane, labeled whether a lane on the cheaper model merged with no fix-first round ([docs/datasets.md](docs/datasets.md#lane-records)) |
 | `tot plan <policy> --level <level> --budget-ns <n>` | which checks to run for a trust level and a cost budget, with the reason for each; required checks are never skipped and an overrun is said ([docs/policy.md](docs/policy.md)) |
 | `tot train <recipe> <dataset> --out <file>` | train a linear model over string, text or record features, or a tree model over string or record features, by a recipe file; the same recipe and dataset give the same model on every platform ([docs/training.md](docs/training.md)) |
+| `tot holdout <dataset> --by <column> --recipe <recipe>` | train by recipes on the older examples of a dataset and compare their answers on the newest, with a baseline ([docs/evals.md](docs/evals.md#the-time-split)) |
 
 ## Develop
 
