@@ -80,10 +80,12 @@ impl fmt::Display for Bad {
     }
 }
 
-/// How many rows got each label.
+/// How many lanes got each label.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Summary {
     pub(crate) rows: usize,
+    /// Rows left out because a later row has the same branch; not in `rows`.
+    pub(crate) repeated: usize,
     pub(crate) clean: usize,
     pub(crate) not_clean: usize,
     pub(crate) unknown: usize,
@@ -109,6 +111,8 @@ struct Lane {
     issues: Option<usize>,
     files: Option<Vec<String>>,
     model: Option<&'static str>,
+    /// An earlier row of the same branch names another model, or only one of them names any.
+    mixed_models: bool,
     status: String,
 }
 
@@ -213,7 +217,8 @@ fn rows(text: &str) -> impl Iterator<Item = (usize, Vec<&str>)> {
     })
 }
 
-/// `lanes.tsv`: `worktree branch issues files agent status`, or the same with an ISO time first.
+/// `lanes.tsv`: `worktree branch issues files agent status`, or the same with an ISO time first or
+/// (an older shape) last.
 fn parse_lanes(file: &Text, bad: &mut Vec<Bad>) -> Vec<Lane> {
     let mut out = Vec::new();
     for (line, cols) in rows(&file.body) {
@@ -221,8 +226,9 @@ fn parse_lanes(file: &Text, bad: &mut Vec<Bad>) -> Vec<Lane> {
         let (time, cols) = match cols.len() {
             6 => (None, &cols[..]),
             7 if is_iso(cols[0]) => (Some(cols[0].to_owned()), &cols[1..]),
+            7 if is_iso(cols[6]) => (Some(cols[6].to_owned()), &cols[..6]),
             7 => {
-                fail("7 columns, and the first is not an ISO time");
+                fail("7 columns, and neither the first nor the last is an ISO time");
                 continue;
             }
             _ => {
@@ -260,9 +266,40 @@ fn parse_lanes(file: &Text, bad: &mut Vec<Bad>) -> Vec<Lane> {
             fail("empty branch");
             continue;
         }
-        out.push(Lane { line, time, branch: branch.to_owned(), issues, files, model: model_of(agent), status: status.trim().to_owned() });
+        out.push(Lane {
+            line,
+            time,
+            branch: branch.to_owned(),
+            issues,
+            files,
+            model: model_of(agent),
+            mixed_models: false,
+            status: status.trim().to_owned(),
+        });
     }
     out
+}
+
+/// One lane per branch: its last row stands (the file is appended to), and remembers whether the
+/// rows disagree on the model. A row whose branch is `-` or `none` is its own lane. `lanes` is one
+/// file's, in order; also returns how many rows were left out.
+fn one_per_branch(lanes: Vec<Lane>) -> (Vec<Lane>, usize) {
+    let mut last: BTreeMap<String, usize> = BTreeMap::new();
+    let mut out: Vec<Lane> = Vec::with_capacity(lanes.len());
+    let mut repeated: usize = 0;
+    for mut lane in lanes {
+        if empty_cell(&lane.branch) {
+            out.push(lane);
+        } else if let Some(kept) = last.get(&lane.branch).and_then(|i| out.get_mut(*i)) {
+            lane.mixed_models = kept.mixed_models || kept.model != lane.model;
+            *kept = lane;
+            repeated = repeated.saturating_add(1);
+        } else {
+            last.insert(lane.branch.clone(), out.len());
+            out.push(lane);
+        }
+    }
+    (out, repeated)
 }
 
 /// `reviews.tsv`: `iso pr verdict head note [session]`.
@@ -303,10 +340,19 @@ fn parse_reviews(file: &Text, bad: &mut Vec<Bad>) -> Vec<Review> {
     out
 }
 
+/// The commit `head` names among `heads`, all of one pull request's: the longest head it is a
+/// prefix of (one commit may be named short in one row and in full in another). `None` when it is a
+/// prefix of two different commits, so which one it names can't be told.
+fn commit_of<'a>(head: &'a str, heads: &BTreeSet<&'a str>) -> Option<&'a str> {
+    let longest = heads.iter().copied().filter(|h| h.starts_with(head)).max_by_key(|h| h.len()).unwrap_or(head);
+    heads.iter().all(|h| !h.starts_with(head) || longest.starts_with(h)).then_some(longest)
+}
+
 /// Each pull request's history. Rows repeated exactly count once. Per head, the latest verdict
 /// stands (a `ship` after a `fix-first` on the same head reverses it); a fix round is a head whose
 /// standing verdict is `fix-first` or `rethink`, or any `fixing`, `repairing` or `repaired` row
-/// (a fix or repair pass ran, whatever the head), or a `fix-first` or `rethink` with no head.
+/// (a fix or repair pass ran, whatever the head), or a `fix-first` or `rethink` with no head or with
+/// a short one that fits two commits ([`commit_of`]).
 fn histories(mut reviews: Vec<Review>) -> BTreeMap<u64, History> {
     reviews.sort();
     let mut by_pr: BTreeMap<u64, Vec<Review>> = BTreeMap::new();
@@ -318,22 +364,17 @@ fn histories(mut reviews: Vec<Review>) -> BTreeMap<u64, History> {
         .map(|(pr, list)| {
             let distinct: BTreeSet<(&str, &str, Option<&str>)> =
                 list.iter().map(|r| (r.time.as_str(), r.verdict.as_str(), r.head.as_deref())).collect();
+            let heads: BTreeSet<&str> = list.iter().filter_map(|r| r.head.as_deref()).collect();
             let mut standing: BTreeMap<&str, Verdict> = BTreeMap::new();
             let mut pass = false;
             for r in &list {
                 let v = Verdict::parse(&r.verdict).unwrap_or(Verdict::Incomplete);
                 if matches!(v, Verdict::Fixing | Verdict::Repairing | Verdict::Repaired) {
                     pass = true;
-                } else if let Some(h) = &r.head {
-                    // One commit may be named short in one row and in full in another: keep the longer.
-                    let same: Vec<&str> = standing.keys().copied().filter(|k| k.starts_with(h.as_str()) || h.starts_with(k)).collect();
-                    let key = same.iter().copied().chain([h.as_str()]).max_by_key(|k| k.len()).unwrap_or(h.as_str());
-                    for k in same {
-                        standing.remove(k);
-                    }
-                    standing.insert(key, v);
+                } else if let Some(commit) = r.head.as_deref().and_then(|h| commit_of(h, &heads)) {
+                    standing.insert(commit, v);
                 } else if matches!(v, Verdict::FixFirst | Verdict::Rethink) {
-                    // No head: nothing ties a later `ship` to the same commit, so it stands.
+                    // No one commit: nothing ties a later `ship` to the same one, so it stands.
                     pass = true;
                 }
             }
@@ -377,6 +418,9 @@ fn parse_prs(file: &Text, map: &mut BTreeMap<(String, String), (u64, PrState)>, 
 
 /// The label of one lane and why, from its model, its status and its pull request if known.
 fn label(lane: &Lane, pr: Option<(PrState, Option<&History>)>) -> (&'static str, &'static str) {
+    if lane.mixed_models {
+        return (UNKNOWN, "the branch's rows disagree on the model");
+    }
     match lane.model {
         None => return (UNKNOWN, "no model recorded"),
         Some(m) if m != CHEAPER => return (UNKNOWN, "not the cheaper model"),
@@ -487,6 +531,7 @@ pub(crate) fn build(campaigns: &[Campaign], prs: &[Text], skip_malformed: bool) 
     }
     let mut repos = BTreeSet::new();
     let mut lanes: Vec<(String, Lane)> = Vec::new();
+    let mut summary = Summary::default();
     let mut history: BTreeMap<(String, u64), History> = BTreeMap::new();
     for c in campaigns {
         if c.repo.is_empty() || c.repo.len() > MAX_WORD || c.repo.chars().any(char::is_control) {
@@ -496,7 +541,9 @@ pub(crate) fn build(campaigns: &[Campaign], prs: &[Text], skip_malformed: bool) 
             bail!("a campaign's repository is given twice");
         }
         if let Some(f) = &c.lanes {
-            lanes.extend(parse_lanes(f, &mut bad).into_iter().map(|l| (c.repo.clone(), l)));
+            let (kept, repeated) = one_per_branch(parse_lanes(f, &mut bad));
+            summary.repeated = summary.repeated.saturating_add(repeated);
+            lanes.extend(kept.into_iter().map(|l| (c.repo.clone(), l)));
         }
         if let Some(f) = &c.reviews {
             for (pr, h) in histories(parse_reviews(f, &mut bad)) {
@@ -514,7 +561,6 @@ pub(crate) fn build(campaigns: &[Campaign], prs: &[Text], skip_malformed: bool) 
     let schema = schema(&repos, &prefixes)?;
 
     lanes.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.line.cmp(&b.1.line)));
-    let mut summary = Summary::default();
     let mut latest = String::new();
     let mut examples = Vec::with_capacity(lanes.len());
     let mut unlabeled = Vec::new();
@@ -635,11 +681,12 @@ pub(crate) fn run(args: Args) -> anyhow::Result<()> {
     }
     let s = built.summary;
     println!(
-        "{} rows ({} {CLEAN}, {} {NOT_CLEAN}, {} {UNKNOWN} written to {UNLABELED_FILE}, not in the dataset), {} malformed rows skipped, dataset {}",
+        "{} rows ({} {CLEAN}, {} {NOT_CLEAN}, {} {UNKNOWN} written to {UNLABELED_FILE}, not in the dataset), {} repeated branch rows left out, {} malformed rows skipped, dataset {}",
         s.rows,
         s.clean,
         s.not_clean,
         s.unknown,
+        s.repeated,
         built.skipped.len(),
         ds.id()
     );

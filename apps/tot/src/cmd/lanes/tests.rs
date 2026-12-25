@@ -80,7 +80,7 @@ fn every_lane_is_one_row_labeled_by_model_status_and_review_history() {
     ];
     let want: Vec<(String, String, String)> = want.iter().map(|(a, b, c)| ((*a).to_owned(), (*b).to_owned(), (*c).to_owned())).collect();
     assert_eq!(got, want);
-    assert_eq!(built.summary, Summary { rows: 7, clean: 2, not_clean: 3, unknown: 2 });
+    assert_eq!(built.summary, Summary { rows: 7, repeated: 0, clean: 2, not_clean: 3, unknown: 2 });
     assert_eq!(read_back(&built).manifest().provenance.created, "2026-11-03");
 }
 
@@ -137,7 +137,7 @@ fn the_record_holds_the_inputs_the_records_carry() {
     let empty = lane6.record.as_ref().expect("a record");
     assert_eq!((empty.get("issues"), empty.get("files")), (None, None));
     // Without a branch map no lane has a pull request, so a merged Sonnet lane is unknown.
-    assert_eq!(built.summary, Summary { rows: 7, clean: 0, not_clean: 1, unknown: 6 });
+    assert_eq!(built.summary, Summary { rows: 7, repeated: 0, clean: 0, not_clean: 1, unknown: 6 });
     let timed = unlabeled(&built).into_iter().find(|e| e.id == "acme/widgets:7").expect("lane 7");
     assert_eq!(timed.meta.get("lane_time").map(String::as_str), Some("2026-11-02T10:00:00Z"));
 }
@@ -299,4 +299,71 @@ fn a_ship_at_the_full_hash_reverses_a_fix_first_at_the_short_one() {
     let prs = "acme/widgets\tb1\t11\tmerged\n";
     let built = build(&[campaign("acme/widgets", lanes, reviews)], &[text("p", prs)], false).expect("builds");
     assert_eq!(labels(&built)[0].1, CLEAN);
+}
+
+/// #124: a short head that fits two commits names neither, so it reverses no verdict.
+#[test]
+fn a_short_head_that_fits_two_commits_reverses_nothing() {
+    let h = |rows: &[(&str, &str)]| {
+        let body: String = rows.iter().enumerate().map(|(i, (v, head))| format!("2026-11-01T0{i}:00:00Z\t5\t{v}\t{head}\t-\n")).collect();
+        histories(parse_reviews(&text("r", &body), &mut Vec::new()))[&5].fix_round
+    };
+    let (one, two) = ("abc1234aaaa", "abc1234bbbb");
+    assert!(h(&[("fix-first", one), ("ship", "abc1234"), ("ship", two)]), "the short ship may be of the second commit");
+    assert!(h(&[("fix-first", "abc1234"), ("ship", one), ("ship", two)]), "the short fix-first may be of either");
+    assert!(h(&[("fix-first", "abc1234"), ("ship", "abc1234"), ("incomplete", one), ("incomplete", two)]));
+    assert!(!h(&[("ship", "abc1234"), ("ship", one), ("ship", two)]), "ambiguity alone is no fix round");
+    // Each full head still matches itself, and a longer prefix that fits only one commit matches it.
+    assert!(!h(&[("fix-first", one), ("ship", one), ("ship", two)]));
+    assert!(!h(&[("fix-first", one), ("ship", "abc1234a"), ("ship", two)]));
+    // Three lengths of one commit are one commit, whichever comes first.
+    assert!(!h(&[("fix-first", "abc1234a"), ("ship", "abc1234"), ("incomplete", one)]));
+}
+
+/// #124: an older lane row has its time after the status.
+#[test]
+fn a_time_after_the_status_is_read() {
+    let lanes = "/w\tb1\t1\tsrc/a.rs\tsonnet\tabandoned\t2026-11-02T10:00:00Z\n";
+    let built = build(&[campaign("acme/widgets", lanes, "")], &[], false).expect("builds");
+    let ds = read_back(&built);
+    let e = &ds.examples()[0];
+    assert_eq!(
+        (e.label.as_str(), e.meta["status"].as_str(), e.meta["lane_time"].as_str()),
+        (NOT_CLEAN, "abandoned", "2026-11-02T10:00:00Z")
+    );
+    let neither = "/w\tb1\t1\tsrc/a.rs\tsonnet\tabandoned\tlater\n";
+    let err = build(&[campaign("acme/widgets", neither, "")], &[], false).expect_err("refused").to_string();
+    assert!(err.contains("neither the first nor the last"), "{err}");
+}
+
+/// #124: a branch launched again is one lane, not two examples of one pull request.
+#[test]
+fn a_branch_with_several_rows_is_one_lane_and_its_last_row_stands() {
+    let lanes = "\
+/w/a\tb1\t1\tsrc/a.rs\tsonnet\tabandoned
+/w/b\tb2\t2\tsrc/b.rs\topus\tabandoned
+/w/c\tb1\t1,3\tsrc/c.rs\tsonnet\tmerged
+/w/d\tb2\t2\tsrc/b.rs\tsonnet\tmerged
+/w/e\tb2\t2\tsrc/b.rs\tsonnet\tmerged
+/w/f\t-\t4\tsrc/d.rs\tsonnet\tabandoned
+/w/g\t-\t5\tsrc/e.rs\tsonnet\tabandoned
+";
+    let reviews = "2026-11-01T09:00:00Z\t11\tship\tabc1234\t-\n2026-11-01T09:00:00Z\t12\tship\tabc1234\t-\n";
+    let prs = "acme/widgets\tb1\t11\tmerged\nacme/widgets\tb2\t12\tmerged\n";
+    // The same branch name in another repository is another lane.
+    let other = campaign("other/repo", "/w\tb1\t1\tsrc/a.rs\tsonnet\tabandoned\n", "");
+    let built = build(&[campaign("acme/widgets", lanes, reviews), other], &[text("p", prs)], false).expect("builds");
+    let want = [
+        ("acme/widgets:3", CLEAN, "merged with no fix round"),
+        ("acme/widgets:5", UNKNOWN, "the branch's rows disagree on the model"),
+        ("acme/widgets:6", NOT_CLEAN, "lane ended unmerged"),
+        ("acme/widgets:7", NOT_CLEAN, "lane ended unmerged"),
+        ("other/repo:1", NOT_CLEAN, "lane ended unmerged"),
+    ];
+    let want: Vec<(String, String, String)> = want.iter().map(|(a, b, c)| ((*a).to_owned(), (*b).to_owned(), (*c).to_owned())).collect();
+    assert_eq!(labels(&built), want);
+    assert_eq!(built.summary, Summary { rows: 5, repeated: 3, clean: 1, not_clean: 3, unknown: 1 });
+    let ds = read_back(&built);
+    let kept = ds.examples().iter().find(|e| e.id == "acme/widgets:3").and_then(|e| e.record.as_ref()).expect("a record");
+    assert_eq!(kept.get("issues"), Value::number(2.0).as_ref());
 }
