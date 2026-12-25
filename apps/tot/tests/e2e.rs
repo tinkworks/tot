@@ -1656,56 +1656,6 @@ fn secret_model_eval_reproduces_the_baseline() {
     assert_eq!(printed, baseline["report"], "tot eval reproduces the committed baseline report");
 }
 
-/// `models/secret.json` is trained in part on real text, which is never committed: the file holds names
-/// of features and numbers, and no other string. The recipe's page names the model and the data.
-#[test]
-fn the_secret_model_holds_no_text_of_its_data() {
-    fn strings<'a>(v: &'a Value, out: &mut std::collections::BTreeSet<&'a str>) {
-        match v {
-            Value::String(s) => _ = out.insert(s),
-            Value::Array(items) => items.iter().for_each(|v| strings(v, out)),
-            Value::Object(map) => map.iter().for_each(|(k, v)| {
-                out.insert(k);
-                strings(v, out);
-            }),
-            _ => {}
-        }
-    }
-    const FORMAT: &[&str] = &[
-        "base_score",
-        "f64",
-        "feature",
-        "feature_names",
-        "features",
-        "format",
-        "input_precision",
-        "leaf",
-        "left",
-        "margin_threshold",
-        "meta",
-        "missing",
-        "model",
-        "nodes",
-        "right",
-        "split",
-        "threshold",
-        "trees",
-    ];
-    let text = repo_file("models/secret.json");
-    let id = tot_model::id_of(text.as_bytes(), &tot_model::Limits::default()).expect("id");
-    let mut model: Value = serde_json::from_str(&text).expect("json");
-    let (meta, names) = (model["meta"].take(), model["feature_names"].take());
-    assert_eq!(names, serde_json::json!(tot_model::features::NAMES.to_vec()));
-    let mut found = std::collections::BTreeSet::new();
-    strings(&model, &mut found);
-    assert!(found.iter().all(|s| FORMAT.contains(s)), "{found:?}");
-    let dataset = meta["dataset"].as_str().expect("dataset");
-    let recipe = "tot train: boosted trees for \"secret\", 100 rounds, depth 3, learning rate 0.1, L2 1, least weight 1";
-    assert_eq!(meta, serde_json::json!({"dataset": dataset, "features": tot_model::features::TAG, "recipe": recipe}));
-    let page = repo_file("docs/recipes/secret.md");
-    assert!(page.contains(id.as_str()) && page.contains(dataset), "docs/recipes/secret.md names {} and {dataset}", id.as_str());
-}
-
 /// The committed moderation dataset (#16) loads against its own pin, is synthetic, has 20 examples
 /// in each family, each family in one group and under one label, names only hosts nobody can
 /// register, and has a datasheet that names its id and every family.
@@ -1814,12 +1764,12 @@ fn eval_refuses_a_text_the_model_cannot_read() {
     assert!(stderr.contains("example \"odd\"") && stderr.contains("no term of the model's vocabulary"), "{stderr}");
 }
 
-/// The published secret-model numbers (docs/benchmarks.md S1: p50 5.00 µs, 161 k/s on
+/// The published secret-model numbers (docs/benchmarks.md S1: p50 1.42 µs, 333 k/s on
 /// m3max-shared) must not silently rot by an order of magnitude. This test runs in the
-/// unoptimized test profile (local debug p50 about 42 µs and 18 k/s, 2026-12-25, the debug
+/// unoptimized test profile (local debug p50 about 18 µs and 26 k/s, 2026-12-25, the debug
 /// `bench_secret` example), and CI runners are shared and slower than m3max-shared, so the
-/// tolerance is deliberately loose: p50 under 250 µs (about 6x the local debug measurement, 50x
-/// the release row) and at least 3 k decisions/s (about 6x below local debug, ~50x below
+/// tolerance is deliberately loose: p50 under 100 µs (about 6x the local debug measurement, ~70x
+/// the release row) and at least 4 k decisions/s (about 6x below local debug, ~80x below
 /// release) over 20,000 warm decisions on the committed model and dataset. The dataset's values
 /// of up to 4 KiB (#108) set the throughput. Shared-runner noise does not flake while a 10x
 /// regression still fails.
@@ -1854,13 +1804,13 @@ fn secret_model_decision_latency_stays_within_the_published_tolerance() {
     }
     ns.sort_unstable();
     let p50 = ns[ns.len() / 2];
-    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is 5.00 µs)");
+    assert!(p50 < 100_000, "p50 decision latency {p50} ns is over the 100 µs debug-profile tolerance (published release S1 is 1.42 µs)");
     let t = std::time::Instant::now();
     for i in 0..20_000 {
         let _ = std::hint::black_box(model.decide(std::hint::black_box(&candidates[i % candidates.len()])).expect("decision"));
     }
     let per_sec = 20_000.0 / t.elapsed().as_secs_f64();
-    assert!(per_sec >= 3_000.0, "throughput {per_sec:.0}/s is under the 3k/s debug-profile tolerance (published release S1 is 161 k/s)");
+    assert!(per_sec >= 4_000.0, "throughput {per_sec:.0}/s is under the 4k/s debug-profile tolerance (published release S1 is 333 k/s)");
 }
 
 /// The library classify seam erk#27 agreed to: an entropy candidate with bounded context gets a
@@ -1993,8 +1943,10 @@ fn short_tokens_in_neutral_quoted_literals_score_above_erks_threshold() {
 /// candidate before the value, text after it, the value kinds tried in it). `-p` belongs to the
 /// candidate: erk reads `-p<password>` as one word.
 const ERK_SHAPES: &[(&str, &str, &str, &str, &[ShapeValue])] = {
-    use ShapeValue::{Alnum, AlnumLong, Hex, Symbols};
+    use ShapeValue::{Alnum, AlnumLong, Hex, KeyLine, Symbols};
     const ALL: &[ShapeValue] = &[Symbols, Alnum, AlnumLong, Hex];
+    // Without hex: alone on a line it reads as a digest, and both models suppress about nine in ten.
+    const DIFF: &[ShapeValue] = &[Symbols, Alnum, AlnumLong, KeyLine];
     &[
         ("prose `pw <v>`", "pw ", "", "", ALL),
         ("prose `log in with <v> …`", "log in with ", "", " for the staging box", ALL),
@@ -2023,18 +1975,23 @@ const ERK_SHAPES: &[(&str, &str, &str, &str, &[ShapeValue])] = {
         ("js `const password = \"<v>\"`", "const password = \"", "", "\";", ALL),
         ("js `fetch(…, { body: \"<v>\" })`", "  fetch(url, { body: \"", "", "\" });", ALL),
         ("bare `<v>`", "", "", "", ALL),
+        ("diff `+<v>`", "@@ -1,3 +1,3 @@\n", "+", "\n", DIFF),
+        ("diff `-<v>`", "@@ -1,3 +1,3 @@\n", "-", "\n", DIFF),
     ]
 };
 
 /// What a value of an [`ERK_SHAPES`] line is: a password with symbols (14 to 24 bytes, two or more
 /// of `!#$%&*?@^~`, as erk's own examples), a random alphanumeric token, short (20 to 24 bytes, erk's
-/// base64 minimum is 20) or long (32 to 64), or lower-case hex (32 to 64, erk's hex minimum is 32).
+/// base64 minimum is 20) or long (32 to 64), lower-case hex (32 to 64, erk's hex minimum is 32), or a
+/// full line of a private key's body (64 base64 characters). A certificate's lines look like a key's:
+/// in a diff that shows no header, both must be kept.
 #[derive(Clone, Copy, Debug)]
 enum ShapeValue {
     Symbols,
     Alnum,
     AlnumLong,
     Hex,
+    KeyLine,
 }
 
 /// erk's examples of passwords its entropy detector redacts, in the lines erk shows them in
@@ -2064,6 +2021,7 @@ fn secret_model_suppresses_no_erk_shape_more_than_the_model_before_108() {
     const ALNUM: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     const SYMBOLS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&*?@^~";
     const HEX: &[u8] = b"0123456789abcdef";
+    const BASE64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     const PER_SHAPE: usize = 100;
     let load = |path: &str| {
         let bytes = std::fs::read(repo_root().join(path)).expect("model");
@@ -2087,6 +2045,7 @@ fn secret_model_suppresses_no_erk_shape_more_than_the_model_before_108() {
             ShapeValue::Alnum => (ALNUM, 20 + next(5)),
             ShapeValue::AlnumLong => (ALNUM, 32 + next(33)),
             ShapeValue::Hex => (HEX, 32 + next(33)),
+            ShapeValue::KeyLine => (BASE64, 64),
         };
         let v: String = (0..len).map(|_| char::from(alphabet[next(alphabet.len())])).collect();
         let has = |f: fn(&u8) -> bool| v.as_bytes().iter().any(f);
@@ -2097,7 +2056,7 @@ fn secret_model_suppresses_no_erk_shape_more_than_the_model_before_108() {
                     && has(u8::is_ascii_lowercase)
                     && has(u8::is_ascii_uppercase)
             }
-            ShapeValue::Alnum | ShapeValue::AlnumLong => {
+            ShapeValue::Alnum | ShapeValue::AlnumLong | ShapeValue::KeyLine => {
                 has(u8::is_ascii_digit) && has(u8::is_ascii_lowercase) && has(u8::is_ascii_uppercase)
             }
             ShapeValue::Hex => has(u8::is_ascii_digit) && has(u8::is_ascii_lowercase),
@@ -2451,10 +2410,10 @@ fn eval_all(model: &str, dataset: &str, positive: &str) -> Value {
     serde_json::from_slice::<Value>(&out.stdout).expect("json")["all"].take()
 }
 
-/// The secret recipe gives the same model on every platform, pinned by its id, about as good as
-/// the one `tools/train/secret/train.py` makes. If the trainer or the dataset changes on purpose, take the id it prints.
+/// The secret recipe gives the same model on every platform, pinned by its id, about as good as the
+/// shipped one. If the trainer or the dataset changes on purpose, take the id it prints.
 #[test]
-fn train_gives_one_secret_model_as_good_as_the_python_one() {
+fn train_gives_one_secret_model_as_good_as_the_shipped_one() {
     const ID: &str = "sha256:7ecff71d53d3df1f297daa9203dea901673a321b1ceaaea1aa35949ffd0a8976";
     let tmp = tot_testkit::Scratch::new("e2e-train-secret");
     let dataset = committed_dataset("datasets/secret-vs-not");
@@ -2467,10 +2426,10 @@ fn train_gives_one_secret_model_as_good_as_the_python_one() {
     assert!(said.contains(&format!("model id: {ID}\n")), "{said}");
 
     let trained = eval_all(model.to_str().expect("utf-8 path"), dataset, "secret");
-    let python = eval_all("apps/tot/tests/models/secret-1.1.0.json", dataset, "secret");
+    let shipped = eval_all("models/secret.json", dataset, "secret");
     for (metric, margin) in [("/precision", 0.01), ("/recall", 0.01), ("/roc/auc", 0.001)] {
         let of = |v: &Value| v.pointer(metric).and_then(Value::as_f64).expect(metric);
-        assert!((of(&trained) - of(&python)).abs() <= margin, "{metric}: {} and from Python {}", of(&trained), of(&python));
+        assert!((of(&trained) - of(&shipped)).abs() <= margin, "{metric}: {} and shipped {}", of(&trained), of(&shipped));
     }
 }
 

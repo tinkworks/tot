@@ -85,7 +85,8 @@ Evaluation returns the margin, the threshold, the decision and an explanation:
   the input's value as read, the side it went) and the leaf with its value.
 
 Summing an explanation in its order gives the margin bit for bit. A per-feature attribution for
-trees (Saabas or SHAP) needs a value on every internal node, which this version doesn't store.
+trees (Saabas or SHAP) needs a value on every internal node, which this version doesn't store;
+`Classifier` takes the mean of the node's two children ([classifier-api.md](classifier-api.md)).
 [explanations.md](explanations.md) says what a decision and its explanation contain, and how the
 top drivers are ranked.
 

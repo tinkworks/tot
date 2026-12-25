@@ -78,9 +78,7 @@ value. A tree model doesn't.
 
 `--allow-real` trains on a dataset marked `synthetic: false`, on the terms of
 [`tot eval --allow-real`](evals.md#real-datasets). A text model's vocabulary holds words of the texts,
-so `--out` must be in a directory that exists, outside every git work tree and jj workspace too. A model of
-string features holds no text, only names of features and numbers, and may be committed afterwards, as
-[`models/secret.json`](recipes/secret.md) is.
+so `--out` must be in a directory that exists, outside every git work tree and jj workspace too.
 
 ## Why its own trainers
 
@@ -103,7 +101,7 @@ another seed, 800 examples of the same families with no value in common (2026-12
 
 | | Secrets found, of 400 | Others flagged, of 400 | ROC AUC | Brier |
 | --- | --- | --- | --- | --- |
-| `apps/tot/tests/models/secret-1.1.0.json`, shipped then | 384 | 16 | 0.9914 | 0.0335 |
+| `models/secret.json`, shipped | 384 | 16 | 0.9914 | 0.0335 |
 | `models/recipes/secret.json` | 385 | 16 | 0.9914 | 0.0337 |
 | `models/recipes/secret-trees.json` | 383 | 6 | 0.9964 | 0.0222 |
 
@@ -114,20 +112,20 @@ tot eval trees.json /tmp/heldout --positive secret
 ```
 
 The trees flag fewer than half as many harmless strings. The set is synthetic and comes from the same
-templates, so this says little about real code. [On real text](recipes/secret.md#on-real-text) trees did
-better too, and since 2026-12-25 the shipped model is one, trained on real and synthetic examples.
+templates, so this says little about real code; the shipped model stays linear until a comparison on
+other data.
 
-## Parity with the Python trainer
+## Parity with the shipped secret model
 
-`tools/train/secret/train.py` trained the linear model shipped until 2026-12-25,
-`apps/tot/tests/models/secret-1.1.0.json` ([recipe](recipes/secret.md)). `tot train`,
+`tools/train/secret/train.py` trained `models/secret.json` ([recipe](recipes/secret.md)). `tot train`,
 on the same dataset, features and penalty, at threshold 0 (2026-12-25, the commands above):
 
-| | Python | `tot train` |
+| | Shipped | `tot train` |
 | --- | --- | --- |
 | Secrets found, of 400 | 386 | 385 |
 | Others flagged, of 400 | 10 | 10 |
 | ROC AUC | 0.995800 | 0.995806 |
 
 They differ because the Python one doesn't penalize the bias and takes a fixed number of steps. A test
-(e2e) holds precision and recall to within 0.01 of the Python one's and ROC AUC to within 0.001. How long training takes: [T1 to T3](benchmarks.md#training).
+(e2e) holds precision and recall to within 0.01 of the shipped model's and ROC AUC to within 0.001. The
+shipped model stays as it is. How long training takes: [T1 to T3](benchmarks.md#training).

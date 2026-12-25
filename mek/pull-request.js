@@ -88,7 +88,6 @@ const { rust } = await plan({
         "docs/benchmarks.md",
         "docs/model-format.md",
         "docs/policy.md",
-        "docs/recipes/secret.md",
         "models/**",
         "rust-toolchain.toml",
         "rustfmt.toml",
