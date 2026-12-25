@@ -357,10 +357,10 @@ neither is an ordinary copy inside a repository. A work tree that has no `.git` 
 (`git --work-tree`, `core.worktree`) is not found either: its files carry no mark. Keep a real dataset
 out of any directory a repository works on. `load` looks at neither links nor repositories.
 
-- [`secret-real-text`](../datasets/secret-real-text/DATASHEET.md), version 2.0.0: the strings
+- [`secret-real-text`](../datasets/secret-real-text/DATASHEET.md), version 3.0.0: the strings
   erk's entropy detector flags in the owner's public repositories (tinkworks/spectra,
-  auto-mobile-oss/simee and those of the account `kaeawc`, at pinned commits), labeled
-  `not_secret`, and synthetic secrets planted in the same documents, labeled `secret`
+  auto-mobile-oss/simee and those of the account `kaeawc`) and in others' under MIT or Apache-2.0,
+  all at pinned commits, labeled `not_secret`, and synthetic secrets planted in the same documents, labeled `secret`
   ([#125](https://github.com/tinkworks/tot/issues/125), [#169](https://github.com/tinkworks/tot/issues/169)).
   `tools/datasets/gen_secret_real_text.py` builds it outside the repository and refuses to write
   inside it. Its sources are a list, `datasets/secret-real-text/sources.tsv` (repository, commit,

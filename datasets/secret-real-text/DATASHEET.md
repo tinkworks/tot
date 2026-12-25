@@ -1,12 +1,12 @@
-# Datasheet: `secret-real-text` 2.0.0
+# Datasheet: `secret-real-text` 3.0.0
 
 | | |
 | --- | --- |
 | Dataset | `secret-real-text` |
-| Version | `2.0.0` |
-| Version id | `sha256:53e8462b1acd25361044a73946cd9a3d0e0460989262125ba61b273a8e6caa06` (the build at the pins in [`sources.tsv`](sources.tsv)) |
-| Files | `manifest.json`, `examples.jsonl` (2,361 examples), **built locally, not in this repository** |
-| Labels | `not_secret` (1,176), `secret` (1,185) |
+| Version | `3.0.0` |
+| Version id | `sha256:8509cf8fa86a7de2f5ad982c4b30640e541e65e30c8d9f68aee9f129aae5edcf` (the build at the pins in [`sources.tsv`](sources.tsv)) |
+| Files | `manifest.json`, `examples.jsonl` (5,175 examples), **built locally, not in this repository** |
+| Labels | `not_secret` (3,263), `secret` (1,912) |
 | License | each example's `meta.license`: the license of the repository it comes from (below) |
 | Provenance | Real public text (`synthetic: false`) and synthetic planted secrets; built by `tools/datasets/gen_secret_real_text.py` |
 | Issue | [#125](https://github.com/tinkworks/tot/issues/125) and [#169](https://github.com/tinkworks/tot/issues/169), part of [#13](https://github.com/tinkworks/tot/issues/13) |
@@ -39,13 +39,15 @@ sees what it will see in erk. Slice by `file`, `repo` or `doc_kind` instead.
 
 The sources are the rows of [`sources.tsv`](sources.tsv): repository, full commit, license and use,
 one per line. The owner decided on 2026-12-22 (#169) to take real negatives from tinkworks/spectra,
-auto-mobile-oss/simee and the owner's other public repositories first; repositories of others
-under MIT or Apache-2.0 are a later step, not in this version.
+auto-mobile-oss/simee and the owner's other public repositories first, then from repositories of others
+under MIT or Apache-2.0, which 3.0.0 adds.
 
 | Use | Rows | What |
 | --- | --: | --- |
 | `read` | 116 | tinkworks/spectra (FSL-1.1-ALv2), auto-mobile-oss/simee (Apache-2.0), and 114 public repositories of the account `kaeawc` that are not forks: 27 MIT, 6 Apache-2.0, 81 with no license (`none (owner's own)`) |
+| `read` | 58 | repositories of others: 28 MIT, 30 Apache-2.0 (below) |
 | `left out` | 20 | repositories of `kaeawc` that are mostly someone else's copied code, each with its reason in the list (below) |
+| `left out` | 20 | repositories of others: 2 whose license may not cover all they hold, and 18 that gave no example |
 | `erk` | 31 | the public tinkworks repositories erk's held-out set may use: compared, never read (below) |
 
 The list is all this set reads: a repository of the account that is not in it is not read.
@@ -61,6 +63,13 @@ checks after the fetch that `LICENSE-FSL.md` at the pinned commit names it. It a
 row too, and stops unless that one is public and within the size bound. GitHub reports the
 license of the default branch, not of the pinned commit.
 
+**Others' repositories.** For each of 13 languages (C, C#, Go, Java, JavaScript, Kotlin, PHP, Python, Ruby,
+Rust, Shell, Swift, TypeScript) and each of the two licenses, the three repositories with the most stars
+in GitHub's search on 2026-12-25 that are public, not forks, between 1 and 30 MiB by GitHub's count and
+have at most 5,000 commits, each at its default branch's commit that day. No one picked them by what they
+hold, but for two left out by hand. Many give nothing: erk's detector flags no string there, or a rule
+below drops it. The script refuses any other license for them.
+
 **Left out as copied code.** A repository is left out when most of what it holds is someone else's,
 judged from its history and tree at the pinned commit: most added lines by other authors (5:
 android-market-api, an export from Google Code; styleguide, another organization's; pypirc;
@@ -74,11 +83,13 @@ play-cake-pattern). Each row gives its share.
 
 **Bounds.** Each repository gets the same caps, so one large repository cannot take the build's
 time or disk, or its content: GitHub's reported size and the fetched objects at most 192 MiB
-(`MAX_REPO_KIB`), one fetch at most 600 s (`FETCH_SECONDS`), and at most 1,000 examples of each
-label (`MAX_PER_REPO`, chosen by a hash of value and surrounding, the same ones on every run). Over a
+(`MAX_REPO_KIB`), one fetch at most 600 s (`FETCH_SECONDS`), and of each label at most 4 examples of one
+value (`MAX_PER_VALUE`, a diff's marker aside), then 20 of one file (`MAX_PER_FILE`), then 200 in all
+(`MAX_PER_REPO`), chosen by a hash of value and surrounding, the same ones on every run. Without them one
+test file of spectra gave 42% of 2.0.0's negatives, and one repository of others would give 45,000. Over a
 size or time bound the build stops rather than skip, so the output never depends on the network.
 The largest read repository, kaeawc/android-mcp-sdk (134,691 KiB by GitHub), took 33 s to fetch with a
-plain `git fetch` on a shared 4-CPU Linux cloud VM on 2026-12-22. No repository reached the example cap in this build.
+plain `git fetch` on a shared 4-CPU Linux cloud VM on 2026-12-22.
 
 **The split with erk's held-out set.** No repository feeds both this set and erk's held-out set
 (erk#120). The `erk` rows pin the 31 public tinkworks repositories other than spectra, tot, erk,
@@ -86,7 +97,7 @@ pgmem and pgmig at their `main` on 2026-12-22. This set never reads them as sour
 a finding (`shared_with_erk`) when the file it is in, or a file its 256-byte context reaches into,
 is a blob anywhere in those repositories' history, or when a whole run of 16 or more letters and
 digits in its value is also a whole run in one of those blobs. A piece of a longer run is not
-noticed: two negatives, from simee's `scripts/cloud-env-setup.sh`, hold 59 characters of a public
+noticed: one negative, from simee's `scripts/cloud-env-setup.sh`, holds 59 characters of a public
 tool checksum that four of those repositories have in full. tot (its history holds `secret-vs-not`'s
 generated values), erk, pgmem and pgmig are read by neither side.
 
@@ -97,88 +108,105 @@ erk is built at `31e3aac901e5e497c63a7127ebd89d9e2555534a` and run as `erk scan 
 
 | Kind | Documents | Bytes | What |
 | --- | --: | --: | --- |
-| `history` | 8,652 | 632,481,868 | `git log -p` of each pinned commit, one document per commit: `commit <sha>`, the message indented four spaces, the patch; no author, committer or date line |
-| `doc` | 3,943 | 14,561,748 | tracked `.md`, `.markdown`, `.mdx`, `.rst`, `.adoc` and `.txt` files at the pinned commit |
-| `lockfile` | 39 | 3,023,791 | tracked lockfiles (`Cargo.lock`, `go.sum`, `package-lock.json`, …) |
-| `checksum` | 1 | 582 | `*.sha256`, `SHA256SUMS`, `checksums.txt` and the like |
-| `sri` | 0 | 0 | HTML with `integrity=` attributes: none tracked |
+| `history` | 120,702 | 2,404,213,746 | `git log -p` of each pinned commit, one document per commit: `commit <sha>`, the message indented four spaces, the patch; no author, committer or date line |
+| `doc` | 8,130 | 52,095,496 | tracked `.md`, `.markdown`, `.mdx`, `.rst`, `.adoc` and `.txt` files at the pinned commit |
+| `lockfile` | 97 | 7,698,854 | tracked lockfiles (`Cargo.lock`, `go.sum`, `package-lock.json`, …) |
+| `checksum` | 3 | 29,661 | `*.sha256`, `SHA256SUMS`, `checksums.txt` and the like |
+| `sri` | 1 | 25,965 | HTML with `integrity=` attributes |
 | `ci_log` | 32 | 6,069,787 | each job's log of spectra's two pinned Actions runs, `51102234517` (CI) and `51102234614` (Rust), on its pinned commit |
 
 ## Counts
 
-From the build of 2026-12-22 on an Apple M3 Max with other work running (macOS 26.6, Python 3.11,
-git 2.54, erk built by the script), with `--jobs 2`: twice, each from an empty `--work` (new clones,
-log download and erk build), in 471 s and 435 s, with the same bytes. An earlier build the same day on
-a Linux VM (Python 3.12, git 2.34) gave the same id and counts; only the bytes read as `history` differ
-between them (632,482,224 there):
+From the build of 2026-12-25 on an Apple M3 Max with much other work running (macOS 26.6, Python 3.11,
+erk built by the script), with `--jobs 6` and the clones fetched before, in 31 minutes:
 
 ```bash
 python3 -I tools/datasets/gen_secret_real_text.py --work ~/tot-real-text-work ~/secret-real-text
 ```
 
-**Not 2,000 negatives.** #125 asks for at least 2,000; this build keeps 1,176, and the rules were
-not loosened to get more. 103 of the 116 repositories read gave no entropy finding at all.
+#125 asks for at least 2,000 negatives: this version has 3,263, of 65 repositories. 109 of the owner's 116
+repositories gave none.
 
-By repository (every repository that kept an example; distinct values are counted without the `+`,
+By repository (those with 20 negatives or more; distinct values are counted without the `+`,
 `-` or space a diff line puts before a value, which is part of erk's token):
 
 | Repository | `not_secret` | Distinct values | `secret` |
 | --- | --: | --: | --: |
-| tinkworks/spectra | 895 | 466 | 916 |
-| auto-mobile-oss/simee | 250 | 126 | 238 |
-| kaeawc/krit | 12 | 8 | 5 |
-| kaeawc/android-build | 11 | 5 | 7 |
-| kaeawc/golang-build | 4 | 4 | 4 |
-| kaeawc/android-mcp-sdk | 2 | 1 | 2 |
-| kaeawc/scala-days | 2 | 1 | 2 |
-| kaeawc/spectra-android | 0 | 0 | 7 |
-| kaeawc/auto-mobile-emulator | 0 | 0 | 4 |
-| All | 1,176 | 609 | 1,185 |
+| auto-mobile-oss/simee | 200 | 122 | 179 |
+| tinkworks/spectra | 200 | 165 | 171 |
+| MonitorControl/MonitorControl | 200 | 92 | 128 |
+| pengchujin/aerial-tv | 200 | 168 | 128 |
+| BCUninstaller/Bulk-Crap-Uninstaller | 200 | 146 | 127 |
+| guzzle/guzzle | 200 | 105 | 106 |
+| microsoft/markitdown | 200 | 192 | 91 |
+| YiiGuxing/TranslationPlugin | 194 | 175 | 71 |
+| postalserver/postal | 167 | 138 | 83 |
+| usestrix/strix | 162 | 80 | 108 |
+| hiyouga/LlamaFactory | 138 | 87 | 50 |
+| alibaba/p3c | 129 | 60 | 97 |
+| ytti/oxidized | 125 | 38 | 81 |
+| huginn/huginn | 123 | 100 | 45 |
+| jackwener/OpenCLI | 82 | 50 | 54 |
+| caddyserver/caddy | 67 | 56 | 6 |
+| gin-gonic/gin | 63 | 26 | 12 |
+| TheAlgorithms/Python | 60 | 58 | 9 |
+| googleapis/google-api-php-client | 58 | 42 | 43 |
+| allinurl/goaccess | 46 | 39 | 22 |
+| microsoft/playwright-mcp | 44 | 20 | 24 |
+| JuliusBrussee/caveman | 35 | 28 | 29 |
+| rtk-ai/rtk | 35 | 27 | 27 |
+| msitarzewski/agency-agents | 27 | 22 | 18 |
+| elastic/elasticsearch-rails | 22 | 9 | 19 |
+| alibaba/easyexcel | 22 | 11 | 10 |
+| onevcat/Kingfisher | 20 | 19 | 13 |
+| 38 more | 244 | | 161 |
+| All | 3,263 | 2,176 | 1,912 |
 
-spectra gives 76% of the negatives and simee 21%: weigh or slice by `repo` before reading a rate
-off the set.
+No repository gives more than 6% of the negatives. Others' repositories give 87% of them.
 
 By family:
 
 | `source` | Label | Examples | What |
 | --- | --- | --: | --- |
-| `history` | `not_secret` | 1,167 | a value flagged in `git log -p` |
-| `doc` | `not_secret` | 5 | a value flagged in a tracked doc |
+| `history` | `not_secret` | 3,224 | a value flagged in `git log -p` |
+| `doc` | `not_secret` | 35 | a value flagged in a tracked doc |
 | `lockfile` | `not_secret` | 4 | a value flagged in a tracked lockfile |
-| `key_literal` | `secret` | 472 | a random token called a key where no erk context detector looks: `const API_KEY: &str = "…";`, `const sessionKey = "…";`, `SIGNING_KEY = "…"`, `The deploy key is … for now.`, ``Use `…` as the key.`` |
-| `neutral_literal` | `secret` | 390 | a random token in a literal with no secret word: `const BODY: &str = "…";` (Rust), `const body = "…";` (JS), `BODY = "…"` (Python), `"value": "…",`, `value: …` (YAML), `value = "…"` (TOML), `export UPSTREAM_REF=…` |
-| `password_text` | `secret` | 188 | a password with symbols in prose: `pw …`, `log in with … and change it` |
-| `command_line` | `secret` | 133 | a token on a command line: `curl -H "X-Auth: …"`, `curl "…?key=…"` |
-| `password_command` | `secret` | 2 | a password on a shell command line (`mysql -p…`, `sshpass -p …`): planted only in shell files and CI logs |
+| `key_literal` | `secret` | 729 | a random token called a key where no erk context detector looks: `const API_KEY: &str = "…";`, `const sessionKey = "…";`, `SIGNING_KEY = "…"`, `The deploy key is … for now.`, ``Use `…` as the key.`` |
+| `neutral_literal` | `secret` | 471 | a random token in a literal with no secret word: `const BODY: &str = "…";` (Rust), `const body = "…";` (JS), `BODY = "…"` (Python), `"value": "…",`, `value: …` (YAML), `value = "…"` (TOML), `export UPSTREAM_REF=…` |
+| `password_text` | `secret` | 415 | a password with symbols in prose: `pw …`, `log in with … and change it` |
+| `command_line` | `secret` | 294 | a token on a command line: `curl -H "X-Auth: …"`, `curl "…?key=…"` |
+| `password_command` | `secret` | 3 | a password on a shell command line (`mysql -p…`, `sshpass -p …`): planted only in shell files and CI logs |
 
-The 1,185 positives are 1,185 distinct values.
+The 1,912 positives are 1,912 distinct values.
 
 Entropy findings dropped, never written (the first rule that applies, in this order), by repository:
 
-| Rule | spectra | simee | `kaeawc` | All | Why |
-| --- | --: | --: | --: | --: | --- |
-| `too_large` | 0 | 0 | 2 | 2 | the document is over erk's 64 MiB input limit |
-| `other_detector` | 4 | 3 | 2 | 9 | a format, context or known-secret finding of erk overlaps the value or its context |
-| `private_key` | 0 | 1 | 9 | 10 | the value is in a PEM `PRIVATE KEY` block, or a line of one is in its context (erk's `private-key-block` misses short keys) |
-| `may_be_live` | 736 | 19 | 3,739 | 4,494 | a word of its line, or of one of the two lines before it, calls it a secret or a key (tot's secret, qualifier and key words); named on stderr by repository and file only |
-| `near_may_be_live` | 7 | 0 | 0 | 7 | its context holds a value that may be live |
-| `shared_with_erk` | 0 | 0 | 0 | 0 | its file or value is also on erk's side (above) |
-| `vendored` | 0 | 0 | 0 | 0 | its file is a vendored library, a minified file or a source map (`vendor/`, `third_party/`, `node_modules/`, `*.min.js`, `*.js.map`, …) |
-| `person` | 3 | 2 | 3 | 8 | its context or file names a person (below) |
-| `not_utf8` | 42 | 0 | 0 | 42 | the 256-byte cut splits a UTF-8 character, or the context is not UTF-8 (`meta` must be text) |
-| `duplicate` | 183 | 12 | 12 | 207 | the same value with the same surrounding text was written already: a value on an unchanged line shows again in later diffs |
-| `repo_cap` | 0 | 0 | 0 | 0 | over the repository's 1,000 examples of the label |
+| Rule | spectra | simee | `kaeawc` | Others | All | Why |
+| --- | --: | --: | --: | --: | --: | --- |
+| `too_large` | 0 | 0 | 2 | 2 | 4 | the document is over erk's 64 MiB input limit |
+| `other_detector` | 4 | 3 | 2 | 250 | 259 | a format, context or known-secret finding of erk overlaps the value or its context |
+| `private_key` | 0 | 1 | 9 | 231 | 241 | the value is in a PEM `PRIVATE KEY` block, or a line of one is in its context (erk's `private-key-block` misses short keys) |
+| `may_be_live` | 736 | 19 | 3,739 | 6,875 | 11,369 | a word of its line, or of one of the two lines before it, calls it a secret or a key (tot's secret, qualifier and key words); named on stderr by repository and file only |
+| `near_may_be_live` | 7 | 0 | 0 | 973 | 980 | its context holds a value that may be live |
+| `shared_with_erk` | 0 | 0 | 0 | 1 | 1 | its file or value is also on erk's side (above) |
+| `vendored` | 0 | 0 | 0 | 2,319 | 2,319 | its file is a vendored library, a minified file or a source map (`vendor/`, `third_party/`, `node_modules/`, `*.min.js`, `*.js.map`, …) |
+| `person` | 3 | 2 | 3 | 3,192 | 3,200 | its context or file names a person (below) |
+| `not_utf8` | 42 | 0 | 0 | 802 | 844 | the 256-byte cut splits a UTF-8 character, or the context is not UTF-8 (`meta` must be text) |
+| `duplicate` | 183 | 12 | 12 | 30,268 | 30,475 | the same value with the same surrounding text was written already: a value on an unchanged line shows again in later diffs |
+| `value_cap` | 88 | 40 | 0 | 9,121 | 9,249 | over 4 examples of one value in the repository |
+| `file_cap` | 520 | 2 | 0 | 61,016 | 61,538 | over 20 examples of one file |
+| `repo_cap` | 87 | 8 | 0 | 425 | 520 | over the repository's 200 examples of the label |
 
 **The line before.** In 1.0.0 a value was "may be live" only when its own line named a secret, so
 a secret named on one line and given on the next (`"--token",`, then the value) was kept as a
 harmless example. Now the two lines before count too. On spectra alone this drops 218 of 1.0.0's
 1,113 negatives (`may_be_live` 51 → 736), mostly in JSON test cases whose line before says `auth`.
 
-The script found 4,503 values that may be live; all are dropped, and their values were not read.
+The script found 11,708 values that may be live; all are dropped, and their values were not read.
 `--review` lists where they are: that is for the owner ([#125](https://github.com/tinkworks/tot/issues/125)), not for
 this file.
 
-**Positives.** For each finding a document kept before de-duplication, the script plants one
+**Positives.** For each negative a document gives, after the limits, the script plants one
 secret in a copy of that document: a line from the family's templates in the syntax at a line start
 the stream picks (in a diff's hunk, that file's syntax with `+` and the line's indent; elsewhere in a
 commit, prose indented four spaces; in a CI log, shell after the line's timestamp). The value is a SHA-512 stream of the seed
@@ -186,10 +214,10 @@ commit, prose indented four spaces; in a CI log, shell after the line's timestam
 64 bytes (never 40), or passwords of 12 to 24 bytes of letters, digits and `!#$%&*?@^~` with one
 of those symbols put at each of two stream-chosen places. Lines planted in one
 copy are at least 1,024 bytes apart, so no context holds two. A planted secret is kept only when erk
-reports exactly its bytes as `high-entropy`, and the rules above pass over its context. Of 1,383
-planted, 1,185 were kept; dropped: 126 not flagged (110 of them passwords in prose), 1 flagged
-as another span, 37 near a person, 13 near a value that may be live, 9 in or near a file erk's side
-also has, 6 near a private key, 4 near another detector's finding and 2 in a vendored file.
+reports exactly its bytes as `high-entropy`, and the rules above pass over its context. Of 3,263
+planted, 1,912 were kept; dropped: 495 not flagged, 415 near a person, 183 near a value that may be live,
+160 whose context is not UTF-8, 68 near another detector's finding, 11 in a vendored file, 8 near a private
+key, 7 in or near a file erk's side also has and 4 flagged as another span.
 
 ## Why it holds no live secret and nothing about a person
 
@@ -216,16 +244,15 @@ also has, 6 near a private key, 4 near another detector's finding and 2 in a ven
 
 ## What it is not
 
-- **Not 2,000 negatives** (above). The next step of #169, other people's MIT and Apache-2.0
-  repositories, is not in this version.
-- **Narrow.** Two repositories give 97% of the negatives, and spectra's are concentrated: all 498 of
-  1.0.0's negatives from one deleted test file of certificate lines
-  (`cmd/spectra/contract_network_diagnose_test.go`) are still here, and 112 more come from one
-  expected-output file. Weigh or slice by
-  `repo` and `file`.
-- **Lengths differ by label.** 131 negatives are 256 bytes or longer (up to 512)
-  and no positive is longer than 64: a model can learn
-  length here, and that would be wrong.
+- **Mostly diffs.** 3,224 of the negatives are from `git log -p`; docs and lockfiles give 39.
+- **Certificates.** 603 negatives are lines of 64 base64 characters, most of them of certificates in
+  tests. A line of a private key looks the same, so a model must not learn to drop them
+  ([the recipe](../../docs/recipes/secret.md#why-the-trees-are-not-shipped)).
+- **Popular repositories.** Others' are the most starred ones, 1 to 30 MiB: not what a small or a private
+  repository holds.
+- **More negatives than positives**: 3,263 and 1,912. Weigh the labels, or read rates by label.
+- **Lengths differ by label.** 99 negatives are 256 bytes or longer (up to 4,364) and no
+  positive is longer than 64: a model can learn length here, and that would be wrong.
 - **As erk's whole-input scan reads a diff.** In `git log -p` the `+`, `-` or space of a diff line
   is in the text, and on a line that starts with a base64 value the marker is part of the token erk
   reports (`-MIIB…`). erk's `--diff` mode strips markers; this set is `erk scan --json`.

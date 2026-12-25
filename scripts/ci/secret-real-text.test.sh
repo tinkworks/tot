@@ -388,7 +388,9 @@ class Sources(unittest.TestCase):
         read = {r["repository"]: r for r in rows if r["use"] == "read"}
         self.assertEqual(read["tinkworks/spectra"]["license"], "FSL-1.1-ALv2")
         self.assertEqual(read["auto-mobile-oss/simee"]["license"], "Apache-2.0")
-        self.assertEqual({r.split("/")[0] for r in read}, {"auto-mobile-oss", "kaeawc", "tinkworks"})
+        self.assertLessEqual(gen.OWNERS_ACCOUNTS, {r.split("/")[0] for r in read})
+        others = [r["license"] for name, r in read.items() if name.split("/")[0] not in gen.OWNERS_ACCOUNTS]
+        self.assertEqual(set(others), {"Apache-2.0", "MIT"})
         self.assertEqual({r["repository"].split("/")[0] for r in rows if r["use"] == "erk"}, {"tinkworks"})
         self.assertTrue(all(r["why"] for r in rows if r["use"] == "left out"))
         never = {"tinkworks/tot", "tinkworks/erk", "tinkworks/pgmem", "tinkworks/pgmig"}
@@ -401,6 +403,14 @@ class Sources(unittest.TestCase):
     def test_owners_own_is_only_for_the_owners_account(self):
         with self.assertRaisesRegex(SystemExit, "only for kaeawc"):
             self.load("someone/x\t" + "a" * 40 + "\tnone (owner's own)\tread")
+
+    def test_someone_elses_repository_is_read_only_under_mit_or_apache(self):
+        row = "someone/x\t" + "a" * 40 + "\t"
+        self.assertEqual([self.load(row + l + "\tread")[0]["license"] for l in ("MIT", "Apache-2.0")], ["MIT", "Apache-2.0"])
+        for license in ("GPL-3.0", "BSD-3-Clause", "FSL-1.1-ALv2"):
+            with self.assertRaisesRegex(SystemExit, "only under Apache-2.0 or MIT"):
+                self.load(row + license + "\tread")
+        self.assertEqual(self.load(row + "GPL-3.0\tleft out: its license")[0]["use"], "left out")
 
     def test_a_bad_row_is_refused(self):
         for rows in [
@@ -602,6 +612,15 @@ class Caps(unittest.TestCase):
         self.assertEqual(kept, [r for r in rows if r in kept], "order kept")
         self.assertEqual(gen.capped(rows[:5], 10), rows[:5])
         self.assertEqual(gen.capped(list(reversed(rows)), 10), list(reversed(kept)), "chosen by content, not position")
+
+    def test_a_file_or_a_value_gives_at_most_its_cap_and_the_order_stays(self):
+        rows = [dict(r, meta=dict(r["meta"], file=("a", "b", "")[i % 3])) for i, r in enumerate(self.rows(30))]
+        rows += [{"input": "only", "meta": {"surrounding": "", "file": "c"}}, {"input": "message", "meta": {"surrounding": ""}}]
+        kept = gen.capped_by(gen.file_of, rows, 4)
+        self.assertEqual([sum(r["meta"].get("file", "") == f for r in kept) for f in ("a", "b", "", "c")], [4, 4, 4, 1])
+        self.assertEqual(kept, [r for r in rows if r in kept], "order kept")
+        same = [{"input": mark + "v", "meta": {"surrounding": f"{mark}{i}"}} for i in range(3) for mark in ("+", "-", "")]
+        self.assertEqual(len(gen.capped_by(gen.value_of, [*same, *self.rows(2)], 4)), 6, "a diff's marker is not part of the value")
 
     def test_fetch_stops_over_the_size_bound(self):
         with tempfile.TemporaryDirectory(prefix="tot-test-") as tmp:

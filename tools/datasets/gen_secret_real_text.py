@@ -23,6 +23,7 @@ datasheet is datasets/secret-real-text/DATASHEET.md.
 
 import argparse
 import bisect
+import collections
 import concurrent.futures
 import functools
 import hashlib
@@ -39,15 +40,16 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 
 NAME = "secret-real-text"
-VERSION = "2.0.0"
+VERSION = "3.0.0"
 DESCRIPTION = (
-    "Strings erk's entropy detector flags in the owner's public repositories, labeled not_secret, and synthetic "
-    "secrets planted in the same documents, labeled secret; each with up to 256 bytes of context a side."
+    "Strings erk's entropy detector flags in the owner's public repositories and in others' under MIT or Apache-2.0, "
+    "labeled not_secret, and synthetic secrets planted in the same documents, labeled secret; each with up to 256 "
+    "bytes of context a side."
 )
 LABELS = ["not_secret", "secret"]
 LICENSE = "each example's meta.license: the license of the repository it comes from"
 LABELED_BY = "rule: not_secret when erk's entropy detector flags it in the source text, secret when the script planted it"
-CREATED = "2026-12-22"
+CREATED = "2026-12-25"
 DOMAIN = "tot-dataset-v1"
 SEED = "tot-secret-real-text-v1"
 
@@ -57,6 +59,9 @@ SOURCES = REPO / "datasets" / NAME / "sources.tsv"
 # OWNERS_OWN.
 OWNER = "kaeawc"
 OWNERS_OWN = "none (owner's own)"
+# The owner's accounts. A repository of anyone else is read only under one of these licenses (#169).
+OWNERS_ACCOUNTS = {"auto-mobile-oss", "kaeawc", "tinkworks"}
+OTHERS_LICENSES = {"Apache-2.0", "MIT"}
 # Licenses GitHub does not recognize (its API says NOASSERTION), and the file at the pinned commit
 # that must name them.
 UNRECOGNIZED_LICENSES = {"FSL-1.1-ALv2": "LICENSE-FSL.md"}
@@ -72,12 +77,14 @@ ERK_REMOTE = "https://github.com/tinkworks/erk"
 ERK_COMMIT = "31e3aac901e5e497c63a7127ebd89d9e2555534a"
 
 # Bounds on each repository: the size GitHub reports and the fetched pack (both KiB), the time one
-# fetch may take, and how many examples of each label it may give, so no one repository decides
-# alone. Over a size or time bound the build stops: skipping would make the output depend on the
-# network.
+# fetch may take, and how many examples of each label one value (in different contexts), one file and
+# one repository may give, so none decides alone. Over a size or time bound the build stops: skipping
+# would make the output depend on the network.
 MAX_REPO_KIB = 192 << 10
 FETCH_SECONDS = 600
-MAX_PER_REPO = 1000
+MAX_PER_VALUE = 4
+MAX_PER_FILE = 20
+MAX_PER_REPO = 200
 
 # erk's `CONTEXT_BYTES`: the context kept on each side of a candidate.
 CONTEXT_BYTES = 256
@@ -828,8 +835,9 @@ COMMIT = re.compile(r"[0-9a-f]{40}")
 
 def load_sources(path=SOURCES):
     """The list's rows: `repository`, `commit`, `license`, `use` (`read`, `erk`, or `left out` with
-    `why`). Refuses a list that is not sorted, repeats a repository, or gives OWNERS_OWN to a
-    repository outside OWNER's account."""
+    `why`). Refuses a list that is not sorted, repeats a repository, gives OWNERS_OWN to a
+    repository outside OWNER's account, or reads someone else's under another license than
+    OTHERS_LICENSES."""
     rows = []
     for n, line in enumerate(Path(path).read_text().splitlines(), 1):
         if not line or line.startswith("#"):
@@ -849,6 +857,8 @@ def load_sources(path=SOURCES):
             raise SystemExit(f"{path}:{n}: {OWNERS_OWN!r} is only for {OWNER}'s repositories")
         if use == "read" and license in ("", "-"):
             raise SystemExit(f"{path}:{n}: a repository that is read names its license")
+        if use == "read" and repository.split("/")[0] not in OWNERS_ACCOUNTS and license not in OTHERS_LICENSES:
+            raise SystemExit(f"{path}:{n}: someone else's repository is read only under {' or '.join(sorted(OTHERS_LICENSES))}")
         rows.append({"repository": repository, "commit": commit, "license": license, "use": use, "why": why})
     names = [r["repository"].lower() for r in rows]
     if names != sorted(names) or len(set(names)) != len(names):
@@ -1153,8 +1163,8 @@ def documents(work, source, remote):
 
 
 def capped(examples, cap):
-    """At most `cap` of a repository's examples, the same ones on every run: those whose value and
-    surrounding hash lowest, kept in their order."""
+    """At most `cap` of the examples, the same ones on every run: those whose value and surrounding
+    hash lowest, kept in their order."""
     if len(examples) <= cap:
         return examples
     rank = sorted(range(len(examples)), key=lambda i: stream("cap", examples[i]["input"], examples[i]["meta"]["surrounding"]))
@@ -1162,7 +1172,25 @@ def capped(examples, cap):
     return [ex for i, ex in enumerate(examples) if i in keep]
 
 
-def build(work, scan, sources, github, remote=REMOTE, jobs=None, cap=MAX_PER_REPO):
+def value_of(ex):
+    return unmarked(ex["input"])
+
+
+def file_of(ex):
+    """The example's file; a commit's messages count as one."""
+    return ex["meta"].get("file", "")
+
+
+def capped_by(key, examples, cap):
+    """At most `cap` of the examples of each `key`, in their order."""
+    groups = {}
+    for ex in examples:
+        groups.setdefault(key(ex), []).append(ex)
+    keep = {id(ex) for group in groups.values() for ex in capped(group, cap)}
+    return [ex for ex in examples if id(ex) in keep]
+
+
+def build(work, scan, sources, github, remote=REMOTE, jobs=None, caps=(MAX_PER_VALUE, MAX_PER_FILE, MAX_PER_REPO)):
     """The examples, and the counts the datasheet reports. Order: the list's order, then document
     order, negatives then positives. Every `read` and `erk` row is checked with GitHub before any is
     fetched."""
@@ -1177,6 +1205,17 @@ def build(work, scan, sources, github, remote=REMOTE, jobs=None, cap=MAX_PER_REP
 
     def count(table, *key):
         stats[table][key] = stats[table].get(key, 0) + 1
+
+    def limited(of_repo, table, group):
+        """What the limits on a value, a file and the repository leave of a repository's examples."""
+        for reason, key, cap in zip(("value_cap", "file_cap", "repo_cap"), (value_of, file_of, lambda ex: ""), caps):
+            kept = capped_by(key, of_repo, cap)
+            kept_ids = {id(ex) for ex in kept}
+            for ex in of_repo:
+                if id(ex) not in kept_ids:
+                    count(table, ex["meta"]["repo"], ex["meta"][group], reason)
+            of_repo = kept
+        return of_repo
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs or os.cpu_count() or 1) as pool:
         for source in read:
@@ -1200,9 +1239,25 @@ def build(work, scan, sources, github, remote=REMOTE, jobs=None, cap=MAX_PER_REP
                     if f["kind"] != ENTROPY:
                         count("review", doc["repo"], f"{f['kind']} findings")
                 if kept:
-                    judged.append((doc, kept, plan_positives(doc, len(kept))))
+                    judged.append((doc, kept))
 
-            planted_copies = [(doc, group) for doc, _, plans in judged for group in copies(plans)]
+            # The limits come before the planting: a document gets one secret for each negative it gives.
+            negatives, of_doc = [], {}
+            for doc, kept in judged:
+                for s, e in kept:
+                    ex = example("n", 0, "not_secret", doc["data"][s:e], doc["data"], s, e, doc, doc["kind"])
+                    dedupe = (ex["input"], ex["meta"]["surrounding"])
+                    if dedupe in seen:
+                        count("negative_drops", doc["repo"], doc["kind"], "duplicate")
+                        continue
+                    seen.add(dedupe)
+                    negatives.append(ex)
+                    of_doc[id(ex)] = doc["id"]
+            negatives = limited(negatives, "negative_drops", "doc_kind")
+            wanted = collections.Counter(of_doc[id(ex)] for ex in negatives)
+            planned = [(doc, plan_positives(doc, wanted[doc["id"]])) for doc, _ in judged if wanted[doc["id"]]]
+
+            planted_copies = [(doc, group) for doc, plans in planned for group in copies(plans)]
             planted_scans = pool.map(lambda c: scan(build_copy(c[0]["data"], c[1])[0]), planted_copies)
             positives = {}
             for (doc, group), findings in zip(planted_copies, planted_scans):
@@ -1213,16 +1268,8 @@ def build(work, scan, sources, github, remote=REMOTE, jobs=None, cap=MAX_PER_REP
                     reason = judge_positive(dict(doc, data=copy), copy, findings, s, e, people, own, side, index)
                     positives.setdefault(doc["id"], []).append((plan, copy, s, e, reason))
 
-            mine = {"not_secret": [], "secret": []}
-            for doc, kept, plans in judged:
-                for s, e in kept:
-                    ex = example("n", 0, "not_secret", doc["data"][s:e], doc["data"], s, e, doc, doc["kind"])
-                    dedupe = (ex["input"], ex["meta"]["surrounding"])
-                    if dedupe in seen:
-                        count("negative_drops", doc["repo"], doc["kind"], "duplicate")
-                        continue
-                    seen.add(dedupe)
-                    mine["not_secret"].append(ex)
+            secrets = []
+            for doc, _ in planned:
                 for plan, copy, s, e, reason in sorted(positives.get(doc["id"], []), key=lambda p: p[0]["offset"]):
                     if reason is None:
                         ex = example("p", 0, "secret", plan["value"], copy, s, e, doc, plan["family"])
@@ -1231,19 +1278,11 @@ def build(work, scan, sources, github, remote=REMOTE, jobs=None, cap=MAX_PER_REP
                             reason = "duplicate"
                         else:
                             seen.add(dedupe)
-                            mine["secret"].append(ex)
+                            secrets.append(ex)
                     if reason is not None:
                         count("positive_drops", doc["repo"], plan["family"], reason)
-            for label, table in (("not_secret", "negative_drops"), ("secret", "positive_drops")):
-                kept = capped(mine[label], cap)
-                kept_ids = {id(ex) for ex in kept}
-                for ex in mine[label]:
-                    if id(ex) not in kept_ids:
-                        group = ex["meta"]["doc_kind"] if label == "not_secret" else ex["meta"]["source"]
-                        count(table, ex["meta"]["repo"], group, "repo_cap")
-                mine[label] = kept
-            examples.extend(mine["not_secret"])
-            examples.extend(mine["secret"])
+            examples.extend(negatives)
+            examples.extend(limited(secrets, "positive_drops", "source"))
     numbers = {"not_secret": 0, "secret": 0}
     for ex in examples:
         numbers[ex["label"]] += 1
