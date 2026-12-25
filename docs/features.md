@@ -358,8 +358,9 @@ The IDFs come from the trainer, which computes them as it likes (sklearn's smoot
 The work is linear in the bytes read: at most 16,384 bytes give at most about 50,000 n-gram terms,
 each one lookup in the vocabulary, by a 16-byte key that for nearly every term is the term itself.
 The vocabulary is at most 32,768 terms ([model-format.md](model-format.md#what-the-loader-refuses)),
-and a decision holds one contribution per term. A hostile model file cannot slow the lookups: where a
-term is kept depends on random numbers made when the model is loaded, which never change a score.
+and a decision holds one contribution per term. A hostile model file cannot be made for slow lookups:
+where a term is kept depends on random numbers made when the model is loaded, which never change a
+score, and on average over them a lookup meets at most about one other term.
 [X1](benchmarks.md#text-features) gives the time for a 2 KiB body.
 
 ### Evaluation

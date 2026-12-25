@@ -4,12 +4,13 @@
 //! which nearly every n-gram and word is, holds the whole term, so equal keys are equal terms. The
 //! key of a longer one holds a hash, and its name is compared as well.
 //!
-//! Neither a text nor a model file can be made to slow the lookups, as with the standard library's
-//! map: which list a key is in depends on a random multiplier, made for each index. For any two keys
-//! the chance that they share a list is at most 2 in the number of lists (Dietzfelbinger and others,
-//! "A reliable randomized algorithm for the closest-pair problem", 1997), and there are at least two
-//! lists a term. The hash of a longer term is the standard library's, randomly keyed too. The random
-//! numbers decide only where a term is kept, never which feature it is.
+//! Neither a text nor a model file can be made for slow lookups: which list a key is in depends on a
+//! random multiplier, made for each index. For any two keys the chance that they share a list is at
+//! most 2 in the number of lists (Dietzfelbinger and others, "A reliable randomized algorithm for the
+//! closest-pair problem", 1997), and there are at least two lists a term, so on average over the
+//! random numbers a lookup meets at most about one other term, whatever the vocabulary. The hash of a
+//! longer term is the standard library's, randomly keyed too. The random numbers decide only where a
+//! term is kept, never which feature it is.
 
 use std::hash::{BuildHasher, RandomState};
 
@@ -253,6 +254,20 @@ mod tests {
             let key = key_of(&random, Kind::Word, body.as_bytes());
             let index = Index::of(vec![key, key], 1, random);
             assert_eq!(index.term(&holder, Kind::Word, body), Some(feature), "{name}");
+        }
+    }
+
+    /// The same for n-grams, which are looked up where they are in the text.
+    #[test]
+    fn equal_hashes_of_ngrams_are_told_apart() {
+        let names = ["c:\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}", "c:\u{1f601}\u{1f601}\u{1f601}\u{1f601}\u{1f601}"];
+        let holder = model(&names, &[1.0, 1.0], &[0.0, 0.0]).into_model();
+        for (feature, name) in names.iter().enumerate() {
+            let body = name.strip_prefix(NGRAM).expect("an n-gram");
+            let random = RandomState::new();
+            let key = key_of(&random, Kind::Ngram, body.as_bytes());
+            let index = Index::of(vec![key, key], 1, random);
+            assert_eq!(index.ngram(&holder, &Padded::new(body), 0, body.len()), Some(feature), "{name}");
         }
     }
 
