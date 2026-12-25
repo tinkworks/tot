@@ -507,6 +507,7 @@ dependencies = [
  "allocation-counter",
  "anyhow",
  "clap",
+ "serde",
  "serde_json",
  "tear-pbt",
  "tot-core",

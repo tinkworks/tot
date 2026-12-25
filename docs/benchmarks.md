@@ -173,6 +173,17 @@ and 221 µs, p99 308 µs, for X2.
 | X1 | p50 latency of one decision, 2 KiB body, vocabulary of 20,000 terms | 103 µs | 149 µs | 5 (100 µs–103 µs) | 24–32 | 2026-12-25 | `m3max-shared` | `cargo build --release --locked -p tot --example bench_text && target/release/examples/bench_text` |
 | X2 | p50 latency of one decision, 2 KiB body, vocabulary of 32,768 terms (the loader's largest) | 129 µs | 193 µs | 5 (128 µs–131 µs) | 24–32 | 2026-12-25 | `m3max-shared` | as X1, `bench_text 32768` |
 
+## Training
+
+`tot train` ([training.md](training.md)) from start to exit: reading the dataset, the features, the fit,
+and checking and writing the model. T1 fits 54 features on 800 examples in 1,068 steps, T2 16,484 on 400
+in 189. Values are medians over 5 runs, after one that isn't counted.
+
+| Row | Measure | Value | Runs (range) | Load | Date | Machine | Command |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T1 | `tot train` on string features, wall time | 137 ms | 5 (113 ms–152 ms) | 21–22 | 2026-12-25 | `m3max-shared` | `cargo build --release --locked -p tot && time target/release/tot train models/recipes/secret.json datasets/secret-vs-not --out /tmp/model.json` |
+| T2 | `tot train` on text features, wall time | 240 ms | 5 (235 ms–251 ms) | 21–22 | 2026-12-25 | `m3max-shared` | as T1, `models/recipes/text.example.json datasets/moderation` |
+
 ## What a check costs
 
 Issue #21: the policy ([docs/policy.md](policy.md)) charges each check its cost in nanoseconds, and

@@ -370,13 +370,12 @@ score, and on average over them a lookup meets at most about one other term.
 
 ### Training
 
-`apps/tot/examples/extract_text_features.rs` prints what a trainer reads, from this code:
+`tot train` trains a text model on the vectors this code gives ([training.md](training.md)).
+`apps/tot/examples/extract_text_features.rs` prints what a trainer reads, from the same code:
 `terms <dataset>` every term of every text with its count, and `vectors <model.json> <dataset>`
-each text's vector under a model file's vocabulary and IDFs. A trainer picks the vocabulary and
-IDFs from the first, writes them in a model file, fits the weights on the second and writes them
-in the same file, so it trains on the bits the model is scored on. A text that is not UTF-8 stops
-the run, naming the example; a vector with `matched` 0 has to be dropped, as the model refuses to
-score it. No trainer or text model is in the repository yet ([#15](https://github.com/tinkworks/tot/issues/15)).
+each text's vector under a model file's vocabulary and IDFs, for a trainer elsewhere. A text that is
+not UTF-8 stops the run, naming the example; a vector with `matched` 0 has to be dropped, as the model
+refuses to score it. No text model is in the repository yet ([#15](https://github.com/tinkworks/tot/issues/15)).
 
 ### Versions and tests
 
