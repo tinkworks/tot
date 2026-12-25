@@ -126,7 +126,7 @@ on the same dataset, features and penalty, at threshold 0 (2026-12-25, the comma
 
 They differ because the Python one doesn't penalize the bias and takes a fixed number of steps. A test
 (e2e) holds precision and recall to within 0.01 of the shipped model's and ROC AUC to within 0.001. The
-shipped model stays as it is. How long training takes: [T1 and T2](benchmarks.md#training).
+shipped model stays as it is. How long training takes: [T1 to T3](benchmarks.md#training).
 
 ## Does training on text work?
 
