@@ -74,8 +74,8 @@ has numbers for that. erk's own corpus and eval
 ## On real text
 
 **On strings from real repositories the shipped model does much worse than on its own data.** Trees
-trained on real and synthetic examples together do best at erk's threshold: they find as many secrets
-as the shipped model and keep 50.1% of the harmless strings, not 88.8%. None is near the targets of
+trained on real and synthetic examples together do best at erk's threshold: they find almost as many
+secrets as the shipped model and keep 50.1% of the harmless strings, not 88.8%. None is near the targets of
 [#126](https://github.com/tinkworks/tot/issues/126) (keep 99% of the secrets, suppress 90% of the
 others).
 
@@ -105,7 +105,8 @@ What to know before using these numbers:
   share of all strings flagged is far lower.
 - **The secrets are planted from a few templates**, the same in every repository. So a split leaves out
   of training the repositories it tests on, one family of secrets, the only one it tests on, and the
-  synthetic families with lines like it (`KIN` in the script). Split by repository alone, trees trained
+  synthetic families most like it (`KIN` in the script). The harmless words in lines such as `pw …` stay
+  in, which may hold down the models trained on the synthetic set. Split by repository alone, trees trained
   on real text reach an AUC of 0.935 and 0.954: part of that is the templates.
 - **The shipped model has an advantage**: it was trained on the whole synthetic set, so it has seen lines
   like those of every family.

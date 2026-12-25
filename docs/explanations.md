@@ -119,9 +119,10 @@ An answer has the names of a [decision record](decision-log.md):
 A program that sends many inputs reads the answers as it goes: once the pipe is full of answers nobody
 reads, `tot score` waits.
 
-The input itself is in no answer and no error. A text model's drivers are words of the text, though:
-`--drivers 0` leaves them out. A line that is not an input, or a record that doesn't fit the schema,
-ends the run with an error that names the line.
+The input itself is in no answer and no error. The drivers can say what is in it, though: a text
+model's are words of the text, and a record model's can name the value of a category (`os=linux`) or
+a prefix that one of its paths has. `--drivers 0` leaves them out. A line that is not an input, or a
+record that doesn't fit the schema, ends the run with an error that names the line.
 
 ## The toy model
 
