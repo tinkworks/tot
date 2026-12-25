@@ -87,13 +87,8 @@ struct Vocabulary {
 }
 
 impl Recipe {
-    /// The recipe in the file at `path`, if it is for `ds`.
-    pub(crate) fn read_for(ds: &Dataset, path: &Path) -> anyhow::Result<Recipe> {
-        let recipe = Recipe::read(path).and_then(|r| r.check(ds).map(|()| r));
-        recipe.with_context(|| format!("recipe {}", path.display()))
-    }
-
-    fn check(&self, ds: &Dataset) -> anyhow::Result<()> {
+    /// Refuses a dataset that the recipe is not for.
+    pub(crate) fn check(&self, ds: &Dataset) -> anyhow::Result<()> {
         if let Some(id) = self.dataset.as_deref().filter(|id| *id != ds.id()) {
             bail!("the recipe is for the dataset {id}, not {}", ds.id());
         }
@@ -102,7 +97,12 @@ impl Recipe {
         Ok(())
     }
 
-    fn read(path: &Path) -> anyhow::Result<Recipe> {
+    /// The recipe in the file at `path`.
+    pub(crate) fn read(path: &Path) -> anyhow::Result<Recipe> {
+        Recipe::parse(path).with_context(|| format!("recipe {}", path.display()))
+    }
+
+    fn parse(path: &Path) -> anyhow::Result<Recipe> {
         let mut bytes = Vec::new();
         std::fs::File::open(path)?.take(MAX_RECIPE + 1).read_to_end(&mut bytes)?;
         ensure!(bytes.len() as u64 <= MAX_RECIPE, "larger than {MAX_RECIPE} bytes");
@@ -211,8 +211,9 @@ fn input(ex: &Example) -> &[u8] {
 }
 
 pub(crate) fn run(a: Args) -> anyhow::Result<()> {
+    let recipe = Recipe::read(&a.recipe)?;
     let ds = eval::load_dataset(&a.dataset, a.allow_real)?;
-    let recipe = Recipe::read_for(&ds, &a.recipe)?;
+    recipe.check(&ds).with_context(|| format!("recipe {} on {}", a.recipe.display(), a.dataset.display()))?;
     if !ds.manifest().provenance.synthetic {
         let dir = a.out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
         dataset::check_outside_repositories(dir)

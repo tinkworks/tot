@@ -20,6 +20,9 @@ use super::train::{self, Numbered, Recipe};
 /// The fewest answers a confidence is chosen from: fewer agree by luck.
 const LEAST_ANSWERS: usize = 20;
 
+/// What a share of a count may be off by: 0.29 times 100 comes out below 29.
+const ROUNDING: f64 = 1e-6;
+
 #[derive(clap::Args)]
 pub(crate) struct Args {
     /// The dataset: its directory, or the `manifest.json` in it.
@@ -54,7 +57,7 @@ struct Answers {
     name: String,
     margins: Vec<f64>,
     threshold: f64,
-    /// The least probability of a confident answer; `None` if no answer is confident.
+    /// The least probability of a confident answer; `None` if no answer counts as confident.
     confidence: Option<f64>,
 }
 
@@ -71,15 +74,15 @@ fn split<'a>(lines: &[Numbered<'a>], by: &str, share: f64) -> anyhow::Result<(Ve
     let when = |(_, ex): &Numbered<'a>| ex.meta.get(by);
     sorted.sort_by_key(when);
     let count = sorted.len() as f64 * share;
-    let from = (0..sorted.len()).find(|i| (sorted.len() - i) as f64 <= count.max(1.0)).unwrap_or(0);
+    let from = (0..sorted.len()).find(|i| (sorted.len() - i) as f64 <= (count + ROUNDING).max(1.0)).unwrap_or(0);
     let edge = sorted.get(from).and_then(when);
     let held = sorted.split_off(sorted.partition_point(|l| when(l) < edge));
     ensure!(!sorted.is_empty(), "no example is older than the newest {}: {by:?} doesn't tell them apart", held.len());
     Ok((sorted, held))
 }
 
-/// The margins on `held` of the model that `recipe` gives on `older`. A text with no term the model knows gets the
-/// share of positive labels in `older`.
+/// The margins on `held` of the model that `recipe` gives on `older`. A text with no term the model
+/// knows gets the share of positive labels in `older` as its probability.
 fn margins(recipe: &Recipe, ds: &Dataset, older: &[Numbered<'_>], held: &[Numbered<'_>]) -> anyhow::Result<Vec<f64>> {
     let (model, ..) = train::train(recipe, ds, older)?;
     let model = eval::model_from(&model.to_json()?, "the trained model", ds)?;
@@ -100,7 +103,9 @@ fn log_odds(lines: &[Numbered<'_>], positive: &str) -> f64 {
 }
 
 /// The lowest confidence at which `agree` of the answers at least so confident agree, with
-/// [`LEAST_ANSWERS`] or more of them.
+/// [`LEAST_ANSWERS`] or more of them. It is halfway to the next less confident answer, or 0 if there is
+/// none: a model trained again gives slightly other probabilities, and one just at the edge would
+/// lose every answer that sits there.
 fn choose(mut answers: Vec<(bool, f64)>, agree: f64) -> Option<f64> {
     answers.sort_by(|a, b| b.1.total_cmp(&a.1));
     let mut right = 0_usize;
@@ -108,9 +113,9 @@ fn choose(mut answers: Vec<(bool, f64)>, agree: f64) -> Option<f64> {
     for (i, (agrees, p)) in answers.iter().enumerate() {
         right += usize::from(*agrees);
         let count = i + 1;
-        let last_of_its_kind = answers.get(count).is_none_or(|next| next.1 < *p);
-        if last_of_its_kind && count >= LEAST_ANSWERS && right as f64 >= agree * count as f64 {
-            lowest = Some(*p);
+        let next = answers.get(count).map(|next| next.1);
+        if next != Some(*p) && count >= LEAST_ANSWERS && right as f64 + ROUNDING >= agree * count as f64 {
+            lowest = Some(next.map_or(0.0, |next| f64::midpoint(*p, next)));
         }
     }
     lowest
@@ -121,11 +126,14 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     for (flag, value) in [("--confidence", a.confidence), ("--agree", a.agree.unwrap_or(1.0))] {
         ensure!(value > 0.0 && value <= 1.0, "{flag} must be above 0 and at most 1, not {value}");
     }
+    let recipes = a.recipes.iter().map(|path| Recipe::read(path)).collect::<anyhow::Result<Vec<_>>>()?;
     let ds = eval::load_dataset(&a.dataset, a.allow_real)?;
+    for (recipe, path) in recipes.iter().zip(&a.recipes) {
+        recipe.check(&ds).with_context(|| format!("recipe {}", path.display()))?;
+    }
     if !ds.manifest().provenance.synthetic {
         eval::refuse_context_slices(&a.slices)?;
     }
-    let recipes = a.recipes.iter().map(|path| Recipe::read_for(&ds, path)).collect::<anyhow::Result<Vec<_>>>()?;
     let Some(positive) = recipes.first().map(|r| r.positive.as_str()) else { return Ok(()) };
     ensure!(recipes.iter().all(|r| r.positive == positive), "the recipes don't all have the positive label {positive:?}");
 
@@ -133,19 +141,28 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     if let Some((line, ex)) = lines.iter().find(|(_, ex)| !ex.meta.contains_key(&a.by)) {
         bail!("{} has no {:?} in its meta", eval::name_of(&ds, *line, ex), a.by);
     }
+    if let Some(column) = a.slices.iter().find(|s| !lines.iter().any(|(_, ex)| ex.meta.contains_key(*s))) {
+        bail!("--slice {column}: no example has {column:?} in its meta");
+    }
     let (older, held) = split(&lines, &a.by, a.share)?;
     let most = log_odds(&older, positive);
     ensure!(most.is_finite(), "need examples labeled {positive:?} and examples labeled otherwise among the {} older ones", older.len());
-    let mut all =
-        vec![Answers { name: "baseline".to_owned(), margins: vec![most; held.len()], threshold: 0.0, confidence: Some(a.confidence) }];
+    let mut all = vec![Answers {
+        name: "baseline".to_owned(),
+        margins: vec![most; held.len()],
+        threshold: 0.0,
+        confidence: a.agree.is_none().then_some(a.confidence),
+    }];
     for (recipe, path) in recipes.iter().zip(&a.recipes) {
         let named = || format!("recipe {}", path.display());
         let threshold = recipe.margin_threshold;
         let confidence = match a.agree {
             None => Some(a.confidence),
             Some(agree) => {
-                let (oldest, next) = split(&older, &a.by, a.share)?;
-                let found = margins(recipe, &ds, &oldest, &next).with_context(named)?;
+                let choosing =
+                    || format!("--agree: training on the older part of the {} older examples to choose a confidence", older.len());
+                let (oldest, next) = split(&older, &a.by, a.share).with_context(choosing)?;
+                let found = margins(recipe, &ds, &oldest, &next).with_context(choosing).with_context(named)?;
                 choose(found.iter().zip(&next).map(|(m, (_, ex))| answer(*m, threshold, ex, positive)).collect(), agree)
             }
         };
@@ -192,8 +209,8 @@ fn print(all: &[Answers], held: &[Numbered<'_>], positive: &str, name: &str, amo
     let percent = |part: usize, of: usize| if of == 0 { "-".to_owned() } else { format!("{:.1}%", 100.0 * part as f64 / of as f64) };
     println!("\n{name}: {} held out", base.len());
     println!(
-        "  {:>7}  {:>9}  {:>6}  {:>6}  {:>6}  {:>9}  {:>7}  {:>7}",
-        "agrees", "gain", "noise", "AUC", "Brier", "confident", "covers", "agrees"
+        "  {:>7}  {:>9}  {:>6}  {:>6}  {:>6}  {:>9}  {:>7}  {:>8}",
+        "agrees", "gain", "noise", "AUC", "Brier", "confident", "covers", "of those"
     );
     for answers in all {
         let found = right_of(answers);
@@ -209,7 +226,7 @@ fn print(all: &[Answers], held: &[Numbered<'_>], positive: &str, name: &str, amo
         let sure: Vec<bool> =
             found.iter().filter(|(_, p)| answers.confidence.is_some_and(|c| *p >= c)).map(|(agrees, _)| *agrees).collect();
         println!(
-            "  {:>7}  {:>9}  {:>6}  {:>6}  {:>6}  {:>9}  {:>7}  {:>7}  {}",
+            "  {:>7}  {:>9}  {:>6}  {:>6}  {:>6}  {:>9}  {:>7}  {:>8}  {}",
             percent(right, found.len()),
             format!("{gain:+.1}"),
             format!("{noise:.1}"),
@@ -249,6 +266,9 @@ mod tests {
         assert_eq!(parts(&["1", "2", "3", "3", "3"], 0.2), Some((vec![1, 2], vec![3, 4, 5])));
         assert_eq!(parts(&["1", "2"], 0.1), Some((vec![1], vec![2])), "one at least");
         assert_eq!(parts(&["1", "1"], 0.5), None);
+        let hundred: Vec<String> = (100..200).map(|i| i.to_string()).collect();
+        let hundred: Vec<&str> = hundred.iter().map(String::as_str).collect();
+        assert_eq!(parts(&hundred, 0.29).map(|(_, held)| held.len()), Some(29));
     }
 
     /// The lowest confidence that is good enough, though a higher one is not; none when none is, or
@@ -258,8 +278,9 @@ mod tests {
         let mut answers = vec![(true, 0.9); 18];
         answers.extend([(false, 0.95), (false, 0.8), (true, 0.8), (false, 0.6)]);
         assert_eq!(choose(answers.clone(), 0.91), None, "from 0.8 up 19 of 21 agree, and no 20 or more do better");
-        assert_eq!(choose(answers.clone(), 0.9), Some(0.8), "both answers at 0.8 count");
-        assert_eq!(choose(answers, 0.86), Some(0.6));
+        assert_eq!(choose(answers.clone(), 0.9), Some(f64::midpoint(0.8, 0.6)), "both answers at 0.8 count");
+        assert_eq!(choose(answers, 0.86), Some(0.0), "every answer will do");
+        assert_eq!(choose((0..100).map(|i| (i < 55, 0.9)).collect(), 0.55), Some(0.0), "55 of 100 is 0.55");
         assert_eq!(choose(vec![(true, 0.9); 19], 0.5), None);
     }
 }

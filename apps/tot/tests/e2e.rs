@@ -2617,6 +2617,124 @@ fn holdout_compares_recipes_with_the_baseline_on_the_newest_examples() {
     assert_eq!(out.stdout, tot_holdout(&args).stdout);
 }
 
+/// A dataset of one example a day, oldest first: its text, its `name` and whether it is a `secret`.
+fn daily(dir: &std::path::Path, days: &[(&str, &str, bool)]) -> String {
+    let line = |(day, (input, name, secret)): (usize, &(&str, &str, bool))| {
+        let label = if *secret { "secret" } else { "not_secret" };
+        let meta = serde_json::json!({"name": name, "time": format!("2026-{:02}-{:02}", day / 28 + 1, day % 28 + 1)});
+        format!("{}\n", serde_json::json!({"id": format!("d{day}"), "input": input, "label": label, "meta": meta}))
+    };
+    eval_dataset(dir, &days.iter().enumerate().map(line).collect::<String>())
+}
+
+/// Nothing of the held-out part gets into the model: what tells the labels apart shows only there, so
+/// an honest model answers as the baseline does. With `--agree` the same holds one part earlier.
+#[test]
+fn holdout_learns_nothing_from_what_it_holds_out() {
+    let tmp = tot_testkit::Scratch::new("e2e-holdout-leaks");
+    let blind = |i: usize| ("correct horse", "title", i.is_multiple_of(2));
+    let telling = |i: usize| ("correct horse", if i.is_multiple_of(2) { "password" } else { "title" }, i.is_multiple_of(2));
+    let recipe = "models/recipes/secret.json";
+    let said = |days: &[(&str, &str, bool)], name: &str, more: &[&str]| {
+        let dataset = daily(&tmp.join(name), days);
+        let out = tot_holdout(&[&[&*dataset, "--by", "time", "--share", "0.5", "--recipe", recipe], more].concat());
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let row = |said: &str, name: &str| -> Vec<String> {
+        said.lines().find(|l| l.ends_with(name)).expect("a row").split_whitespace().map(str::to_owned).collect()
+    };
+
+    let days: Vec<_> = (0..40).map(blind).chain((0..40).map(telling)).collect();
+    let held = said(&days, "held", &["--confidence", "0.5"]);
+    assert_eq!(row(&held, recipe)[..4], ["50.0%", "+0.0", "0.0", "0.500"], "{held}");
+    // Its probability is exactly the confidence asked for, which is enough.
+    assert_eq!(row(&held, "baseline")[5..8], ["0.500", "100.0%", "50.0%"], "{held}");
+
+    let days: Vec<_> = (0..40).map(blind).chain((0..120).map(telling)).collect();
+    let nested = said(&days, "nested", &["--agree", "0.9"]);
+    assert_eq!(row(&nested, recipe)[..1], ["100.0%"], "{nested}");
+    assert_eq!(row(&nested, recipe)[5..7], ["none", "0.0%"], "{nested}");
+    assert_eq!(row(&nested, "baseline")[5..7], ["none", "0.0%"], "{nested}");
+}
+
+/// `--agree` finds a confidence that still holds for the model trained again on more examples, whose
+/// probabilities are not quite the same.
+#[test]
+fn holdout_chooses_a_confidence_that_holds() {
+    let tmp = tot_testkit::Scratch::new("e2e-holdout-agree");
+    // One label in 20 is wrong, and later one in 10: the same few probabilities, each a bit lower.
+    let day = |i: usize| {
+        (
+            "correct horse",
+            if i.is_multiple_of(2) { "password" } else { "title" },
+            i.is_multiple_of(2) != (i % if i < 320 { 20 } else { 10 } == 3),
+        )
+    };
+    let dataset = daily(&tmp.join("noisy"), &(0..336).map(day).collect::<Vec<_>>());
+    let trees = "models/recipes/secret-trees.json";
+    let out = tot_holdout(&[&dataset, "--by", "time", "--recipe", trees, "--agree", "0.8"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let said = String::from_utf8_lossy(&out.stdout);
+    let row: Vec<&str> = said.lines().find(|l| l.ends_with(trees)).expect("a row").split_whitespace().collect();
+    assert_eq!(row[5..7], ["0.000", "100.0%"], "{said}");
+}
+
+/// The whole report of a text model whose threshold is not 0, on texts it half knows, one it doesn't
+/// know at all and one whose only word is in the held-out part alone.
+#[test]
+fn holdout_reports_a_text_model() {
+    let tmp = tot_testkit::Scratch::new("e2e-holdout-text");
+    let days = [
+        ("free coins", "", true),
+        ("free lunch", "", true),
+        ("free coins now", "", true),
+        ("build fails", "", false),
+        ("build passes", "", false),
+        ("free build", "", true),
+        ("build plan", "", false),
+        // Held out: `lion` is a word of these alone.
+        ("free lion", "", true),
+        ("build coins", "", false),
+        ("lion", "", true),
+        ("lion lion", "", false),
+        ("build now", "", false),
+        ("free", "", true),
+    ];
+    let dataset = daily(&tmp.join("texts"), &days);
+    let recipe = tmp.join("recipe.json");
+    let json = serde_json::json!({
+        "format": 1, "features": "tot-text-features-v1", "positive": "secret", "linear": {"l2": 0.05},
+        "text": {"max_terms": 1000, "min_texts": 1}, "margin_threshold": 0.8,
+    });
+    std::fs::write(&recipe, json.to_string()).expect("write recipe");
+    let out = tot_holdout(&[
+        &dataset,
+        "--by",
+        "time",
+        "--share",
+        "0.47",
+        "--recipe",
+        recipe.to_str().expect("utf-8 path"),
+        "--confidence",
+        "0.51",
+    ]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let said = String::from_utf8_lossy(&out.stdout);
+    let report = said.split_once("\n\n").expect("a header").1.replace(recipe.to_str().expect("utf-8 path"), "RECIPE");
+    assert_eq!(report, r#"all: 6 held out
+   agrees       gain   noise     AUC   Brier  confident   covers  of those
+    50.0%       +0.0     0.0   0.500   0.255      0.510   100.0%     50.0%  baseline
+    83.3%      +33.3    65.3   0.833   0.197      0.510    50.0%    100.0%  RECIPE
+
+reliability (p is the model's probability of "secret")
+  RECIPE
+    p 0.4 to 0.5  n     1  mean p 0.487  observed 0.000
+    p 0.5 to 0.6  n     3  mean p 0.575  observed 0.333
+    p 0.7 to 0.8  n     2  mean p 0.781  observed 1.000
+"#);
+}
+
 #[test]
 fn holdout_refuses_what_it_cannot_split_or_show() {
     let tmp = scratch_outside_work_trees("holdout-refuses");
@@ -2631,6 +2749,8 @@ fn holdout_refuses_what_it_cannot_split_or_show() {
         (&[&*timed, "--by", "time", "--recipe", recipe, "--share", "1"], "--share must be above 0 and below 1"),
         (&[&*timed, "--by", "time", "--recipe", recipe, "--agree", "90"], "--agree must be above 0 and at most 1"),
         (&[&*timed, "--by", "time", "--recipe", recipe, "--share", "0.99"], "examples labeled otherwise among the 1 older"),
+        (&[&*timed, "--by", "time", "--recipe", recipe, "--slice", "kidn"], "no example has \"kidn\""),
+        (&[&*timed, "--by", "kind", "--recipe", recipe, "--agree", "0.9"], "to choose a confidence"),
         (&[&*timed, "--by", "time", "--recipe", recipe, "--recipe", other], "don't all have the positive label"),
         (&[&*real, "--by", "source", "--recipe", recipe], "not marked synthetic"),
         (&[&*real, "--by", "source", "--recipe", recipe, "--allow-real", "--slice", "name"], "a context key's values"),

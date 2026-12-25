@@ -91,6 +91,7 @@ two reasons:
   systems.
 
 The tree trainer (`apps/tot/src/cmd/train/boost.rs`) is about 200 lines for the second reason too.
+`gbdt` 0.1.3 and `perpetual` 2.7.1 are the pure-Rust crates for boosting; neither was measured.
 
 ## Trees or linear, for secrets?
 
