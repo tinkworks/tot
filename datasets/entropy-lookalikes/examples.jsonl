@@ -1,0 +1,200 @@
+{"id":"s-db_password-00","input":"a*zzRfpij39eUyOkqp","label":"secret","meta":{"name":"DB_PASSWORD","path":".env","prefix":"password = \"","source":"db_password"}}
+{"id":"s-api_key-00","input":"8JzzbVbTkFwolv+RbfChS+wsELaE9y8PR1+/","label":"secret","meta":{"name":"API_KEY","path":"src/client.rs","prefix":"api_key = \"","source":"api_key"}}
+{"id":"s-session_secret-00","input":"rUzzHgji7wvEalji4Wuac5DHcDBRHKtV","label":"secret","meta":{"name":"SESSION_SECRET","path":"src/auth/session.rs","prefix":"SESSION_SECRET=","source":"session_secret"}}
+{"id":"s-encryption_key-00","input":"cpzzlsKWRS9ywHbjaoCC+SHY6oY2HVOJLrrKMzKNjHZX","label":"secret","meta":{"name":"ENCRYPTION_KEY","path":"src/crypto/keys.rs","prefix":"ENCRYPTION_KEY=","source":"encryption_key"}}
+{"id":"s-webhook_secret-00","input":"HezznOjzGEigzWgxEWCQANxqXudzkjPwRaS6d9hhDvA","label":"secret","meta":{"name":"WEBHOOK_SECRET","path":"src/webhooks/verify.rs","prefix":"WEBHOOK_SECRET=","source":"webhook_secret"}}
+{"id":"s-client_secret-00","input":"dozzx9qICLIF3eJWNZSapRwxBncNm9hAhKjn","label":"secret","meta":{"name":"CLIENT_SECRET","path":"src/oauth.rs","prefix":"CLIENT_SECRET=","source":"client_secret"}}
+{"id":"s-hmac_key-00","input":"+Jzz0vbPFN0UxeUXeH50SxEfLBkEyWBG","label":"secret","meta":{"name":"HMAC_KEY","path":"src/sign.rs","prefix":"HMAC_KEY=","source":"hmac_key"}}
+{"id":"s-bearer_credential-00","input":"3hzzwTa8UM1aGTaO1CsSmPZMXSOhLe84W4Nz","label":"secret","meta":{"name":"authorization","path":"src/http/client.rs","prefix":"Authorization: Bearer ","source":"bearer_credential"}}
+{"id":"s-jwt_secret-00","input":"A4zznXgaheKJrK%EBoyM","label":"secret","meta":{"name":"JWT_SECRET","path":"src/auth/jwt.rs","prefix":"JWT_SECRET=","source":"jwt_secret"}}
+{"id":"s-signing_key-00","input":"4jzznUti/Qyzv226lJhyh8mn3+pvDQS/59sU4XmlEHXp","label":"secret","meta":{"name":"SIGNING_KEY","path":"scripts/release/sign.sh","prefix":"SIGNING_KEY=","source":"signing_key"}}
+{"id":"n-content_hash-00","input":"sSzza2UfHGR7rhKFHAnjmcElKjlVRqxfcWK6CstRz5Cy","label":"not_secret","meta":{"name":"content_hash","path":"src/cache.rs","prefix":"content_hash = \"","source":"content_hash"}}
+{"id":"n-etag-00","input":"kdzzzLmL737PPeC8dYgCBVi2LhN","label":"not_secret","meta":{"name":"etag","path":"src/http/cache.rs","prefix":"ETag: \"","source":"etag"}}
+{"id":"n-s3_version_id-00","input":"bpzzLjT1HYtdNuKYMwcGA5QdDbPthvCG","label":"not_secret","meta":{"name":"versionId","path":"src/storage/s3.rs","prefix":"versionId = \"","source":"s3_version_id"}}
+{"id":"n-build_cache_key-00","input":"rxzzVIVpyywvfyyuKFacxgh1R67LfQt1afkM0fiyluV","label":"not_secret","meta":{"name":"CACHE_KEY","path":".github/workflows/ci.yml","prefix":"CACHE_KEY=","source":"build_cache_key"}}
+{"id":"n-asset_id-00","input":"hnzzi71xAlaMSEtaagyd2MaP/j5M","label":"not_secret","meta":{"name":"asset_id","path":"src/assets.rs","prefix":"asset_id = \"","source":"asset_id"}}
+{"id":"n-span_id-00","input":"EczzANemXeNIvS8k7phHmEEI","label":"not_secret","meta":{"name":"span_id","path":"src/telemetry.rs","prefix":"span_id = \"","source":"span_id"}}
+{"id":"n-share_token-00","input":"Zazz7V0FBl6Kdhu1Z8xdUDI5MVis6Dz0","label":"not_secret","meta":{"name":"share_token","path":"src/share.rs","prefix":"share_token = \"","source":"share_token"}}
+{"id":"n-font_hash-00","input":"VizzmmHFh2OdosuLyJ5wo0vy","label":"not_secret","meta":{"name":"font_hash","path":"web/fonts.rs","prefix":"font_hash = \"","source":"font_hash"}}
+{"id":"n-page_cursor-00","input":"9VzzQbWmcdeRaZMpAuS0Yh0BGatXySRVidA5","label":"not_secret","meta":{"name":"cursor","path":"src/api/paginate.rs","prefix":"cursor = \"","source":"page_cursor"}}
+{"id":"n-document_id-00","input":"dqzzjsHkEhnqRLjHsc3pjvEpPU3E","label":"not_secret","meta":{"name":"document_id","path":"src/docs.rs","prefix":"document_id = \"","source":"document_id"}}
+{"id":"s-db_password-01","input":"+d3zzXFxMgMW^uctYG","label":"secret","meta":{"name":"db_password","path":"deploy/.env.production","prefix":"DB_PASSWORD=","source":"db_password","surrounding":"# credentials for the primary"}}
+{"id":"s-api_key-01","input":"pYgzzm7ONvxcQ7vqMFzIcHoC7x8tTbTn/3XP","label":"secret","meta":{"name":"apiKey","path":"config/service.yaml","prefix":"X-Api-Key: ","source":"api_key","surrounding":"service credential"}}
+{"id":"s-session_secret-01","input":"gNKzzMsmlmfaHc+sle/M8PWvKyHCgkz4","label":"secret","meta":{"name":"session_secret","path":"config/app.toml","prefix":"session_secret = \"","source":"session_secret","surrounding":"rotated on deploy"}}
+{"id":"s-encryption_key-01","input":"TuZzzJK8gcnjqshWzT8hRiRftAdePs83K5q5IiJDsY8e","label":"secret","meta":{"name":"encryption_key","path":"deploy/.env.production","prefix":"encryption_key = \"","source":"encryption_key","surrounding":"do not log"}}
+{"id":"s-webhook_secret-01","input":"iUGzztm3MvbHyIDRsp3o4KvOH9KuJEdzOp7QWwFkjkm","label":"secret","meta":{"name":"webhook_secret","path":".env","prefix":"webhook_secret = \"","source":"webhook_secret","surrounding":"shared with the sender"}}
+{"id":"s-client_secret-01","input":"86yzzbgFLPTvlWOWNXgC4Uk6USIJLffaJXw5","label":"secret","meta":{"name":"client_secret","path":"config/oauth.json","prefix":"client_secret: \"","source":"client_secret","surrounding":"never sent to the browser"}}
+{"id":"s-hmac_key-01","input":"uJ3zz/18zLxjv5RWZkU/tOzZJuhNnR4T","label":"secret","meta":{"name":"hmac_key","path":"config/app.toml","prefix":"hmac_key = \"","source":"hmac_key","surrounding":"rotated with the release"}}
+{"id":"s-bearer_credential-01","input":"IhWzzXAOjREu4WHHC6+PhAqeJeuXozeft2C3","label":"secret","meta":{"name":"Authorization","path":"tests/fixtures/request.http","prefix":"authorization = \"Bearer ","source":"bearer_credential","surrounding":"set by the caller"}}
+{"id":"s-jwt_secret-01","input":"u3Pzzk5sc8fgtTfrc75%","label":"secret","meta":{"name":"jwt_secret","path":".env","prefix":"jwt_secret = \"","source":"jwt_secret","surrounding":"rotate before the next release"}}
+{"id":"s-signing_key-01","input":"bBNzzI+aaSSRa1XTvEFMo7oE4aq2p/DuOan/ZuR0y3FR","label":"secret","meta":{"name":"signing_key","path":"config/release.toml","prefix":"signing_key = \"","source":"signing_key","surrounding":"kept in the release environment"}}
+{"id":"n-content_hash-01","input":"YkFzzOE4jOZEoe7TTaFrBzZeh8ose+9jchZQh3PCz7qe","label":"not_secret","meta":{"name":"sha256_base64","path":"docs/checksums.txt","prefix":"digest: ","source":"content_hash","surrounding":"content address of the blob"}}
+{"id":"n-etag-01","input":"cbCzz1M7o2ZfYY2bJ0EcNvCQ3kQ","label":"not_secret","meta":{"name":"ETag","path":"tests/fixtures/headers.txt","prefix":"etag = ","source":"etag","surrounding":"the CDN's entity tag"}}
+{"id":"n-s3_version_id-01","input":"EZJzzKUHZpyLrb0W4O2pCEyFOfS6cVuO","label":"not_secret","meta":{"name":"s3_version","path":"config/bucket.toml","prefix":"version_id: ","source":"s3_version_id","surrounding":"returned by the storage API"}}
+{"id":"n-build_cache_key-01","input":"HxwzzXT3zApHyr1mi5RoLw57pZSPuMwYhnUwUgLiJCj","label":"not_secret","meta":{"name":"build_cache_key","path":"scripts/ci/ci-setup.sh","prefix":"cache_key = \"","source":"build_cache_key","surrounding":"one per job and commit"}}
+{"id":"n-asset_id-01","input":"UMazz/DNexhTeORNv6NKCJF2vcwj","label":"not_secret","meta":{"name":"blob_id","path":"config/assets.json","prefix":"id: ","source":"asset_id","surrounding":"public identifier of the file"}}
+{"id":"n-span_id-01","input":"1PWzzMYMAwZoPvQknetIE0KT","label":"not_secret","meta":{"name":"trace_id","path":"tests/fixtures/traces.json","prefix":"trace: ","source":"span_id","surrounding":"correlation id in the log"}}
+{"id":"n-share_token-01","input":"1LlzzM2tiTjZyeXiB2xMgdGBaosV2HaJ","label":"not_secret","meta":{"name":"public_token","path":"docs/api/sharing.md","prefix":"token: ","source":"share_token","surrounding":"anyone with the link may read it"}}
+{"id":"n-font_hash-01","input":"fDyzz4BKpziLINEn1RvNIpIz","label":"not_secret","meta":{"name":"subset_id","path":"assets/fonts/manifest.json","prefix":"subset: ","source":"font_hash","surrounding":"cache key for the woff2"}}
+{"id":"n-page_cursor-01","input":"hxWzzFOYmo0j81R4pATaZfezQBKtNNToghCq","label":"not_secret","meta":{"name":"page_token","path":"docs/api/pagination.md","prefix":"next: ","source":"page_cursor","surrounding":"not a secret: it only names a position"}}
+{"id":"n-document_id-01","input":"fUHzzDRytHbqbmyq9dq8yu1pNDnV","label":"not_secret","meta":{"name":"doc_id","path":"config/documents.json","prefix":"id: ","source":"document_id","surrounding":"stable across edits"}}
+{"id":"s-db_password-02","input":"VhkCzzFq*p0rFRNyHv","label":"secret","meta":{"name":"DATABASE_PASS","path":"config/database.toml","source":"db_password"}}
+{"id":"s-api_key-02","input":"+K3pzzM/FMnjuMrYsdF69YokNCywQ1b1DdWu","label":"secret","meta":{"name":"X-Api-Key","path":".env","source":"api_key"}}
+{"id":"s-session_secret-02","input":"oG03zz9QeGXseyQQ6zk7LgcKJYgeLrcB","label":"secret","meta":{"name":"session_key","path":".env","source":"session_secret"}}
+{"id":"s-encryption_key-02","input":"QRPFzzxRQfwMGDpWaS1r6/sqNTP2yNj6HRT2jR+riqyh","label":"secret","meta":{"name":"MASTER_KEY","path":"config/secrets.yaml","source":"encryption_key"}}
+{"id":"s-webhook_secret-02","input":"EqGDzzrasWi8J9hcSLMHM7f8uSc3gK35TogYPYHsKIG","label":"secret","meta":{"name":"signing_secret","path":"config/github.yaml","source":"webhook_secret"}}
+{"id":"s-client_secret-02","input":"0ICBzziB2fNAc5a46ABYp3J16l3aJ53mJIAY","label":"secret","meta":{"name":"oauth_secret","path":".env","source":"client_secret"}}
+{"id":"s-hmac_key-02","input":"gIjZzzsTshgmcuMw59FEIdebuSTa6wMx","label":"secret","meta":{"name":"signing_key","path":"src/sign.rs","source":"hmac_key"}}
+{"id":"s-bearer_credential-02","input":"kWwZzzLmonIGtzVoxiARlTjYR/HWSKmHy1PZ","label":"secret","meta":{"name":"header","path":"src/http/client.rs","source":"bearer_credential"}}
+{"id":"s-jwt_secret-02","input":"HMKPzzm5NBA0WPl0I3JR","label":"secret","meta":{"name":"token_key","path":"src/auth/jwt.rs","source":"jwt_secret"}}
+{"id":"s-signing_key-02","input":"95E9zzUXH5/vG0/EzHWmgleuvegVaLE/lPcIoivCaBWE","label":"secret","meta":{"name":"release_key","path":"scripts/release/sign.sh","source":"signing_key"}}
+{"id":"n-content_hash-02","input":"RhQGzzz4g8udap0smgr3o+k7l5AaQ/Jk0WIoldVMZDyh","label":"not_secret","meta":{"name":"digest","path":"Cargo.lock","source":"content_hash"}}
+{"id":"n-etag-02","input":"IbuZzz4Dea2rKlalxAZgycNjbb3","label":"not_secret","meta":{"name":"if_none_match","path":"src/http/cache.rs","source":"etag"}}
+{"id":"n-s3_version_id-02","input":"36aMzzZ53SvasKr9UwxKvLXFckFqh0U1","label":"not_secret","meta":{"name":"object_version","path":"src/storage/s3.rs","source":"s3_version_id"}}
+{"id":"n-build_cache_key-02","input":"okjIzzbv0s2gR4kIk9U7fbW0ZPG2ilNqohEaNPXShf4","label":"not_secret","meta":{"name":"cacheKey","path":".github/workflows/ci.yml","source":"build_cache_key"}}
+{"id":"n-asset_id-02","input":"lWYCzz14rDiDTr3wkTetp8gBmsD+","label":"not_secret","meta":{"name":"content_id","path":"src/assets.rs","source":"asset_id"}}
+{"id":"n-span_id-02","input":"7eWFzzgkcV0dVPdpGsEfrGEh","label":"not_secret","meta":{"name":"parent_id","path":"src/telemetry.rs","source":"span_id"}}
+{"id":"n-share_token-02","input":"3SDDzzac13Q0OJpVp7zgwluzvIgTeXQB","label":"not_secret","meta":{"name":"invite_id","path":"src/share.rs","source":"share_token"}}
+{"id":"n-font_hash-02","input":"+AqmzzIdn03Mmt0XXEd2RC67","label":"not_secret","meta":{"name":"woff2_hash","path":"web/fonts.rs","source":"font_hash"}}
+{"id":"n-page_cursor-02","input":"cax1zzpYFZTbR2AfeCFW7wAc3gntFCA6I3Hg","label":"not_secret","meta":{"name":"next","path":"src/api/paginate.rs","source":"page_cursor"}}
+{"id":"n-document_id-02","input":"PplWzzrGSsG5FDCyqiiXfAimfybT","label":"not_secret","meta":{"name":"object_id","path":"src/docs.rs","source":"document_id"}}
+{"id":"s-db_password-03","input":"$q5zuzzwDVR#reskaB","label":"secret","meta":{"name":"DB_PASSWORD","prefix":"password = \"","source":"db_password"}}
+{"id":"s-api_key-03","input":"mq7vRzzqvKicoMcykMEUJlTdwnuWpotS71TA","label":"secret","meta":{"name":"value","prefix":"api_key = \"","source":"api_key"}}
+{"id":"s-session_secret-03","input":"0oDSHzzG+f2NOnpL8JrFWIbUX2B2QTtH","label":"secret","meta":{"name":"value","prefix":"session_secret = \"","source":"session_secret"}}
+{"id":"s-encryption_key-03","input":"JLUvbzzmYYW/dJH3rYI1cS1Nf1/XC6vcDY9pktNn8XKw","label":"secret","meta":{"name":"ENCRYPTION_KEY","prefix":"encryption_key = \"","source":"encryption_key"}}
+{"id":"s-webhook_secret-03","input":"km9amzzAc6Cvl36VqB2drgZa8FiQMCkyHilzV7uV8B5","label":"secret","meta":{"name":"WEBHOOK_SECRET","prefix":"webhook_secret = \"","source":"webhook_secret"}}
+{"id":"s-client_secret-03","input":"YXHZAzzV24UYgShZDKe43SwLaENB5GdYX07e","label":"secret","meta":{"name":"value","prefix":"client_secret: \"","source":"client_secret"}}
+{"id":"s-hmac_key-03","input":"YyQz8zzf5a0whydLhJkGAQG+jbTOHPZe","label":"secret","meta":{"name":"HMAC_KEY","prefix":"hmac_key = \"","source":"hmac_key"}}
+{"id":"s-bearer_credential-03","input":"VPthGzzyFMf38nMwX8U/WL04P5HZLDvZJJoi","label":"secret","meta":{"name":"authorization","prefix":"authorization = \"Bearer ","source":"bearer_credential"}}
+{"id":"s-jwt_secret-03","input":"sM#HGzz*k%DG$xCL7Gug","label":"secret","meta":{"name":"JWT_SECRET","prefix":"jwt_secret = \"","source":"jwt_secret"}}
+{"id":"s-signing_key-03","input":"mclaFzzHYTFWvT9Ii2hytqgwIl7yDVhIoKOto5z7F7LX","label":"secret","meta":{"name":"value","prefix":"signing_key = \"","source":"signing_key"}}
+{"id":"n-content_hash-03","input":"TpYtvzzo523/WeEQsGgtz5stvKjIk40I6+33CNqa72Nb","label":"not_secret","meta":{"name":"checksum","prefix":"digest: ","source":"content_hash"}}
+{"id":"n-etag-03","input":"CUJMJzzqduaU2Pe84Ei17Py2x9B","label":"not_secret","meta":{"name":"checksum","prefix":"etag = ","source":"etag"}}
+{"id":"n-s3_version_id-03","input":"QuLCUzzHvQM8Gth1ntQAeGAtcJAuGtBD","label":"not_secret","meta":{"name":"versionId","prefix":"version_id: ","source":"s3_version_id"}}
+{"id":"n-build_cache_key-03","input":"5Pb1Zzzc3o353ajf91qJaF9H43bxDPBPvQUVp9Fj5XZ","label":"not_secret","meta":{"name":"CACHE_KEY","prefix":"cache_key = \"","source":"build_cache_key"}}
+{"id":"n-asset_id-03","input":"MgB5SzzXmpUM+Q0mj9sF6w15/jAc","label":"not_secret","meta":{"name":"asset_id","prefix":"id: ","source":"asset_id"}}
+{"id":"n-span_id-03","input":"oAyFrzzzHsWaI8I580bdFufW","label":"not_secret","meta":{"name":"span_id","prefix":"trace: ","source":"span_id"}}
+{"id":"n-share_token-03","input":"68rohzzD8TRTjU0QEg4mMuMpSKJcDOnj","label":"not_secret","meta":{"name":"token","prefix":"token: ","source":"share_token"}}
+{"id":"n-font_hash-03","input":"/lplGzzvXLsmhynqrFz5xKoz","label":"not_secret","meta":{"name":"font_hash","prefix":"subset: ","source":"font_hash"}}
+{"id":"n-page_cursor-03","input":"xq872zzAJWWijBvP7o58ulmolqhr6C7nGuOx","label":"not_secret","meta":{"name":"cursor","prefix":"next: ","source":"page_cursor"}}
+{"id":"n-document_id-03","input":"jyoiRzzLkh0ac4G3D1uMuxRHYgsM","label":"not_secret","meta":{"name":"document_id","prefix":"id: ","source":"document_id"}}
+{"id":"s-db_password-04","input":"ugXUHbzz!bWncT5@$A","label":"secret","meta":{"name":"db_password","path":"deploy/.env.production","prefix":"DB_PASSWORD=","source":"db_password","surrounding":"database password for the app"}}
+{"id":"s-api_key-04","input":"/OluEkzz6JjYRt/eqtZVtbHONJ+bzg4Q7RBR","label":"secret","meta":{"name":"API_KEY","path":"config/service.yaml","prefix":"X-Api-Key: ","source":"api_key","surrounding":"key for the payments API"}}
+{"id":"s-session_secret-04","input":"fpfi48zzV+mz2f1trbC1j8rXPWGszYUM","label":"secret","meta":{"name":"SESSION_SECRET","path":"config/app.toml","prefix":"SESSION_SECRET=","source":"session_secret","surrounding":"signs the session cookie"}}
+{"id":"s-encryption_key-04","input":"ctw0z9zz1iNjFCd+NvxYHOvIILm+bylu5eLikFT0KoY3","label":"secret","meta":{"name":"encryption_key","path":"deploy/.env.production","prefix":"ENCRYPTION_KEY=","source":"encryption_key","surrounding":"key for the data at rest"}}
+{"id":"s-webhook_secret-04","input":"4U6PZizzxs7iiGujcS5jeSxlSTvRZWHQKb3dq0go4ud","label":"secret","meta":{"name":"webhook_secret","path":".env","prefix":"WEBHOOK_SECRET=","source":"webhook_secret","surrounding":"verifies the webhook signature"}}
+{"id":"s-client_secret-04","input":"PcaHIczz67kPM0HmWsvwevXPu3Hp0JOeo3qa","label":"secret","meta":{"name":"CLIENT_SECRET","path":"config/oauth.json","prefix":"CLIENT_SECRET=","source":"client_secret","surrounding":"oauth client credential"}}
+{"id":"s-hmac_key-04","input":"TbN3DSzzXAqY2ssLzc8nolkYxhjOY4rD","label":"secret","meta":{"name":"hmac_key","path":"src/sign.rs","prefix":"HMAC_KEY=","source":"hmac_key","surrounding":"key for the request signature"}}
+{"id":"s-bearer_credential-04","input":"YVvvXezzBRaKUfIr0ZgCKsE8K0p59tUdx92y","label":"secret","meta":{"name":"Authorization","path":"src/http/client.rs","prefix":"Authorization: Bearer ","source":"bearer_credential","surrounding":"credential for the upstream service"}}
+{"id":"s-jwt_secret-04","input":"ETjVc7zzKw42rRn2R9gO","label":"secret","meta":{"name":"jwt_secret","path":"src/auth/jwt.rs","prefix":"JWT_SECRET=","source":"jwt_secret","surrounding":"signs the access token"}}
+{"id":"s-signing_key-04","input":"CoNDCOzzVE57JDeb4d5pB3HADKyh845tAiCLnZ8r9Dmx","label":"secret","meta":{"name":"SIGNING_KEY","path":"scripts/release/sign.sh","prefix":"SIGNING_KEY=","source":"signing_key","surrounding":"signs the release artifacts"}}
+{"id":"n-content_hash-04","input":"Sl3bgDzzxOfSy7qdKVJha0JQ59KlprUrwi84CdiCpYqe","label":"not_secret","meta":{"name":"content_hash","path":"docs/checksums.txt","prefix":"content_hash = \"","source":"content_hash","surrounding":"checksum of the downloaded archive"}}
+{"id":"n-etag-04","input":"neW56PzzK2BBIWceDKmM1P3GdoN","label":"not_secret","meta":{"name":"etag","path":"src/http/cache.rs","prefix":"ETag: \"","source":"etag","surrounding":"cache validator for the response"}}
+{"id":"n-s3_version_id-04","input":"oy2ApSzzcnFfrPfNjLCKCiqueTthgqIv","label":"not_secret","meta":{"name":"s3_version","path":"src/storage/s3.rs","prefix":"versionId = \"","source":"s3_version_id","surrounding":"version of the uploaded object"}}
+{"id":"n-build_cache_key-04","input":"UghsTYzzbaPbJg1gaC4xkr2rlBaAFlLgsk2hNMxzLmV","label":"not_secret","meta":{"name":"build_cache_key","path":".github/workflows/ci.yml","prefix":"CACHE_KEY=","source":"build_cache_key","surrounding":"key of the restored build cache"}}
+{"id":"n-asset_id-04","input":"kRnqcHzzQbQihKDoBmmOfe1Zdtjb","label":"not_secret","meta":{"name":"blob_id","path":"src/assets.rs","prefix":"asset_id = \"","source":"asset_id","surrounding":"id of the uploaded asset"}}
+{"id":"n-span_id-04","input":"JpEDbtzzMezODleimg36MOVj","label":"not_secret","meta":{"name":"trace_id","path":"src/telemetry.rs","prefix":"span_id = \"","source":"span_id","surrounding":"id of the tracing span"}}
+{"id":"n-share_token-04","input":"4UkvRUzzVbxQx16dmHcgKQRmcfFcB5Hk","label":"not_secret","meta":{"name":"share_token","path":"src/share.rs","prefix":"share_token = \"","source":"share_token","surrounding":"public id of a shared document"}}
+{"id":"n-font_hash-04","input":"OPBO2Jzzybc1fnYWNPygcAKd","label":"not_secret","meta":{"name":"subset_id","path":"web/fonts.rs","prefix":"font_hash = \"","source":"font_hash","surrounding":"hash of the font subset"}}
+{"id":"n-page_cursor-04","input":"vLcDlCzz83WDARKDklI50jwdZfTU2ZfMdOvS","label":"not_secret","meta":{"name":"page_token","path":"src/api/paginate.rs","prefix":"cursor = \"","source":"page_cursor","surrounding":"opaque cursor for the next page"}}
+{"id":"n-document_id-04","input":"IRWCcYzzmsbGcks8jbNGZVurQgpl","label":"not_secret","meta":{"name":"doc_id","path":"src/docs.rs","prefix":"document_id = \"","source":"document_id","surrounding":"public id of the document"}}
+{"id":"s-db_password-05","input":"vwFBY~hzzVqb!weSB1","label":"secret","meta":{"name":"DATABASE_PASS","path":"config/database.toml","source":"db_password"}}
+{"id":"s-api_key-05","input":"po3pSXpzzHg9T+hYyb+klfWyPBMF8Bu4M4rO","label":"secret","meta":{"name":"apiKey","path":".env","source":"api_key"}}
+{"id":"s-session_secret-05","input":"DkUF6MjzzHF4066dGVg2dbfYIwwNdDQz","label":"secret","meta":{"name":"session_secret","path":".env","source":"session_secret"}}
+{"id":"s-encryption_key-05","input":"b7SBwINzzmtHu+Uo1ihT2EXi7XumKoIM7r/3vWuwXcBq","label":"secret","meta":{"name":"MASTER_KEY","path":"config/secrets.yaml","source":"encryption_key"}}
+{"id":"s-webhook_secret-05","input":"sq2mnemzznw3EAhSFogiNb4CL2UvnOzTrxCLBYtIadk","label":"secret","meta":{"name":"signing_secret","path":"config/github.yaml","source":"webhook_secret"}}
+{"id":"s-client_secret-05","input":"zRoh3PJzzN9UbAo7aPGQYhogOHrb5VZqsLoN","label":"secret","meta":{"name":"client_secret","path":".env","source":"client_secret"}}
+{"id":"s-hmac_key-05","input":"lYJoqlzzzd8va1Wa8+d84/nJzqrnfvzA","label":"secret","meta":{"name":"signing_key","path":"config/app.toml","source":"hmac_key"}}
+{"id":"s-bearer_credential-05","input":"vToOSMVzzgv0vZOIFlO3RDBtu9i75whS5fjg","label":"secret","meta":{"name":"header","path":"tests/fixtures/request.http","source":"bearer_credential"}}
+{"id":"s-jwt_secret-05","input":"ctvTyfgzzH6ydCFymRy9","label":"secret","meta":{"name":"token_key","path":".env","source":"jwt_secret"}}
+{"id":"s-signing_key-05","input":"tvneZfXzz9dGegFQgzExb/r/GHiWoM6NZrgx5yGWyY14","label":"secret","meta":{"name":"signing_key","path":"config/release.toml","source":"signing_key"}}
+{"id":"n-content_hash-05","input":"C1cIxkMzztDIAEb35r7LQV6oQFpSI7HM9qcHWBxJ0D0m","label":"not_secret","meta":{"name":"sha256_base64","path":"Cargo.lock","source":"content_hash"}}
+{"id":"n-etag-05","input":"qyi2lgLzzFgkd12mDmhIhZgacCa","label":"not_secret","meta":{"name":"ETag","path":"tests/fixtures/headers.txt","source":"etag"}}
+{"id":"n-s3_version_id-05","input":"mVm2foVzzi7jTUb7ENbbfaLaE31hq49b","label":"not_secret","meta":{"name":"object_version","path":"config/bucket.toml","source":"s3_version_id"}}
+{"id":"n-build_cache_key-05","input":"0rQ5jUpzz6KjLiowTOuk7WHftsb5o7Bgz4VvQuT1RKH","label":"not_secret","meta":{"name":"cacheKey","path":"scripts/ci/ci-setup.sh","source":"build_cache_key"}}
+{"id":"n-asset_id-05","input":"dh8J8jLzzWjHazRu7Zj64mC00JXF","label":"not_secret","meta":{"name":"content_id","path":"config/assets.json","source":"asset_id"}}
+{"id":"n-span_id-05","input":"z4cizTczzQUNldHCoav8b35m","label":"not_secret","meta":{"name":"parent_id","path":"tests/fixtures/traces.json","source":"span_id"}}
+{"id":"n-share_token-05","input":"49qCZfazzTkmW2thhmHkf6dXhqhZKncz","label":"not_secret","meta":{"name":"public_token","path":"docs/api/sharing.md","source":"share_token"}}
+{"id":"n-font_hash-05","input":"xkpuRUKzz8YTFQ/7xJ5C89lL","label":"not_secret","meta":{"name":"woff2_hash","path":"assets/fonts/manifest.json","source":"font_hash"}}
+{"id":"n-page_cursor-05","input":"8jpcSXIzz9cpPWl2zhjsCjy9HY5kN4gwPeC3","label":"not_secret","meta":{"name":"next","path":"docs/api/pagination.md","source":"page_cursor"}}
+{"id":"n-document_id-05","input":"QV29hmnzzi5deA6hfUf1pKw50dVm","label":"not_secret","meta":{"name":"object_id","path":"config/documents.json","source":"document_id"}}
+{"id":"s-db_password-06","input":"%8a3h!Mizziiu&HkUE","label":"secret","meta":{"name":"DB_PASSWORD","path":".env","prefix":"password = \"","source":"db_password"}}
+{"id":"s-api_key-06","input":"WbvQN6qXzz0oKh/btNtJ2Pjq+fgzGWRP0SvX","label":"secret","meta":{"name":"X-Api-Key","path":"src/client.rs","prefix":"api_key = \"","source":"api_key"}}
+{"id":"s-session_secret-06","input":"ugrHfq3lzzXPjYMw/PzdrqyvBxc0+pwv","label":"secret","meta":{"name":"session_key","path":"src/auth/session.rs","prefix":"SESSION_SECRET=","source":"session_secret"}}
+{"id":"s-encryption_key-06","input":"2Kma58xizz8iVpzOwoWfwLSHImvsrlXR4nY1aCg4rWCZ","label":"secret","meta":{"name":"ENCRYPTION_KEY","path":"src/crypto/keys.rs","prefix":"ENCRYPTION_KEY=","source":"encryption_key"}}
+{"id":"s-webhook_secret-06","input":"nBZheMXhzzveJPUDnUKQBUQEgsI2jVeD2kdPpg2Fc0d","label":"secret","meta":{"name":"WEBHOOK_SECRET","path":"src/webhooks/verify.rs","prefix":"WEBHOOK_SECRET=","source":"webhook_secret"}}
+{"id":"s-client_secret-06","input":"iSouGDNRzzYQXlsi6dZyH5lNSDAFsCL7kUQO","label":"secret","meta":{"name":"oauth_secret","path":"src/oauth.rs","prefix":"CLIENT_SECRET=","source":"client_secret"}}
+{"id":"s-hmac_key-06","input":"oBbZHwAxzzCvztGaxHk/iKTd2kHHDQON","label":"secret","meta":{"name":"HMAC_KEY","path":"src/sign.rs","prefix":"HMAC_KEY=","source":"hmac_key"}}
+{"id":"s-bearer_credential-06","input":"HY2YHCkIzz7aCbYqormfCfnbvJGrfU1Zs+pI","label":"secret","meta":{"name":"authorization","path":"src/http/client.rs","prefix":"Authorization: Bearer ","source":"bearer_credential"}}
+{"id":"s-jwt_secret-06","input":"vKRoAxx7zztRHv#sKD9e","label":"secret","meta":{"name":"JWT_SECRET","path":"src/auth/jwt.rs","prefix":"JWT_SECRET=","source":"jwt_secret"}}
+{"id":"s-signing_key-06","input":"d6w6Gnlvzz/+UBjttrPXBEtchHu6V7aKfX2LYmQLtGJT","label":"secret","meta":{"name":"release_key","path":"scripts/release/sign.sh","prefix":"SIGNING_KEY=","source":"signing_key"}}
+{"id":"n-content_hash-06","input":"Fuf8v18TzzWz06MdJHAD8yx+jiBPIHO1venw4YgRibIO","label":"not_secret","meta":{"name":"digest","path":"src/cache.rs","prefix":"content_hash = \"","source":"content_hash"}}
+{"id":"n-etag-06","input":"tkxUW6o9zz4kVbtlhC4TqsfZmxO","label":"not_secret","meta":{"name":"if_none_match","path":"src/http/cache.rs","prefix":"ETag: \"","source":"etag"}}
+{"id":"n-s3_version_id-06","input":"sOeKvzeDzzl3qXHULbyYENgb0Dkm2EnQ","label":"not_secret","meta":{"name":"versionId","path":"src/storage/s3.rs","prefix":"versionId = \"","source":"s3_version_id"}}
+{"id":"n-build_cache_key-06","input":"1kw0lYvVzzCOYcx6sIGEwwvAgHRBl9POhQSsVqry7t8","label":"not_secret","meta":{"name":"CACHE_KEY","path":".github/workflows/ci.yml","prefix":"CACHE_KEY=","source":"build_cache_key"}}
+{"id":"n-asset_id-06","input":"UbyCQGv3zzE1zIGGIAF38i8VF9Cy","label":"not_secret","meta":{"name":"asset_id","path":"src/assets.rs","prefix":"asset_id = \"","source":"asset_id"}}
+{"id":"n-span_id-06","input":"AZVXq6aJzzD3u47N0jhf3t2x","label":"not_secret","meta":{"name":"span_id","path":"src/telemetry.rs","prefix":"span_id = \"","source":"span_id"}}
+{"id":"n-share_token-06","input":"cNjYPxkEzzYhDmGA3kMOcdSkZmqYLAU1","label":"not_secret","meta":{"name":"invite_id","path":"src/share.rs","prefix":"share_token = \"","source":"share_token"}}
+{"id":"n-font_hash-06","input":"dB4LyjRZzzERdoz0mreRLVTN","label":"not_secret","meta":{"name":"font_hash","path":"web/fonts.rs","prefix":"font_hash = \"","source":"font_hash"}}
+{"id":"n-page_cursor-06","input":"BifVRMIGzz19aLzEWWvh0FcGLxxO4YK8JRLw","label":"not_secret","meta":{"name":"cursor","path":"src/api/paginate.rs","prefix":"cursor = \"","source":"page_cursor"}}
+{"id":"n-document_id-06","input":"ZeM8ffIBzzsJRrd6NVh1egXNfWMz","label":"not_secret","meta":{"name":"document_id","path":"src/docs.rs","prefix":"document_id = \"","source":"document_id"}}
+{"id":"s-db_password-07","input":"~litJ+ZRszz1FX!ilN","label":"secret","meta":{"name":"db_password","prefix":"DB_PASSWORD=","source":"db_password","surrounding":"# credentials for the primary"}}
+{"id":"s-api_key-07","input":"x3LrKPdj7zzGcUx85ctWahRxFGNmqgAEkb1H","label":"secret","meta":{"name":"value","prefix":"X-Api-Key: ","source":"api_key","surrounding":"service credential"}}
+{"id":"s-session_secret-07","input":"ZwthktmELzzrXeQdiHTERwRSOvyxhHP0","label":"secret","meta":{"name":"value","prefix":"session_secret = \"","source":"session_secret","surrounding":"rotated on deploy"}}
+{"id":"s-encryption_key-07","input":"nmOpaoIl+zzTGgzkhUOPdfqXDnrJgnp/zMaoXSqJ9N88","label":"secret","meta":{"name":"encryption_key","prefix":"encryption_key = \"","source":"encryption_key","surrounding":"do not log"}}
+{"id":"s-webhook_secret-07","input":"cbYxZz8OrzzKrc41wfjBRqpIevoqXnqU5nBMCUwcEqx","label":"secret","meta":{"name":"webhook_secret","prefix":"webhook_secret = \"","source":"webhook_secret","surrounding":"shared with the sender"}}
+{"id":"s-client_secret-07","input":"2d4KdL9gmzzbbOLC0ucIJLfkAJWJDOSkKL68","label":"secret","meta":{"name":"value","prefix":"client_secret: \"","source":"client_secret","surrounding":"never sent to the browser"}}
+{"id":"s-hmac_key-07","input":"Tl+wgcyzHzz7Hdc8DQ2nMxuKetf+p+cA","label":"secret","meta":{"name":"hmac_key","prefix":"hmac_key = \"","source":"hmac_key","surrounding":"rotated with the release"}}
+{"id":"s-bearer_credential-07","input":"afLBXiYo2zz4CIHPV6jJewLCg4VArDbSHrB4","label":"secret","meta":{"name":"Authorization","prefix":"authorization = \"Bearer ","source":"bearer_credential","surrounding":"set by the caller"}}
+{"id":"s-jwt_secret-07","input":"6A3Ncr4JUzzug3sml&kY","label":"secret","meta":{"name":"jwt_secret","prefix":"jwt_secret = \"","source":"jwt_secret","surrounding":"rotate before the next release"}}
+{"id":"s-signing_key-07","input":"HG7wcTOwFzzgSwhpQT+MJ4qqa17xPNZgYOYyEj9ybYXz","label":"secret","meta":{"name":"value","prefix":"signing_key = \"","source":"signing_key","surrounding":"kept in the release environment"}}
+{"id":"n-content_hash-07","input":"aQqsR76KLzzh3nyMaxFeLDkm2EUWGwcQF8MNg41Sjssn","label":"not_secret","meta":{"name":"checksum","prefix":"digest: ","source":"content_hash","surrounding":"content address of the blob"}}
+{"id":"n-etag-07","input":"Gdj5VnqP7zzqSISEGyRy4GsVnh7","label":"not_secret","meta":{"name":"checksum","prefix":"etag = ","source":"etag","surrounding":"the CDN's entity tag"}}
+{"id":"n-s3_version_id-07","input":"qKN0GMl9qzzvUDTSnlnLAtpCq5NlNdZu","label":"not_secret","meta":{"name":"s3_version","prefix":"version_id: ","source":"s3_version_id","surrounding":"returned by the storage API"}}
+{"id":"n-build_cache_key-07","input":"H2ZflRECYzzRByscLBYHss7Ja5swTUQOVjicX8SZ6Rl","label":"not_secret","meta":{"name":"build_cache_key","prefix":"cache_key = \"","source":"build_cache_key","surrounding":"one per job and commit"}}
+{"id":"n-asset_id-07","input":"DERsEtRMYzzkaTENYIPNZi9uyUqF","label":"not_secret","meta":{"name":"blob_id","prefix":"id: ","source":"asset_id","surrounding":"public identifier of the file"}}
+{"id":"n-span_id-07","input":"EbdtapuBSzzBhdvdMKKCnex0","label":"not_secret","meta":{"name":"trace_id","prefix":"trace: ","source":"span_id","surrounding":"correlation id in the log"}}
+{"id":"n-share_token-07","input":"tuBhW0zrvzzbH3I0wo0nQ0Z1GsCXKRa6","label":"not_secret","meta":{"name":"token","prefix":"token: ","source":"share_token","surrounding":"anyone with the link may read it"}}
+{"id":"n-font_hash-07","input":"3h41ivctCzzSiuMeV7wi/BmT","label":"not_secret","meta":{"name":"subset_id","prefix":"subset: ","source":"font_hash","surrounding":"cache key for the woff2"}}
+{"id":"n-page_cursor-07","input":"VXCGYVBDMzz81Z3B6bPzchcV27WkXh3b3a68","label":"not_secret","meta":{"name":"page_token","prefix":"next: ","source":"page_cursor","surrounding":"not a secret: it only names a position"}}
+{"id":"n-document_id-07","input":"unmSWEANjzzqAbuUu3j7x1YiWO43","label":"not_secret","meta":{"name":"doc_id","prefix":"id: ","source":"document_id","surrounding":"stable across edits"}}
+{"id":"s-db_password-08","input":"bee2KkDPzszzak*K#I","label":"secret","meta":{"name":"DATABASE_PASS","path":"config/database.toml","source":"db_password"}}
+{"id":"s-api_key-08","input":"w6WoxG4mgVzz0aNu9Up2p/JTxOkGvd5HEfrw","label":"secret","meta":{"name":"API_KEY","path":".env","source":"api_key"}}
+{"id":"s-session_secret-08","input":"jF2j2NESlUzzwerHw9g6BzukcaKwsqNx","label":"secret","meta":{"name":"SESSION_SECRET","path":".env","source":"session_secret"}}
+{"id":"s-encryption_key-08","input":"Q6K0RnuHEpzzCfI3l++G0RgTVdBSOTYK2BFjDhqeLXAS","label":"secret","meta":{"name":"MASTER_KEY","path":"config/secrets.yaml","source":"encryption_key"}}
+{"id":"s-webhook_secret-08","input":"jYTG5JRBzUzz5eLHH5nppUiCCXvGRuigmdNooklzAop","label":"secret","meta":{"name":"signing_secret","path":"config/github.yaml","source":"webhook_secret"}}
+{"id":"s-client_secret-08","input":"eUfYtK4BmhzzcGIaMEQ708tcKFl9MnagX7b5","label":"secret","meta":{"name":"CLIENT_SECRET","path":".env","source":"client_secret"}}
+{"id":"s-hmac_key-08","input":"IkN4xR2AHSzzpn/X9HkInUCwaKf2uYCl","label":"secret","meta":{"name":"signing_key","path":"src/sign.rs","source":"hmac_key"}}
+{"id":"s-bearer_credential-08","input":"5Bf9C01RlGzzIdlIyb+GKgobmJbbkP1EyIp4","label":"secret","meta":{"name":"header","path":"src/http/client.rs","source":"bearer_credential"}}
+{"id":"s-jwt_secret-08","input":"mGftdIVeJrzzmxWG^jB0","label":"secret","meta":{"name":"token_key","path":"src/auth/jwt.rs","source":"jwt_secret"}}
+{"id":"s-signing_key-08","input":"ghpb1IyUxFzzrVejNNrj91iMZHsLYgOFmBEd87OLntNT","label":"secret","meta":{"name":"SIGNING_KEY","path":"scripts/release/sign.sh","source":"signing_key"}}
+{"id":"n-content_hash-08","input":"6eiu/hI4AWzzPcoUbhViwOIAZuiXCbwVhMhuVlR6HCHW","label":"not_secret","meta":{"name":"content_hash","path":"Cargo.lock","source":"content_hash"}}
+{"id":"n-etag-08","input":"4qpN3uuhdqzzoM6bcxE4KF4uhxf","label":"not_secret","meta":{"name":"etag","path":"src/http/cache.rs","source":"etag"}}
+{"id":"n-s3_version_id-08","input":"56fiEMa8D6zzUYoH6jPvKA474L7VDGig","label":"not_secret","meta":{"name":"object_version","path":"src/storage/s3.rs","source":"s3_version_id"}}
+{"id":"n-build_cache_key-08","input":"OrsmNza7kkzzOqrUA8HRu0KJ8OvcxqurEM9Nk7rbwtV","label":"not_secret","meta":{"name":"cacheKey","path":".github/workflows/ci.yml","source":"build_cache_key"}}
+{"id":"n-asset_id-08","input":"3stxQ7vO/EzzqDEv9Yj+6WYRfsDb","label":"not_secret","meta":{"name":"content_id","path":"src/assets.rs","source":"asset_id"}}
+{"id":"n-span_id-08","input":"a8gyOkE2OrzzjOAhO5wmQADm","label":"not_secret","meta":{"name":"parent_id","path":"src/telemetry.rs","source":"span_id"}}
+{"id":"n-share_token-08","input":"vKNecMVPc7zzQlLJ2zOZOeoaxuWz4u2a","label":"not_secret","meta":{"name":"share_token","path":"src/share.rs","source":"share_token"}}
+{"id":"n-font_hash-08","input":"cTqH24x2tgzzR42BxPhpCqXi","label":"not_secret","meta":{"name":"woff2_hash","path":"web/fonts.rs","source":"font_hash"}}
+{"id":"n-page_cursor-08","input":"kVaHD6qGEezzzbbDRCWDfOVm2iExKg3Oj9uy","label":"not_secret","meta":{"name":"next","path":"src/api/paginate.rs","source":"page_cursor"}}
+{"id":"n-document_id-08","input":"0wLP1xBkXqzzyLhVkmjgg9L2ARFJ","label":"not_secret","meta":{"name":"object_id","path":"src/docs.rs","source":"document_id"}}
+{"id":"s-db_password-09","input":"jZyCk46wdNhzzuB7ZQ","label":"secret","meta":{"name":"DB_PASSWORD","path":".env","prefix":"password = \"","source":"db_password"}}
+{"id":"s-api_key-09","input":"w64unqNDUKLzzx656E4sFSg2N3mO1DMuyCPM","label":"secret","meta":{"name":"apiKey","path":"src/client.rs","prefix":"api_key = \"","source":"api_key"}}
+{"id":"s-session_secret-09","input":"OeUtC0dauWTzzPGZLSD8+sk87Gd23jaO","label":"secret","meta":{"name":"session_secret","path":"src/auth/session.rs","prefix":"session_secret = \"","source":"session_secret"}}
+{"id":"s-encryption_key-09","input":"R/kcPwpsJT2zz3xrnbjY+W3bnppwLblZ/cpQkRd/MD0R","label":"secret","meta":{"name":"ENCRYPTION_KEY","path":"src/crypto/keys.rs","prefix":"encryption_key = \"","source":"encryption_key"}}
+{"id":"s-webhook_secret-09","input":"EaLAqaCklLKzzlcMzA4Sw2k1vWG9TtuQundKrV9o4ax","label":"secret","meta":{"name":"WEBHOOK_SECRET","path":"src/webhooks/verify.rs","prefix":"webhook_secret = \"","source":"webhook_secret"}}
+{"id":"s-client_secret-09","input":"WlfHfR4KmCFzztkkRA1YTo1ylAvw8Hx8GlBd","label":"secret","meta":{"name":"client_secret","path":"src/oauth.rs","prefix":"client_secret: \"","source":"client_secret"}}
+{"id":"s-hmac_key-09","input":"jP7uC5G1JFBzzktKJBKqvNMdt7yBEfmq","label":"secret","meta":{"name":"HMAC_KEY","path":"config/app.toml","prefix":"hmac_key = \"","source":"hmac_key"}}
+{"id":"s-bearer_credential-09","input":"QYev3J1Lf06zzaiVSvBd+sosl1Jv+p6PiIg+","label":"secret","meta":{"name":"authorization","path":"tests/fixtures/request.http","prefix":"authorization = \"Bearer ","source":"bearer_credential"}}
+{"id":"s-jwt_secret-09","input":"v0M3*wEgj^&zzTCIJUuJ","label":"secret","meta":{"name":"JWT_SECRET","path":".env","prefix":"jwt_secret = \"","source":"jwt_secret"}}
+{"id":"s-signing_key-09","input":"GJLsIXetsq1zzt/XpnqyLZAgTNs3EBho8HOfKSH7vq9n","label":"secret","meta":{"name":"signing_key","path":"config/release.toml","prefix":"signing_key = \"","source":"signing_key"}}
+{"id":"n-content_hash-09","input":"2FO78HQquq2zzBHRA8Ee1RpaVA/B2QzP78+Umah49g1C","label":"not_secret","meta":{"name":"sha256_base64","path":"src/cache.rs","prefix":"digest: ","source":"content_hash"}}
+{"id":"n-etag-09","input":"MjSueRKZmPGzzFPswwqwVVwyS7f","label":"not_secret","meta":{"name":"ETag","path":"tests/fixtures/headers.txt","prefix":"etag = ","source":"etag"}}
+{"id":"n-s3_version_id-09","input":"exxKOcBmfEYzzkPjUHpimOWbkOkfmH4I","label":"not_secret","meta":{"name":"versionId","path":"config/bucket.toml","prefix":"version_id: ","source":"s3_version_id"}}
+{"id":"n-build_cache_key-09","input":"1X6pt2wEUUOzzJ6yK9LIOelZt4o1d6tTc073v56Md8o","label":"not_secret","meta":{"name":"CACHE_KEY","path":"scripts/ci/ci-setup.sh","prefix":"cache_key = \"","source":"build_cache_key"}}
+{"id":"n-asset_id-09","input":"+5LSIrxN6PyzzVARSQ8XbT70lH7B","label":"not_secret","meta":{"name":"asset_id","path":"config/assets.json","prefix":"id: ","source":"asset_id"}}
+{"id":"n-span_id-09","input":"WRz6y3xL1PKzzrLQDu1uJpKX","label":"not_secret","meta":{"name":"span_id","path":"tests/fixtures/traces.json","prefix":"trace: ","source":"span_id"}}
+{"id":"n-share_token-09","input":"h1YDxB3K7dozzQV3LxJE18ia2UhhBpTu","label":"not_secret","meta":{"name":"public_token","path":"docs/api/sharing.md","prefix":"token: ","source":"share_token"}}
+{"id":"n-font_hash-09","input":"m65ZGnz3qllzzNYdph3Wwffv","label":"not_secret","meta":{"name":"font_hash","path":"assets/fonts/manifest.json","prefix":"subset: ","source":"font_hash"}}
+{"id":"n-page_cursor-09","input":"UYo4QCDoa9KzzPqhfH91Ea7BHFgbPqnBnP3b","label":"not_secret","meta":{"name":"cursor","path":"docs/api/pagination.md","prefix":"next: ","source":"page_cursor"}}
+{"id":"n-document_id-09","input":"MBNOuWSPBh2zzQc0pCRr0qlz2CTe","label":"not_secret","meta":{"name":"document_id","path":"config/documents.json","prefix":"id: ","source":"document_id"}}

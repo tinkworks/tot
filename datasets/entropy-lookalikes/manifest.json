@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "name": "entropy-lookalikes",
+  "version": "1.0.0",
+  "description": "High-entropy candidates an entropy detector flags: synthetic secrets to keep and harmless look-alikes (cache keys, etags, hashes, cursors, public ids) to suppress, with context.",
+  "labels": [
+    "not_secret",
+    "secret"
+  ],
+  "provenance": {
+    "source": "tot generator tools/datasets/gen_entropy_lookalikes.py (seed tot-entropy-lookalikes-v1; zz markers, .invalid hosts; no real secret)",
+    "synthetic": true,
+    "license": "CC0-1.0",
+    "labeled_by": "generator: secret when the value is a credential to redact, not_secret when it is a public identifier or checksum",
+    "created": "2026-12-16"
+  },
+  "examples": {
+    "file": "examples.jsonl",
+    "count": 200,
+    "id": "sha256:b8b9a8bbb7acbb4b82a83881a2b5c8449b6a5efa44be8f5d3565fa39070cdc73"
+  }
+}
