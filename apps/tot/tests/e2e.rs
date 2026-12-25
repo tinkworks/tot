@@ -2704,6 +2704,13 @@ fn score_refuses_without_quoting_the_input() {
     }
 }
 
+/// Advice about `--schema` only where it helps: a missing file is just that.
+#[test]
+fn score_mentions_the_schema_only_when_the_model_does_not_read_text() {
+    let err = tot_score(&["models/no-such-model.json"], "").expect_err("no such file");
+    assert!(err.contains("no-such-model.json") && !err.contains("--schema"), "{err}");
+}
+
 /// Another program can keep it running: each line is answered before the next one is sent.
 #[test]
 fn score_answers_a_line_before_the_next() {
