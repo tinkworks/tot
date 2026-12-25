@@ -20,11 +20,16 @@
 //!   same input gives the same bits on every platform (the `bit_exact` test pins a few).
 //! - **Bounded.** Each input is cut to its cap ([`MAX_VALUE`] and the others) before it is read, so
 //!   the work is linear in at most about 10 KiB whatever the caller passes, plus one 8 KiB table
-//!   and, for a value shaped like a JWT, its header decoded once.
+//!   and, for a value shaped like a JWT, its header decoded once. The value is read once for every
+//!   count (`Counts`), and a word is looked up once for every word list (`words`).
 //! - **Total.** It never panics, and every value is finite.
 
 use crate::math::ln;
 use crate::{Decision, EvalError, LoadedModel, Model};
+
+mod words;
+
+use words::Words;
 
 /// The version of the feature set: [`NAMES`] and the meaning of each value.
 pub const VERSION: u32 = 2;
@@ -317,8 +322,8 @@ pub fn extract(value: &[u8], context: &Context<'_>) -> Features {
     out.push("len_bytes", n);
     out.push("len_truncated", flag(truncated));
 
-    let classes = Classes::of(v);
-    let counts = classes.counts();
+    let read = Counts::of(v);
+    let counts = read.classes;
     for (name, c) in ["count_upper", "count_lower", "count_digit", "count_symbol", "count_space", "count_control", "count_non_ascii"]
         .into_iter()
         .zip(counts)
@@ -332,25 +337,26 @@ pub fn extract(value: &[u8], context: &Context<'_>) -> Features {
         out.push(name, ratio(c, v.len()));
     }
     out.push("class_kinds", counts[..4].iter().filter(|c| **c > 0).count() as f64);
-    out.push("utf8_valid", flag(utf8_valid(v, truncated)));
+    out.push("utf8_valid", flag(counts[Class::NonAscii as usize] == 0 || utf8_valid(v, truncated)));
 
-    let (h, share) = entropy(v.iter().map(|b| usize::from(*b)), BYTE_SYMBOLS);
+    let (h, share) = entropy(read.each(|_| true), v.len(), BYTE_SYMBOLS);
     out.push("entropy_bytes", h);
     out.push("entropy_bytes_share", share);
-    let (h, share) = entropy(v.iter().filter(|b| b.is_ascii_hexdigit()).map(|b| usize::from(b.to_ascii_lowercase())), HEX_SYMBOLS);
+    let hex = read.sum(|b| b.is_ascii_hexdigit());
+    let (h, share) = entropy(read.each_hex_digit(), hex, HEX_SYMBOLS);
     out.push("entropy_hex", h);
     out.push("entropy_hex_share", share);
-    let (h, share) = entropy(v.iter().filter(|b| is_base64_any(**b)).map(|b| usize::from(*b)), BASE64_SYMBOLS);
+    let (h, share) = entropy(read.each(is_base64_any), read.sum(is_base64_any), BASE64_SYMBOLS);
     out.push("entropy_base64", h);
     out.push("entropy_base64_share", share);
 
-    let bigrams = Bigrams::of(v);
+    let bigrams = &read.bigrams;
     out.push("bigram_distinct_ratio", ratio(bigrams.distinct, bigrams.pairs));
     out.push("bigram_repeat_ratio", ratio(bigrams.repeat, bigrams.pairs));
     out.push("bigram_sequential_ratio", ratio(bigrams.sequential, bigrams.pairs));
     out.push("bigram_class_change_ratio", ratio(bigrams.class_change, bigrams.pairs));
     let letters = counts[0] + counts[1];
-    out.push("vowel_ratio", ratio(v.iter().filter(|b| VOWELS.contains(b)).count(), letters));
+    out.push("vowel_ratio", ratio(read.sum(|b| VOWELS.contains(&b)), letters));
 
     let name_words = Words::of(name);
     out.push("name_present", flag(!name.is_empty()));
@@ -364,7 +370,7 @@ pub fn extract(value: &[u8], context: &Context<'_>) -> Features {
     out.push("prefix_auth_scheme", flag(auth_scheme(prefix, &prefix_words)));
     out.push("prefix_quote", flag(prefix.last().is_some_and(|b| QUOTES.contains(b))));
 
-    out.push("surrounding_secret_word", flag(Words::of(surrounding).secret));
+    out.push("surrounding_secret_word", flag(words::any_secret(surrounding)));
 
     let kind = file_kind(path);
     out.push("path_present", flag(!path.is_empty()));
@@ -378,16 +384,17 @@ pub fn extract(value: &[u8], context: &Context<'_>) -> Features {
     ] {
         out.push(name, flag(kind == Some(k)));
     }
-    out.push("file_test_path", flag(test_path(path)));
+    out.push("file_test_path", flag(words::any_test(path)));
 
     out.push("provider_prefix", flag(provider_prefix(v)));
 
-    out.push("format_hex", flag(!v.is_empty() && v.iter().all(u8::is_ascii_hexdigit)));
-    out.push("format_base64", flag(base64_shape(v, BASE64_EXTRA)));
-    out.push("format_base64url", flag(base64_shape(v, BASE64URL_EXTRA)));
+    out.push("format_hex", flag(!v.is_empty() && hex == v.len()));
+    out.push("format_base64", flag(base64_shape(v, &read, BASE64_EXTRA)));
+    out.push("format_base64url", flag(base64_shape(v, &read, BASE64URL_EXTRA)));
     out.push("format_jwt", flag(jwt_shape(v)));
     out.push("format_uuid", flag(uuid_shape(v)));
-    let pem = pem_label(v);
+    // A header has the dashes of its start and of its end, so most values need no search for one.
+    let pem = if read.of_byte(b'-') < 2 * PEM_END.len() { None } else { pem_label(v) };
     out.push("format_pem", flag(pem.is_some()));
     out.push("format_pem_private", flag(pem.is_some_and(|label| find(label, PEM_PRIVATE).is_some())));
 
@@ -445,7 +452,13 @@ enum Class {
     NonAscii,
 }
 
-fn class(b: u8) -> Class {
+impl Class {
+    fn is_alphanumeric(self) -> bool {
+        matches!(self, Class::Upper | Class::Lower | Class::Digit)
+    }
+}
+
+const fn class(b: u8) -> Class {
     match b {
         b'A'..=b'Z' => Class::Upper,
         b'a'..=b'z' => Class::Lower,
@@ -457,20 +470,97 @@ fn class(b: u8) -> Class {
     }
 }
 
-/// How many bytes of each class, in [`Class`] order.
-struct Classes([usize; 7]);
-
-impl Classes {
-    fn of(v: &[u8]) -> Classes {
-        let mut c = [0usize; 7];
-        for b in v {
-            c[class(*b) as usize] += 1;
+/// The [`class`] of every byte.
+static CLASSES: [Class; 256] = {
+    let mut classes = [Class::Control; 256];
+    let mut b = 0u8;
+    loop {
+        classes[b as usize] = class(b);
+        if b == u8::MAX {
+            break classes;
         }
-        Classes(c)
+        b += 1;
+    }
+};
+
+/// What one pass over the value counts.
+struct Counts {
+    /// How often each byte occurs.
+    bytes: [u32; 256],
+    /// One bit for each byte that occurs, so that a short value's 256 counts aren't all read.
+    present: [u64; 4],
+    /// How many bytes of each class, in [`Class`] order.
+    classes: [usize; 7],
+    bigrams: Bigrams,
+}
+
+/// Counts over adjacent byte pairs.
+#[derive(Default)]
+struct Bigrams {
+    pairs: usize,
+    distinct: usize,
+    repeat: usize,
+    sequential: usize,
+    class_change: usize,
+}
+
+impl Counts {
+    fn of(v: &[u8]) -> Counts {
+        let mut c = Counts { bytes: [0; 256], present: [0; 4], classes: [0; 7], bigrams: Bigrams::default() };
+        // One bit per possible pair: 65 536 bits, 8 KiB.
+        let mut seen = [0u64; 1024];
+        let mut before = None;
+        for &y in v {
+            let y_class = CLASSES[usize::from(y)];
+            c.bytes[usize::from(y)] += 1;
+            c.present[usize::from(y >> 6)] |= 1 << (y & 63);
+            if let Some((x, x_class)) = before.replace((y, y_class)) {
+                let pair = usize::from(x) << 8 | usize::from(y);
+                let (word, bit) = (pair >> 6, 1u64 << (pair & 63));
+                c.bigrams.distinct += usize::from(seen[word] & bit == 0);
+                seen[word] |= bit;
+                c.bigrams.repeat += usize::from(x == y);
+                c.bigrams.sequential += usize::from(x_class.is_alphanumeric() && y_class.is_alphanumeric() && x.abs_diff(y) == 1);
+                c.bigrams.class_change += usize::from(x_class != y_class);
+            }
+        }
+        c.bigrams.pairs = v.len().saturating_sub(1);
+        for b in c.symbols() {
+            c.classes[CLASSES[usize::from(b)] as usize] += c.of_byte(b);
+        }
+        c
     }
 
-    fn counts(&self) -> [usize; 7] {
-        self.0
+    /// The bytes that occur, in order.
+    fn symbols(&self) -> impl Iterator<Item = u8> + use<> {
+        let mut present = self.present;
+        std::iter::from_fn(move || {
+            let word = present.iter().position(|bits| *bits != 0)?;
+            let bit = present[word].trailing_zeros() as usize;
+            present[word] &= present[word] - 1;
+            u8::try_from(word * 64 + bit).ok()
+        })
+    }
+
+    fn of_byte(&self, b: u8) -> usize {
+        self.bytes[usize::from(b)] as usize
+    }
+
+    /// How often each byte that `of` says yes to occurs, in byte order, without those that don't.
+    fn each(&self, of: impl Fn(u8) -> bool) -> impl Iterator<Item = usize> {
+        self.symbols().filter(move |b| of(*b)).map(|b| self.of_byte(b))
+    }
+
+    /// How many bytes `of` says yes to.
+    fn sum(&self, of: impl Fn(u8) -> bool) -> usize {
+        self.each(of).sum()
+    }
+
+    /// How often each hex digit occurs, in either case, without those that don't.
+    fn each_hex_digit(&self) -> impl Iterator<Item = usize> {
+        let digits = (b'0'..=b'9').map(|b| self.of_byte(b));
+        let letters = (b'a'..=b'f').map(|b| self.of_byte(b) + self.of_byte(b.to_ascii_uppercase()));
+        digits.chain(letters).filter(|c| *c > 0)
     }
 }
 
@@ -491,69 +581,32 @@ fn is_base64_any(b: u8) -> bool {
     b.is_ascii_alphanumeric() || BASE64_EXTRA.contains(&b) || BASE64URL_EXTRA.contains(&b)
 }
 
-/// Shannon entropy of the symbols (each below 256), in bits per symbol, and its share of the most
-/// `n` symbols over an alphabet of `size` can have, `log2(min(n, size))` (0 when that is 0; at most 1).
+/// Shannon entropy of `n` symbols, in bits per symbol, from how often each that occurs does, and its
+/// share of the most `n` symbols over an alphabet of `size` can have, `log2(min(n, size))` (0 when
+/// that is 0; at most 1).
 ///
-/// `H = -sum(p ln p) / ln 2` over the symbols that occur, in symbol order, with `p = count / n` and
+/// `H = -sum(p ln p) / ln 2` in the order of `counts`, the symbols' order, with `p = count / n` and
 /// tot's own `ln`: the same bits everywhere. One symbol gives exactly 0, since `ln 1` is exactly 0.
-fn entropy(symbols: impl Iterator<Item = usize>, size: usize) -> (f64, f64) {
-    let mut counts = [0usize; 256];
-    let mut n = 0usize;
-    for s in symbols {
-        counts[s & 0xff] += 1;
-        n += 1;
-    }
+fn entropy(counts: impl Iterator<Item = usize>, n: usize, size: usize) -> (f64, f64) {
     if n == 0 {
         return (0.0, 0.0);
     }
     let total = n as f64;
     let mut nats = 0.0;
-    for &c in counts.iter().filter(|c| **c > 0) {
-        let p = c as f64 / total;
-        nats -= p * ln(p);
+    // Most symbols of a short value occur as often as the one before, which gives the same term.
+    let (mut last, mut term) = (0, 0.0);
+    for c in counts {
+        if c != last {
+            let p = c as f64 / total;
+            (last, term) = (c, p * ln(p));
+        }
+        nats -= term;
     }
     // Each term is at least 0 (`ln p <= 0`); `max` keeps a lone `-0.0` out.
     let nats = nats.max(0.0);
     let most = ln(n.min(size) as f64);
     let share = if most > 0.0 { (nats / most).min(1.0) } else { 0.0 };
     (nats / std::f64::consts::LN_2, share)
-}
-
-/// Counts over adjacent byte pairs.
-struct Bigrams {
-    pairs: usize,
-    distinct: usize,
-    repeat: usize,
-    sequential: usize,
-    class_change: usize,
-}
-
-impl Bigrams {
-    fn of(v: &[u8]) -> Bigrams {
-        // One bit per possible pair: 65 536 bits, 8 KiB.
-        let mut seen = vec![0u64; 1024];
-        let mut b = Bigrams { pairs: 0, distinct: 0, repeat: 0, sequential: 0, class_change: 0 };
-        for w in v.windows(2) {
-            let (x, y) = (w[0], w[1]);
-            b.pairs += 1;
-            let pair = usize::from(x) << 8 | usize::from(y);
-            let (word, bit) = (pair >> 6, 1u64 << (pair & 63));
-            if seen[word] & bit == 0 {
-                seen[word] |= bit;
-                b.distinct += 1;
-            }
-            if x == y {
-                b.repeat += 1;
-            }
-            if x.is_ascii_alphanumeric() && y.is_ascii_alphanumeric() && x.abs_diff(y) == 1 {
-                b.sequential += 1;
-            }
-            if class(x) != class(y) {
-                b.class_change += 1;
-            }
-        }
-        b
-    }
 }
 
 /// Words in a name or text that call the value a secret. Sorted.
@@ -632,164 +685,6 @@ const BLANKS: &[u8] = b" \t";
 
 /// The quotes that open a value.
 const QUOTES: &[u8] = b"\"'`";
-
-/// What the words of a name or text say, and the last word.
-struct Words<'a> {
-    secret: bool,
-    key: bool,
-    benign: bool,
-    last: &'a [u8],
-}
-
-impl<'a> Words<'a> {
-    /// Looks each word of `text` ([`for_each_word`]), and each pair of adjacent words joined, up
-    /// case-insensitively.
-    fn of(text: &'a [u8]) -> Words<'a> {
-        let mut w = Words { secret: false, key: false, benign: false, last: &[] };
-        // Each word is looked up when the next one is known, so a following
-        // `ttl`/`count`/`limit` can still excuse it (`look`).
-        let mut prev: &[u8] = &[];
-        let mut pending: &[u8] = &[];
-        for_each_word(text, |word| {
-            if !pending.is_empty() {
-                w.look(prev, pending, word);
-                prev = pending;
-            }
-            pending = word;
-        });
-        if pending.is_empty() {
-            w.last = prev;
-        } else {
-            w.look(prev, pending, &[]);
-            w.last = pending;
-        }
-        w
-    }
-
-    /// One word against every list; `secret_excluded` keeps a setting's word (`max_tokens`)
-    /// from counting as a secret, without excusing it as a key or a benign word.
-    fn scan(&mut self, w: &[u8], secret_excluded: bool) {
-        self.secret |= !secret_excluded && secret_word(w);
-        self.key |= key_word(w);
-        self.benign |= in_list(BENIGN_WORDS, w);
-    }
-
-    /// A word is looked up as it is and without trailing digits (`Key2` is `Key`). It is a secret
-    /// word if it is one, or a qualifier or a secret word run together with a secret or key word
-    /// (`SECRETKEY`, `accesstoken`, `privkey`), and so is a pair of adjacent words joined
-    /// (`api` `Key2` is `apikey`) — unless it is a setting: right after [`NOT_SECRET_BEFORE`]
-    /// (`max_tokens`) or right before [`NOT_SECRET_AFTER`] (`token_ttl`), in which case it does
-    /// not count as a secret. The exclusion compares the bare neighbors, so `max2_tokens`
-    /// is excused too.
-    fn look(&mut self, prev: &[u8], word: &[u8], next: &[u8]) {
-        if word.len() > MAX_WORD {
-            return;
-        }
-        let bare = bare_word(word);
-        let excluded = in_list(NOT_SECRET_BEFORE, bare_word(prev)) || in_list(NOT_SECRET_AFTER, bare_word(next));
-        self.scan(word, excluded);
-        if bare.len() != word.len() {
-            self.scan(bare, excluded);
-        }
-        let mut buf = [0u8; MAX_WORD];
-        if !prev.is_empty()
-            && let Some(joined) = join(&mut buf, prev, bare)
-        {
-            self.secret |= !excluded && secret_word(joined);
-        }
-    }
-}
-
-/// Calls `f` with each word of `text`, cut at every byte that is not an ASCII letter or digit and
-/// at case changes (`apiKey` is `api` `Key`; `APIKey` is `API` `Key`; `FooTest` is `Foo` `Test`).
-fn for_each_word<'a>(text: &'a [u8], mut f: impl FnMut(&'a [u8])) {
-    let mut start = None;
-    for i in 0..=text.len() {
-        let boundary = match text.get(i) {
-            None => true,
-            Some(b) if !b.is_ascii_alphanumeric() => true,
-            Some(b) => start.is_some() && camel_boundary(text, i, *b),
-        };
-        if boundary && let Some(s) = start.take() {
-            f(&text[s..i]);
-        }
-        if text.get(i).is_some_and(u8::is_ascii_alphanumeric) && start.is_none() {
-            start = Some(i);
-        }
-    }
-}
-
-/// The longest entry of a word list, for bounding the splits in [`run_together`].
-const fn longest(list: &[&str]) -> usize {
-    let mut n = 0;
-    let mut i = 0;
-    while i < list.len() {
-        if list[i].len() > n {
-            n = list[i].len();
-        }
-        i += 1;
-    }
-    n
-}
-
-/// The longest start a run-together word can match: a qualifier or a secret word.
-const RUN_FIRST: usize =
-    if longest(SECRET_QUALIFIERS) > longest(SECRET_WORDS) { longest(SECRET_QUALIFIERS) } else { longest(SECRET_WORDS) };
-
-/// The longest rest a run-together secret word can match: a secret or a key word.
-const RUN_SECOND_SECRET: usize = if longest(SECRET_WORDS) > longest(KEY_WORDS) { longest(SECRET_WORDS) } else { longest(KEY_WORDS) };
-
-/// `w` is a secret word, or a qualifier or secret word followed by a secret or key word.
-fn secret_word(w: &[u8]) -> bool {
-    in_list(SECRET_WORDS, w)
-        || run_together(
-            w,
-            |a| in_list(SECRET_QUALIFIERS, a) || in_list(SECRET_WORDS, a),
-            |b| in_list(SECRET_WORDS, b) || in_list(KEY_WORDS, b),
-            RUN_FIRST,
-            RUN_SECOND_SECRET,
-        )
-}
-
-/// `w` is a key word, or a qualifier or secret word followed by one (`privkey`).
-fn key_word(w: &[u8]) -> bool {
-    in_list(KEY_WORDS, w)
-        || run_together(
-            w,
-            |a| in_list(SECRET_QUALIFIERS, a) || in_list(SECRET_WORDS, a),
-            |b| in_list(KEY_WORDS, b),
-            RUN_FIRST,
-            longest(KEY_WORDS),
-        )
-}
-
-/// `w` splits into a non-empty start that is `first`, at most `max_first` bytes, and a non-empty
-/// rest that is `second`, at most `max_second` bytes. The bounds are the lists' longest entries,
-/// so a split outside them cannot match either side.
-fn run_together(w: &[u8], first: impl Fn(&[u8]) -> bool, second: impl Fn(&[u8]) -> bool, max_first: usize, max_second: usize) -> bool {
-    let lo = w.len().saturating_sub(max_second);
-    let hi = w.len().min(max_first);
-    (lo..=hi).any(|i| i > 0 && i < w.len() && first(&w[..i]) && second(&w[i..]))
-}
-
-/// `a` then `b` in `buf`, if they fit.
-fn join<'b>(buf: &'b mut [u8; MAX_WORD], a: &[u8], b: &[u8]) -> Option<&'b [u8]> {
-    let n = a.len().checked_add(b.len()).filter(|n| *n <= MAX_WORD)?;
-    buf[..a.len()].copy_from_slice(a);
-    buf[a.len()..n].copy_from_slice(b);
-    Some(&buf[..n])
-}
-
-/// A new word starts at `i` (an upper-case letter) after a lower-case letter or a digit, or after an
-/// upper-case letter when a lower-case one follows (`APIKey`: `Key` starts at `K`).
-fn camel_boundary(text: &[u8], i: usize, b: u8) -> bool {
-    if !b.is_ascii_uppercase() {
-        return false;
-    }
-    let before = i.checked_sub(1).and_then(|j| text.get(j)).copied().unwrap_or(0);
-    let after = text.get(i + 1).copied().unwrap_or(0);
-    before.is_ascii_lowercase() || before.is_ascii_digit() || (before.is_ascii_uppercase() && after.is_ascii_lowercase())
-}
 
 /// The prefix ends in an assignment ([`ASSIGNMENTS`]), then optional blanks and quotes.
 fn assignment(prefix: &[u8]) -> bool {
@@ -951,13 +846,6 @@ fn file_kind(path: &[u8]) -> Option<FileKind> {
     }
 }
 
-/// Any word of the path, split like a name ([`for_each_word`]), marks test or example data.
-fn test_path(path: &[u8]) -> bool {
-    let mut hit = false;
-    for_each_word(path, |w| hit |= in_list(TEST_WORDS, w));
-    hit
-}
-
 /// Known providers' key prefixes, matched case-sensitively at the start of a value longer than the
 /// prefix. Public formats, each documented by its provider. Sorted by bytes.
 const PROVIDER_PREFIXES: &[&str] = &[
@@ -1023,14 +911,15 @@ fn provider_prefix(v: &[u8]) -> bool {
 
 /// Base64 with the given two extra characters: a non-empty body over `A-Za-z0-9` and those two,
 /// then up to [`BASE64_MAX_PAD`] `=`. Padded, the length is a multiple of 4; unpadded, the body's
-/// length is not 1 more than one (no base64 string has that length).
-fn base64_shape(v: &[u8], extra: &[u8]) -> bool {
-    let body = trim_end(v, |b| b == b'=');
-    let pad = v.len() - body.len();
-    if body.is_empty() || pad > BASE64_MAX_PAD || !body.iter().all(|b| b.is_ascii_alphanumeric() || extra.contains(b)) {
+/// length is not 1 more than one (no base64 string has that length). `read` is what `v` counts.
+fn base64_shape(v: &[u8], read: &Counts, extra: &[u8]) -> bool {
+    let pad = v.len() - trim_end(v, |b| b == b'=').len();
+    // `=` is outside the alphabet, so the padding is all of `v` that may be.
+    let within = read.sum(|b| b.is_ascii_alphanumeric() || extra.contains(&b));
+    if within == 0 || pad > BASE64_MAX_PAD || within + pad != v.len() {
         return false;
     }
-    if pad > 0 { v.len().is_multiple_of(4) } else { body.len() % 4 != 1 }
+    if pad > 0 { v.len().is_multiple_of(4) } else { v.len() % 4 != 1 }
 }
 
 /// The most `=` base64 ends in.
@@ -1046,17 +935,15 @@ const JWT_MIN_PAYLOAD: usize = 3;
 /// the header starts with `eyJ` and decodes to a JSON object; the payload has at least
 /// [`JWT_MIN_PAYLOAD`] bytes. The signature may be empty (`alg` `none`).
 fn jwt_shape(v: &[u8]) -> bool {
+    if !v.starts_with(JWT_HEADER_START) {
+        return false;
+    }
     let mut parts = v.split(|b| *b == b'.');
     let (Some(header), Some(payload), Some(signature), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
         return false;
     };
     let b64url = |p: &[u8]| p.len() % 4 != 1 && p.iter().all(|b| b.is_ascii_alphanumeric() || BASE64URL_EXTRA.contains(b));
-    header.starts_with(JWT_HEADER_START)
-        && payload.len() >= JWT_MIN_PAYLOAD
-        && b64url(header)
-        && b64url(payload)
-        && b64url(signature)
-        && json_object(header)
+    payload.len() >= JWT_MIN_PAYLOAD && b64url(header) && b64url(payload) && b64url(signature) && json_object(header)
 }
 
 /// `part`, unpadded base64url, decodes to a JSON object. Its length is at most [`MAX_VALUE`].
@@ -1112,6 +999,8 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 
 #[cfg(test)]
 mod bit_exact;
+#[cfg(test)]
+mod plain;
 #[cfg(test)]
 mod props;
 #[cfg(test)]

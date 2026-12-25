@@ -1722,8 +1722,8 @@ fn eval_refuses_a_text_the_model_cannot_read() {
 /// m3max-shared) must not silently rot by an order of magnitude. This test runs in the
 /// unoptimized test profile (local debug p50 about 41 µs and 10 k/s, 2026-12-21, the debug
 /// `bench_secret` example), and CI runners are shared and slower than m3max-shared, so the
-/// tolerance is deliberately loose: p50 under 250 µs (about 6x the local debug measurement, ~80x
-/// the release row) and at least 1.5 k decisions/s (about 7x below local debug, ~60x below
+/// tolerance is deliberately loose: p50 under 100 µs (about 6x the local debug measurement, ~70x
+/// the release row) and at least 4 k decisions/s (about 6x below local debug, ~80x below
 /// release) over 20,000 warm decisions on the committed model and dataset. The dataset's values
 /// of up to 4 KiB (#108) set the throughput. Shared-runner noise does not flake while a 10x
 /// regression still fails.
@@ -1758,13 +1758,13 @@ fn secret_model_decision_latency_stays_within_the_published_tolerance() {
     }
     ns.sort_unstable();
     let p50 = ns[ns.len() / 2];
-    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is 3.17 µs)");
+    assert!(p50 < 100_000, "p50 decision latency {p50} ns is over the 100 µs debug-profile tolerance (published release S1 is 1.42 µs)");
     let t = std::time::Instant::now();
     for i in 0..20_000 {
         let _ = std::hint::black_box(model.decide(std::hint::black_box(&candidates[i % candidates.len()])).expect("decision"));
     }
     let per_sec = 20_000.0 / t.elapsed().as_secs_f64();
-    assert!(per_sec >= 1_500.0, "throughput {per_sec:.0}/s is under the 1.5k/s debug-profile tolerance (published release S1 is 94 k/s)");
+    assert!(per_sec >= 4_000.0, "throughput {per_sec:.0}/s is under the 4k/s debug-profile tolerance (published release S1 is 333 k/s)");
 }
 
 /// The library classify seam erk#27 agreed to: an entropy candidate with bounded context gets a

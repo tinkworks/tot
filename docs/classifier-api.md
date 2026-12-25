@@ -87,7 +87,7 @@ Feature-set version mismatches are refused at load (`ModelUnavailable`).
 
 Published in [benchmarks.md](benchmarks.md#the-secret-classifier) (row `S3`, measured by
 `python3 -I bench/secret/run.py 5` on `m3max-shared`): the `classify` path includes building tot's
-feature context from the bounded `before`/`after`, copying the candidate, extracting the 54 string
-features and scoring the linear model; it has no async, no allocation beyond the candidate copy,
-context join, feature vector and explanation, and no I/O. The underlying `StringModel::decide`
+feature context from the bounded `before`/`after`, extracting the 54 string features and scoring the
+linear model; it has no async, no allocation beyond the context join, the feature vector, the
+explanation and a JWT's decoded header, and no I/O. The underlying `StringModel::decide`
 latency is row `S1`.
