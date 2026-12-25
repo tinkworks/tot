@@ -398,7 +398,8 @@ mod tests {
         use tear_pbt::property;
 
         /// The scanner never panics on arbitrary text, and every path it returns stays inside the
-        /// repository (no `..`, no leading `/`).
+        /// repository (no `..`, no leading `/`). Half the texts start inside a read's literal: random
+        /// parts alone seldom make one.
         #[test]
         fn scan_never_panics_and_stays_inside() {
             let part = gens::constant_from(vec![
@@ -421,13 +422,17 @@ mod tests {
                 ".join(",
                 "é",
             ]);
-            property(gens::vec(part, 0..=24), |_cx, parts: Vec<&str>| {
-                let text = parts.concat();
-                for read in scan("crates/a/src/lib.rs", "crates/a", &text) {
+            let start = gens::constant_from(vec!["", "", "repo_file(\"", "include_str!(\""]);
+            property((start, gens::vec(part, 0..=24)), |cx, (start, parts): (&str, Vec<&str>)| {
+                let text = format!("{start}{}", parts.concat());
+                let reads = scan("crates/a/src/lib.rs", "crates/a", &text);
+                cx.collect(if reads.is_empty() { "no read" } else { "a read" });
+                for read in reads {
                     let (Input::Path(p) | Input::Prefix(p)) = &read.input;
                     prop_assert!(!p.starts_with('/') && !p.split('/').any(|c| c == ".."), "{p:?} from {text:?}");
                 }
             })
+            .cover("a read", 5.0)
             .check();
         }
     }

@@ -2,7 +2,8 @@
 # The property and model tests at their per-test budgets: what the nightly `Properties` workflow and
 # `make props` run (docs/development.md#property-and-model-tests).
 #
-#   scripts/ci/props.sh
+#   scripts/ci/props.sh           run them
+#   scripts/ci/props.sh --check   only check that every table row names a test (CI's `test` job)
 #
 # Every test runs PBT_MAX_RUNS cases (default 50000), or fewer where ci/props-runs.txt caps it: a test
 # whose case costs milliseconds, or whose deliberate bugs are found in tens of cases, doesn't need
@@ -14,9 +15,17 @@
 # A failing property also prints its shrunk counterexample and a PBT_REPLAY line (tear).
 #
 # PROPS_PROFILE (default props) and PROPS_TABLE (default ci/props-runs.txt) change the cargo profile
-# and the table. A table row naming no test fails the run, so a rename can't leave a stale cap.
+# and the table. A table row naming no test fails the run and the check, so a rename can't leave a
+# stale cap.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+
+check=false
+case "${1:-}" in
+  '') ;;
+  --check) check=true ;;
+  *) echo "usage: props.sh [--check]" >&2; exit 2 ;;
+esac
 
 budget=${PBT_MAX_RUNS:-50000}
 profile=${PROPS_PROFILE:-props}
@@ -34,8 +43,10 @@ repeat="PBT_SEED=$seed PBT_MAX_RUNS=$budget scripts/ci/props.sh"
 failed() {
   note "Failed. Repeat it with \`$repeat\`, or replay one counterexample with its \`PBT_REPLAY=tpbt2_...\` line."
 }
-trap 'failed' ERR
-note "Seed: \`PBT_SEED=$seed\`, up to $budget cases a test (\`$repeat\`)"
+if ! $check; then
+  trap 'failed' ERR
+  note "Seed: \`PBT_SEED=$seed\`, up to $budget cases a test (\`$repeat\`)"
+fi
 
 cargo=(cargo test --locked --workspace --lib --profile "$profile")
 "${cargo[@]}" --no-run
@@ -49,6 +60,10 @@ while read -r cap filter _; do
   rows+=("$((cap < budget ? cap : budget)) $filter")
   skips+=(--skip "$filter")
 done <"$table"
+if $check; then
+  echo "props.sh: every row of $table names a test (${#rows[@]} rows)"
+  exit 0
+fi
 
 # One run per distinct number of cases (a run's tests share the cores), and all the runs at once.
 checks=()

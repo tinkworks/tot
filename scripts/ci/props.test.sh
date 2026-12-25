@@ -58,11 +58,20 @@ grep -Eq '^Seed: `PBT_SEED=[0-9]+`' summary || fail "no seed in the step summary
 run 1 env PBT_SEED=7 PBT_MAX_RUNS=50 CARGO_FAIL=sockets scripts/ci/props.sh
 grep -q 'Failed. Repeat it with `PBT_SEED=7 PBT_MAX_RUNS=50 scripts/ci/props.sh`' out || fail "no repeat line"
 
+# --check runs no test, whatever the table says, and passes when every row names one.
+run 0 scripts/ci/props.sh --check
+grep -q 'every row of ci/props-runs.txt names a test (3 rows)' out || fail "the check doesn't say what it checked"
+! grep -q ' -- ' log || fail "the check ran tests"
+! grep -q 'Seed:' out || fail "the check prints a seed"
+run 2 scripts/ci/props.sh --nightly
+
 # A row that names no test, a bad row and a bad budget are refused before anything runs.
 table '500 b::props::renamed'
 run 2 env PBT_SEED=1 scripts/ci/props.sh
 grep -q "no test matches 'b::props::renamed'" out || fail "a stale row isn't named"
 ! grep -q "^runs=[0-9]" log || fail "tests ran with a stale table"
+run 2 scripts/ci/props.sh --check
+grep -q "no test matches 'b::props::renamed'" out || fail "the check misses a stale row"
 table 'many b::props::costly'
 run 2 env PBT_SEED=1 scripts/ci/props.sh
 grep -q "bad row" out || fail "a bad row isn't refused"

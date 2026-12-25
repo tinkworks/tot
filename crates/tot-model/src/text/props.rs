@@ -148,16 +148,23 @@ fn assembled_texts_give_valid_terms_and_unit_vectors() {
     .check();
 }
 
-/// Bytes past the cap change nothing but `truncated`, whatever they are.
+/// Bytes past the cap change nothing but `truncated`, whatever they are. The cap falls anywhere in
+/// an assembled text, inside a character too. Zero-width spaces fill the bytes before it: they count
+/// toward the cap and give no term, so a case costs its text's terms and not 16 KB of them.
 #[test]
 fn bytes_past_the_cap_are_not_read() {
+    const FILLER: &str = "\u{200b}";
     let m = piece_model();
-    property((gens::vec(gens::u64_range(0..=u64::MAX), 0..=40), gens::bytes_len(1..=16)), |_cx, (picks, more): (Vec<u64>, Vec<u8>)| {
-        let mut text = assemble(&picks);
-        while text.len() < MAX_TEXT {
-            text.push_str("free money ");
-        }
-        let cut = text.char_indices().map(|(i, _)| i).take_while(|i| *i <= MAX_TEXT).last().unwrap_or(0);
+    let input = (gens::vec(gens::u64_range(0..=u64::MAX), 0..=40), gens::usize_range(0..=4096), gens::bytes_len(1..=16));
+    property(input, |cx, (picks, at, more): (Vec<u64>, usize, Vec<u8>)| {
+        let tail = assemble(&picks);
+        let at = at % (tail.len() + 1);
+        let fill = MAX_TEXT - at;
+        let mut text = " ".repeat(fill % FILLER.len());
+        text.push_str(&FILLER.repeat(fill / FILLER.len()));
+        text.push_str(&tail);
+        let cut = (0..=MAX_TEXT).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
+        cx.collect(if cut < MAX_TEXT { "cut inside a character" } else { "cut between characters" });
         let head = text.as_bytes()[..cut].to_vec();
         let mut longer = text.as_bytes()[..MAX_TEXT].to_vec();
         longer.extend(&more);
