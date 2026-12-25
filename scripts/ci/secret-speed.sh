@@ -68,7 +68,8 @@ if [[ -f $work/runs/warm-main.json ]]; then
     if ((RANDOM % 2)); then order=(change main); fi
     for side in "${order[@]}"; do run "$side" "$side-$i.json"; done
   done
-  "$tool/bin/perf-report" compare --main "$work"/runs/main-*.json --change "$work"/runs/change-*.json >>"$out"
+  # --within: when the noise could hide more than 5%, the answer is CAN'T TELL.
+  "$tool/bin/perf-report" compare --within 5 --main "$work"/runs/main-*.json --change "$work"/runs/change-*.json >>"$out"
 else
   echo "not compared: bench_secret at the base has no --report (it is from before #129)" >>"$out"
 fi

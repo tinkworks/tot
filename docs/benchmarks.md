@@ -148,7 +148,7 @@ Two checks, one coarse and one fine:
   eight times, in turn on one runner. `perf-report compare` then says for the p50, the p99, the
   throughput and the allocations per decision whether the change is FASTER, SLOWER, no real
   difference or can't tell. It names a difference of 2% or more that is also larger than main's own
-  noise, so on a noisy runner a small one stays unseen. Allocations are a count over one pass of the
+  noise, and says CAN'T TELL when the noise could hide one of more than 5%. Allocations are a count over one pass of the
   dataset: they don't move with the machine. The answer is in the run's summary, with the machine and
   the date. Run it by hand with `scripts/ci/secret-speed.sh origin/main`.
 
