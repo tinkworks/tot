@@ -85,7 +85,7 @@ fn split<'a>(lines: &[Numbered<'a>], by: &str, share: f64) -> anyhow::Result<(Ve
 /// knows gets the share of positive labels in `older` as its probability.
 fn margins(recipe: &Recipe, ds: &Dataset, older: &[Numbered<'_>], held: &[Numbered<'_>]) -> anyhow::Result<Vec<f64>> {
     let (model, ..) = train::train(recipe, ds, older)?;
-    let model = eval::model_from(&model.to_json()?, "the trained model", ds)?;
+    let model = eval::model_from(&model.to_json()?, "the trained model", ds.manifest().schema.as_ref())?;
     let mut margins = Vec::with_capacity(held.len());
     for (line, ex) in held {
         margins.push(match model.margin(ex) {

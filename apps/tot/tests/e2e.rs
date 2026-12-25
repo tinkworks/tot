@@ -2593,6 +2593,133 @@ fn timed_lines() -> String {
     (0..60).rev().map(line).collect()
 }
 
+/// `tot score` in the repository root, with `stdin` as its input: its output, or what it refused.
+fn tot_score(args: &[&str], stdin: &str) -> Result<Vec<Value>, String> {
+    use std::io::Write as _;
+    let mut child = score_command(args).spawn().expect("tot score");
+    let mut pipe = child.stdin.take().expect("piped");
+    // It answers while it reads, so its answers are read while the inputs are sent: one after the other,
+    // both pipes fill and neither side goes on.
+    let out = std::thread::scope(|scope| {
+        scope.spawn(move || {
+            // One that refuses its arguments may be gone before it reads.
+            let _ = pipe.write_all(stdin.as_bytes());
+        });
+        child.wait_with_output().expect("tot score")
+    });
+    if !out.status.success() {
+        return Err(String::from_utf8(out.stderr).expect("utf-8"));
+    }
+    Ok(String::from_utf8(out.stdout).expect("utf-8").lines().map(|l| serde_json::from_str(l).expect("json")).collect())
+}
+
+fn score_command(args: &[&str]) -> std::process::Command {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_tot"));
+    command.current_dir(repo_root()).arg("score").args(args);
+    command.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    command
+}
+
+/// `tot score` decides as `tot eval` counts, on every kind of model, and names its reasons.
+#[test]
+fn score_decides_each_line_as_eval_does() {
+    for (model, dataset, positive, schema) in [
+        ("models/secret.json", "datasets/secret-vs-not", "secret", false),
+        ("models/moderation.example.json", "datasets/moderation", "unwanted", false),
+        (RECORD_MODEL, RECORD_DATASET, "real", true),
+    ] {
+        let dataset = committed_dataset(dataset).to_string_lossy().into_owned();
+        let out = tot_eval(&[model, &dataset, "--positive", positive, "--format", "json"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let report: Value = serde_json::from_slice(&out.stdout).expect("json");
+        let examples = std::fs::read_to_string(repo_root().join(&dataset).join("examples.jsonl")).expect("examples");
+        let args = if schema { vec![model, "--schema", &dataset] } else { vec![model] };
+        let answers = tot_score(&args, &examples).expect("scores");
+        assert_eq!(answers.len(), examples.lines().count(), "{model}");
+        let mut flagged = [0_u64; 2];
+        for (answer, line) in answers.iter().zip(examples.lines()) {
+            let example: Value = serde_json::from_str(line).expect("json");
+            assert_eq!(answer["input_id"], example["id"]);
+            assert_eq!(answer["model"], report["model"], "{answer}");
+            let (score, threshold) = (answer["score"].as_f64().expect("score"), answer["threshold"].as_f64().expect("threshold"));
+            assert_eq!(answer["positive"], score >= threshold, "{answer}");
+            assert_eq!(answer["probability"].as_f64().expect("probability") >= 0.5, score >= 0.0, "{answer}");
+            let drivers = answer["drivers"].as_array().expect("drivers");
+            assert!(drivers.len() <= 8 && drivers.iter().all(|d| d["feature"].is_string()), "{answer}");
+            flagged[usize::from(example["label"] != positive)] += u64::from(score >= threshold);
+        }
+        let confusion = &report["all"]["confusion"];
+        assert_eq!(
+            [&confusion["true_positives"], &confusion["false_positives"]],
+            [&Value::from(flagged[0]), &Value::from(flagged[1])],
+            "{model}"
+        );
+    }
+}
+
+/// The input's context reaches a string model, `--drivers` bounds the reasons, a line needs no id, and
+/// a text that the model can't score is answered, not refused.
+#[test]
+fn score_reads_context_and_says_when_it_cannot_tell() {
+    let bare = tot_score(
+        &["models/secret.json", "--drivers", "2"],
+        "{\"input\":\"Zk3vQ9xT2mLp\"}\n{\"input\":\"Zk3vQ9xT2mLp\",\"meta\":{\"name\":\"api_key\"}}",
+    )
+    .expect("scores");
+    assert_eq!((bare[0]["input_id"].as_str(), bare[1]["input_id"].as_str()), (Some("line 1"), Some("line 2")));
+    assert!(bare[0]["score"].as_f64() < bare[1]["score"].as_f64(), "a secret's name raises the score: {bare:?}");
+    assert_eq!(bare[0]["drivers"].as_array().map(Vec::len), Some(2));
+    let unknown = tot_score(&["models/moderation.example.json"], "{\"id\":\"q\",\"input\":\"zzqx\"}\n").expect("answers");
+    assert_eq!(unknown[0]["undecided"], "the text has no term of the model's vocabulary");
+    assert!(unknown[0].get("positive").is_none() && unknown[0]["input_id"] == "q", "{unknown:?}");
+    assert_eq!(tot_score(&["models/secret.json"], ""), Ok(Vec::new()));
+}
+
+/// What is wrong with a line is named with its number and never quoted: it can be a secret.
+#[test]
+fn score_refuses_without_quoting_the_input() {
+    let schema = ["--schema", RECORD_DATASET];
+    let text = ["models/secret.json"];
+    let record = [RECORD_MODEL, schema[0], schema[1]];
+    let long = format!("{{\"input\":\"SENTINEL{}\"}}", "x".repeat(1 << 20));
+    for (args, line, why) in [
+        (&text[..], "SENTINEL", "not JSON: column 1"),
+        (&text, "{\"input\":7,\"id\":\"SENTINEL\"}", "not an input"),
+        (&text, "{\"input\":\"a\",\"SENTINEL\":1}", "not an input"),
+        (&text, "{\"id\":\"SENTINEL\"}", "there is no `input`"),
+        (&text, &long, "longer than 1048576 bytes"),
+        (&record, "{\"input\":\"SENTINEL\"}", "there is no `record`"),
+        (&record, "{\"record\":{\"SENTINEL\":1}}", "a field that the schema does not"),
+        (&record, "{\"record\":{\"flake_rate\":\"SENTINEL\"}}", "the value of `flake_rate`"),
+        (&[RECORD_MODEL], "", "no --schema is given"),
+        (&["models/secret.json", schema[0], schema[1]], "", "reads no records"),
+        (&["models/secret.json", schema[0], "datasets/moderation"], "", "not one of records"),
+    ] {
+        let good = if args.len() > 1 { "" } else { "{\"input\":\"a\"}\n" };
+        let err = tot_score(args, &format!("{good}{line}\n")).expect_err(why);
+        assert!(err.contains(why) && !err.contains("SENTINEL"), "{why}: {err}");
+        if !good.is_empty() && !line.is_empty() {
+            assert!(err.contains("line 2"), "{err}");
+        }
+    }
+}
+
+/// Another program can keep it running: each line is answered before the next one is sent.
+#[test]
+fn score_answers_a_line_before_the_next() {
+    use std::io::{BufRead as _, Write as _};
+    let mut child = score_command(&["models/secret.json"]).spawn().expect("tot score");
+    let mut stdin = child.stdin.take().expect("piped");
+    let mut answers = std::io::BufReader::new(child.stdout.take().expect("piped")).lines();
+    for id in ["first", "second"] {
+        writeln!(stdin, "{{\"id\":\"{id}\",\"input\":\"hunter2\"}}").expect("sends");
+        let answer: Value = serde_json::from_str(&answers.next().expect("an answer").expect("reads")).expect("json");
+        assert_eq!(answer["input_id"], id);
+    }
+    drop(stdin);
+    assert!(child.wait().expect("ends").success());
+}
+
 fn tot_holdout(args: &[&str]) -> std::process::Output {
     std::process::Command::new(env!("CARGO_BIN_EXE_tot")).current_dir(repo_root()).arg("holdout").args(args).output().expect("tot holdout")
 }
