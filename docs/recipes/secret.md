@@ -73,28 +73,29 @@ has numbers for that. erk's own corpus and eval
 
 ## On real text
 
-**On strings from real repositories the shipped model does much worse than on its own data.** Trees
-trained on real and synthetic examples together do best at erk's threshold: they find almost as many
-secrets as the shipped model and keep 50.1% of the harmless strings, not 88.8%. **But they lose private
-keys**, so the shipped model stays ([below](#why-the-trees-are-not-shipped)). None is near the targets of
+**On strings from real repositories the shipped model does much worse than on its own data.** At erk's
+threshold it finds nearly every secret, but keeps 90.9% of the harmless strings too. Models trained on real
+examples tell the two apart much better (AUC up to 0.847, not 0.604), but at that threshold they miss a
+quarter of the secrets or more. **And they lose private keys**, so the shipped model stays
+([below](#why-the-trees-are-not-shipped)). None is near the targets of
 [#126](https://github.com/tinkworks/tot/issues/126) (keep 99% of the secrets, suppress 90% of the
 others).
 
 | Model | AUC | Found at 0 | Others flagged at 0 | Found at erk's | Others flagged at erk's |
 | --- | --: | --: | --: | --: | --: |
-| shipped (linear, synthetic) | 0.678 (0.470) | 73.6% | 53.3% | 99.7% | 88.8% |
-| linear, synthetic | 0.547 (0.233) | 39.7% | 19.9% | 68.8% | 76.1% |
-| trees, synthetic | 0.684 (0.407) | 55.7% | 26.1% | 82.1% | 69.5% |
-| linear, real | 0.815 (0.553) | 60.3% | 17.9% | 78.3% | 33.4% |
-| trees, real | 0.867 (0.614) | 65.3% | 18.4% | 78.1% | 33.2% |
-| linear, real and synthetic | 0.788 (0.557) | 54.8% | 19.9% | 93.2% | 61.0% |
-| trees, real and synthetic | 0.862 (0.723) | 76.0% | 25.8% | 99.3% | 50.1% |
+| shipped (linear, synthetic) | 0.604 (0.391) | 67.1% | 53.0% | 99.5% | 90.9% |
+| linear, synthetic | 0.475 (0.235) | 30.5% | 27.9% | 66.7% | 78.2% |
+| trees, synthetic | 0.581 (0.286) | 48.4% | 37.8% | 79.2% | 69.8% |
+| linear, real | 0.819 (0.397) | 51.6% | 9.8% | 73.0% | 25.7% |
+| trees, real | 0.847 (0.568) | 50.5% | 8.9% | 62.8% | 22.0% |
+| linear, real and synthetic | 0.810 (0.464) | 52.8% | 10.5% | 75.0% | 34.4% |
+| trees, real and synthetic | 0.847 (0.630) | 54.0% | 9.3% | 77.5% | 31.8% |
 
-Each number is the mean of eight splits, the worst AUC in brackets. "Found" is the share of secrets
+Each number is the mean of 16 splits, the worst AUC in brackets. "Found" is the share of secrets
 kept and "others flagged" the share of harmless strings kept, at threshold 0 and at erk's (a score of
-0.10). The set is [`secret-real-text`](../../datasets/secret-real-text/DATASHEET.md) 2.0.0, built
-locally: 1,176 strings that erk's entropy detector flags in public repositories, and 1,185 made-up
-secrets planted in the same documents. 2026-12-25, on `m3max-shared`, tot at `8f1ae28`:
+0.10). The set is [`secret-real-text`](../../datasets/secret-real-text/DATASHEET.md) 3.0.0, built
+locally: 3,263 strings that erk's entropy detector flags in 65 public repositories, and 1,912 made-up
+secrets planted in the same documents. 2026-12-25, on `m3max-shared`, tot at `c7726b6`:
 
 ```bash
 python3 -I tools/datasets/compare_secret_real_text.py target/release/tot ~/secret-real-text ~/compare
@@ -105,39 +106,42 @@ What to know before using these numbers:
 - **The harmless strings are the hard ones**: only what erk's detector already flags is in the set. The
   share of all strings flagged is far lower.
 - **The secrets are planted from a few templates**, the same in every repository. So a split leaves out
-  of training the repositories it tests on, one family of secrets, the only one it tests on, and the
-  synthetic families most like it (`KIN` in the script). The harmless words in lines such as `pw …` stay
-  in, which may hold down the models trained on the synthetic set. Split by repository alone, trees trained
-  on real text reach an AUC of 0.935 and 0.954: part of that is the templates.
+  of training the repositories it tests on (one of four parts, with no account in two of them), one family of
+  secrets, the only one it tests on, and the synthetic families most like it (`KIN` in the script). The
+  harmless words in lines such as `pw …` stay in, which may hold down the models trained on the synthetic
+  set. Split by repository alone, trees trained on real text reach an AUC of 0.919 to 0.988: part of that is
+  the templates.
 - **The shipped model has an advantage**: it was trained on the whole synthetic set, so it has seen lines
   like those of every family.
-- **Real examples alone are not enough.** By AUC they do as well (0.867), but at erk's threshold those
-  models miss 22% of the secrets. Trees that never saw a password in prose find 0.0% and 1.9% of them
-  at threshold 0, and with the synthetic set 81.2% and 33.3%.
-- Two repositories, both of one owner, give 97% of the harmless strings.
+- **A kind of secret the training lacks is lost.** No model trained on real examples finds one password in
+  prose at threshold 0 when that family is left out, with the synthetic set or without; the shipped model
+  finds 93.2%.
+- The numbers of `secret-real-text` 2.0.0, where two repositories gave 97% of the harmless strings, were
+  other splits of another set: don't compare them with these.
 
 ### Why the trees are not shipped
 
-Of the 1,176 harmless strings, 545 are full lines of a PEM block (64 base64 characters, some after a
-diff's `+` or `-`), 453 of them from one test file, mostly certificates. A line of a private key looks the
+Of the 3,263 harmless strings, 603 are full lines of a PEM block (64 base64 characters, some after a
+diff's `+` or `-`), mostly of certificates in tests. A line of a private key looks the
 same. In a diff that shows no header, erk has only the classifier to go by. The same command prints what
 each model keeps at erk's threshold, the means of the same splits, with 1,000 made-up key lines, each alone
 in a diff (2026-12-25, `m3max-shared`):
 
 | Model | Harmless PEM lines | Other harmless strings | Made-up key lines |
 | --- | --: | --: | --: |
-| shipped (linear, synthetic) | 100.0% | 78.6% | 100.0% |
-| linear, synthetic | 90.6% | 64.7% | 87.2% |
-| trees, synthetic | 69.4% | 65.9% | 44.3% |
-| linear, real | 9.8% | 43.7% | 15.4% |
-| trees, real | 4.0% | 47.9% | 1.8% |
-| linear, real and synthetic | 40.1% | 62.6% | 55.5% |
-| trees, real and synthetic | 10.3% | 69.2% | 9.1% |
+| shipped (linear, synthetic) | 99.3% | 89.0% | 100.0% |
+| linear, synthetic | 84.6% | 77.2% | 87.2% |
+| trees, synthetic | 50.7% | 74.4% | 44.3% |
+| linear, real | 3.6% | 30.9% | 0.7% |
+| trees, real | 2.5% | 26.3% | 0.0% |
+| linear, real and synthetic | 10.1% | 40.5% | 12.7% |
+| trees, real and synthetic | 4.3% | 38.1% | 0.0% |
 
-Trees trained with made-up key lines as well keep those, and then do no better than the shipped model on the
-other harmless strings ([#211](https://github.com/tinkworks/tot/pull/211), where they were tried and not
+A model can keep key lines only if its training has some, and then it keeps the certificate lines as well:
+the gain has to come from the other harmless strings. On version 2.0.0 trees trained with made-up key lines
+gained nothing there ([#211](https://github.com/tinkworks/tot/pull/211), where they were tried and not
 shipped). `secret_model_suppresses_no_erk_shape_more_than_the_model_before_108` (e2e) holds the shipped
-model to keeping key lines in a diff. Better numbers need harmless strings from more places first.
+model to keeping key lines in a diff.
 
 ## Long values (#108), short quoted tokens and passwords (#111)
 

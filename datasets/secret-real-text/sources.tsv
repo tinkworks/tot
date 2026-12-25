@@ -3,7 +3,46 @@
 # (erk's held-out set may read it: compared, never read here) or `left out: <why>`. The license is
 # the SPDX id GitHub reports; "none (owner's own)" for kaeawc's repositories without one; or one
 # GitHub does not recognize (FSL-1.1-ALv2), which the script finds named in the license file.
+airbnb/javascript	8ed19247bef145e3cc41b24a02dd1fe6d9b5e681	MIT	left out: a build on 2026-12-25 took no example from it
+alacritty/alacritty	407c3980a89f5e938d0bc3facfa2222fe0af2a79	Apache-2.0	left out: a build on 2026-12-25 took no example from it
+alibaba/easyexcel	aae9c61ab603c04331333782eedd2896d7bc5386	Apache-2.0	read
+alibaba/p3c	6c59c8c36ecd8722c712d5685b8c3822c1c8b030	Apache-2.0	read
+allinurl/goaccess	7e065943021f57901f22a8d346847697aad6f8e9	MIT	read
+android/architecture-samples	ee66e1526b84c026615df032c705842b7d2a521f	Apache-2.0	left out: a build on 2026-12-25 took no example from it
+apple/container	bdd226e5a20c2557eb091a48ae4551088a0925c8	Apache-2.0	read
+apple/containerization	bf6945657914a13c69ae249b1c7a35038e650b49	Apache-2.0	read
+ardalis/CleanArchitecture	871e44bb1733ccd087d1ae4d825d1894ab326b09	MIT	read
+asmvik/yabai	b96339d1f8c2bbb45387154da830e96c987a116c	MIT	left out: a build on 2026-12-25 took no example from it
 auto-mobile-oss/simee	0b5ab9a4e27a90204a708bb2b3206c1be093be3d	Apache-2.0	read
+bbc/wraith	93e2eee6ecfad6523684520bcc67e61ad31cceaf	Apache-2.0	left out: a build on 2026-12-25 took no example from it
+BCUninstaller/Bulk-Crap-Uninstaller	30da609384c98ba6e35c6530129541ea4ff3970a	Apache-2.0	read
+blueimp/jQuery-File-Upload	0e92a4d4613d4ed5231ee0d8513519f2e04f99ba	MIT	left out: a build on 2026-12-25 took no example from it
+caddyserver/caddy	5d7ae8cad6598afddddab8fe68dcae058d67b0d6	Apache-2.0	read
+ChatGPTNextWeb/NextChat	1d3dc331512929a4b1d3e82354e72acce33b5c7a	MIT	read
+Crosstalk-Solutions/project-nomad	893c8034cf9760e0cc477cff8019969359108315	Apache-2.0	read
+DaoCloud/public-image-mirror	25ce6fccab7efb85b460cc1368791e49363e4d39	Apache-2.0	left out: a build on 2026-12-25 took no example from it
+DietrichGebert/ponytail	c01848810e995f356b91dfcf5d1d24fa8c5dda67	MIT	read
+docker/docker-bench-security	154869da6418089decf7e1ab0cfca0e1cdfc5c49	Apache-2.0	left out: a build on 2026-12-25 took no example from it
+elastic/elasticsearch-rails	41f4291407f4cd1b9f2c2b574e05853920086955	Apache-2.0	read
+Eynnzerr/TelemetryCleaner	c057ec15de7626c2913a57e571efd32ca1feffce	MIT	left out: a build on 2026-12-25 took no example from it
+Fission-AI/OpenSpec	4f1cfc7be541eb04ecb11f4356d2642bdf6c9d17	MIT	read
+fzaninotto/Faker	5ffe7db6c80f441f150fc88008d64e64af66634b	MIT	left out: a build on 2026-12-25 took no example from it
+Genymobile/scrcpy	ac19d5fc07d4fa6c14afd90c9f882952f7a5b59b	Apache-2.0	read
+ggreer/the_silver_searcher	d6524ade8e66d26540511c33676111be65928af2	Apache-2.0	read
+gin-gonic/gin	78e23777fec1b94abebc532c7738e2ad24041dcc	MIT	read
+google/zx	3b04a6ae3e34b1a7ee6b925f1efcceb901f0d8a5	Apache-2.0	left out: a build on 2026-12-25 took no example from it
+googleapis/google-api-php-client	3fa8a45a2dfb87f0e6ba9a7e6a255cb31039b846	Apache-2.0	read
+guzzle/guzzle	7d4e9c6aedfb1a443c6ba5c53a7279ea5e6f7842	MIT	read
+heartcombo/devise	05811fb8366edd08874111d0f6fb44543e1c91ef	MIT	read
+hiyouga/LlamaFactory	6f0ec85c4aca070985c00aaf9f4984f6d84bc759	Apache-2.0	read
+huginn/huginn	03da4d9a668f624819cca7addbd34cb0f28dd5a9	MIT	read
+ifixai-ai/iFixAi	7134eb86fb3f9061d8229acd3b8a50311ac46934	Apache-2.0	read
+itzg/docker-minecraft-server	09075b1dd5e6a2667672c37cd7a8618b442727df	Apache-2.0	read
+jackwener/OpenCLI	58cef043024beae4396624d38f22d8dc098c64e1	Apache-2.0	read
+jasontaylordev/CleanArchitecture	daf46a6d250f85cf27e0489229f05cd3ccdde891	MIT	left out: a build on 2026-12-25 took no example from it
+JuliusBrussee/caveman	95227c7c981aa64e97c2398cb3d704e2612fe4b7	Apache-2.0	read
+junegunn/fzf	1ae21f2e1d85d7a9f1065bb4f2ac1ab38df90c45	MIT	read
+k1tbyte/Wand-Enhancer	e8aecad4f9ea26c3820dfebda6371c6fef0f3035	Apache-2.0	left out: it modifies another company's app, so parts may not be its own to license
 kaeawc/.vimrc	7eac830f8ea5d2a20c9a3b5e4106071e401a5ce5	none (owner's own)	read
 kaeawc/1password-kotlin-sdk	e2c63b9a885f37b48c4e3629252ebe76fb0a9333	MIT	read
 kaeawc/abusing-require.js	1973c5560072eb2aa667ec09a606cba8b51a59ff	none (owner's own)	left out: 100% of the lines its history adds are in copied library files
@@ -138,6 +177,37 @@ kaeawc/testable-active-android	9c823296dabe2618844c46b228bf08dda951ea30	none (ow
 kaeawc/typescript-build	a13177b8254fc5451a94af02c57639affe58f1b1	MIT	read
 kaeawc/webgl-tutorials	c284dd725b7221d289b053ef39278818fb98d2a6	none (owner's own)	read
 kaeawc/ws-test	2412e1bd386d2852664d6e3a4597711894f3ad46	none (owner's own)	read
+karpathy/llama2.c	350e04fe35433e6d2941dce5a1f53308f87058eb	MIT	read
+kdn251/interviews	03fdcb2703ce72dc0606748733d0c13f09d41d21	MIT	read
+kodecocodes/swift-algorithm-club	05c6d0bc5fa9484dd29eb324603b3452f4f44f39	MIT	read
+localForage/localForage	fb78c77ee583fb727a558c439b5174aca38c5924	Apache-2.0	read
+lysine-dev/retrofit	15c73375c1bd118fcb8ddab24b77c95585b13269	Apache-2.0	read
+mattpocock/skills	688f28b1fffc493a91d0d92f4a41ec1a8a853194	MIT	left out: a build on 2026-12-25 took no example from it
+microsoft/markitdown	3ad018d01cdd2227f8e0942c18b199df547503b5	MIT	read
+microsoft/playwright-mcp	5c51bcf7ed3e6125c0980dffa02faf5257677779	Apache-2.0	read
+MonitorControl/MonitorControl	21f88557399d53ef389e5169558684f7beee6981	MIT	read
+msitarzewski/agency-agents	20fd2f1b9838dca07b0946d2665d101e43c1a465	MIT	read
+nektos/act	9ae6f10002ba61c3af7112d2a2df1458e22d872a	MIT	read
+nextlevelbuilder/ui-ux-pro-max-skill	320c80e692ff2a57f8a6ad53d3b300f57d0acc38	MIT	left out: a build on 2026-12-25 took no example from it
+obra/superpowers	522986dabe61efd8bee711a6ffe30df679cf6195	MIT	read
+onevcat/Kingfisher	27b6d12b09922ebd70ee4a729277afa5fdd31c98	MIT	read
+OpenCut-app/OpenCut	e668010778568641babef2cc40be4703ae6916d6	MIT	read
+pengchujin/aerial-tv	c952cd9aab1c48b9e92e8a88f87d4a577a677271	MIT	read
+PhilJay/MPAndroidChart	fae4ad798564ea9ad494eaf037dca0e745400723	Apache-2.0	read
+postalserver/postal	4f931a540890731ed4aa7da7a603780b1e1d3cd3	MIT	read
+Quick/Quick	2b4547b230e94d84320724fd6df65e418b058be2	Apache-2.0	read
+rtk-ai/rtk	bfdbcec4153fbd69da7845c66802ebdac757c631	Apache-2.0	read
+runcat-dev/RunCat365	acaa83fb8b1790acf715367728fb9eeb5057f983	Apache-2.0	read
+rust-lang/rustlings	e636ebeffee74f77b0bb1d6efa6e3f530447fa51	MIT	read
+SamyPesse/How-to-Make-a-Computer-Operating-System	eb30f8802fac9f0f1c28d3a96bb3d402bdfc4687	Apache-2.0	left out: a build on 2026-12-25 took no example from it
+sharkdp/fd	d5e53849ce96ee1dd8a9a8daa50942bc820d7811	Apache-2.0	read
+skylot/jadx	a7e6766ebf39f3698f65422c9e5c3528eead13a9	Apache-2.0	read
+spf13/cobra	7e347144575b042e329f09a3d14110197f6d293a	Apache-2.0	left out: a build on 2026-12-25 took no example from it
+swoft-cloud/swoft	334290debc7569b1b68e6b88b49c93b8c92088b3	Apache-2.0	read
+sxyazi/yazi	1c46bfbb6a39db1364c96661c47e79a1b739abf0	MIT	read
+TauricResearch/TradingAgents	d25ed9596a620534371509bad36966af32d732e0	Apache-2.0	read
+TheAlgorithms/Java	4961ef3e965924f1b119c947560a49bede267a81	MIT	left out: a build on 2026-12-25 took no example from it
+TheAlgorithms/Python	9059f70e80e3be3c987b9e7c20d63f5053b0d440	MIT	read
 tinkworks/brrrlift	f20d323658a44df644330d9a0c00e2b744f8f131	-	erk
 tinkworks/ci-setup	ff4105b24ec82408cae79ad7b830844cd57c4da0	-	erk
 tinkworks/ci-verdict	1a81e657abfcf31b0284f3d27d0dd0538f3dea76	-	erk
@@ -170,3 +240,11 @@ tinkworks/tenz	3944692d185d33746bdb7df6f71c166355966f4e	-	erk
 tinkworks/tinkworkshq	7fb1303e356f983ca108c1529bc6a822c5320ea2	-	erk
 tinkworks/tlala	8e03b661ce9c9a9bd1665544e8f2ae1c29f441cd	-	erk
 tinkworks/waaagh	57227a18edb17efad0df44b7727c9813bd53fbc6	-	erk
+trekhleb/javascript-algorithms	85293e3e2b88f4d2ce330d956b139cf628aa1e82	MIT	read
+Tyrrrz/YoutubeDownloader	559fcce201f3d28987e6fc5b74fc60c97c8a8472	MIT	left out: a build on 2026-12-25 took no example from it
+ultraworkers/claw-code	1198d3c816788be5fd064179bf9f2243db57f5c4	MIT	left out: a rewrite of a product whose code was not open, so its license may not cover all of it
+usestrix/strix	1435efc26a73d0fcf7f8f2e572c610980716d71d	Apache-2.0	read
+xkcoding/spring-boot-demo	87a142f9604c1a5365b4d24d22c2c11c26a9d5ab	MIT	read
+YiiGuxing/TranslationPlugin	a2fbd1382fb3fdda13af590102186ac0e6632c33	MIT	read
+ytti/oxidized	2b961f1d2b469c2e66c944cd7e7fa1bbb1bda7c7	Apache-2.0	read
+zircote/swagger-php	c7e4e0d2b258cbeccc2fad326a3d819f934196f3	Apache-2.0	read

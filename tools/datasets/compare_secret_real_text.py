@@ -7,9 +7,9 @@ TOT is a release build of tot. SET is `secret-real-text`, built by gen_secret_re
 folder outside every repository for the parts and the models, which are made from real text.
 
 The secrets in SET are planted from the same few templates in every repository, so a model that saw a
-template finds it anywhere. So each of the eight splits keeps two things from training: the
-repositories it is tested on (the largest one, or all others) and one family of planted secrets, the
-only secrets it is tested on. The families of the synthetic set with lines like that one's (`KIN`) are
+template finds it anywhere. So each of the 16 splits keeps two things from training: the
+repositories it is tested on (one of four parts, no account in two of them) and one family of planted
+secrets, the only secrets it is tested on. The families of the synthetic set with lines like that one's (`KIN`) are
 left out as well. The shipped model is the exception: it was trained on the whole synthetic set.
 
 A line of a certificate looks like a line of a private key, so a model that suppresses the first loses the
@@ -29,7 +29,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SHIPPED = ROOT / "models/secret.json"
 SYNTHETIC = ROOT / "datasets/secret-vs-not"
-LARGEST = "tinkworks/spectra"
+PARTS = 4
+# These accounts are one owner's: their repositories stay in one part.
+ONE_OWNER = {"auto-mobile-oss", "kaeawc", "tinkworks"}
 # Each family of planted secrets, and the `secret-vs-not` families whose lines look like it.
 KIN = {
     "key_literal": ["quoted_token", "api_key_generic"],
@@ -110,11 +112,28 @@ def kept(tot, model, examples):
     return sum(s >= ERK_MARGIN for s in scores) / len(examples)
 
 
-def split(tot, manifest, real, work, largest, family):
+def owner(example):
+    account = example["meta"]["repo"].split("/")[0]
+    return "one owner" if account in ONE_OWNER else account
+
+
+def parts_of(real):
+    """Each owner's part: the owners with the most harmless strings first, each to the smallest part."""
+    sizes = {}
+    for r in real:
+        sizes[owner(r)] = sizes.get(owner(r), 0) + (r["label"] == "not_secret")
+    totals, part = [0] * PARTS, {}
+    for name in sorted(sizes, key=lambda o: (-sizes[o], o)):
+        part[name] = totals.index(min(totals))
+        totals[part[name]] += sizes[name]
+    return part
+
+
+def split(tot, manifest, real, part, work, tested, family):
     """The rates of each model on one split; with no `family`, one by repository alone."""
-    here = [r for r in real if (r["meta"]["repo"] == LARGEST) == largest and r["meta"]["source"] != family]
-    away = [r for r in real if (r["meta"]["repo"] == LARGEST) != largest and (r["label"] == "not_secret" or family in (None, r["meta"]["source"]))]
-    work = work / f"{'largest' if largest else 'others'}-{family or 'every'}"
+    here = [r for r in real if part[owner(r)] != tested and r["meta"]["source"] != family]
+    away = [r for r in real if part[owner(r)] == tested and (r["label"] == "not_secret" or family in (None, r["meta"]["source"]))]
+    work = work / f"{tested}-{family or 'every'}"
     test = write(manifest, work / "test", away)
     made = synthetic(KIN.get(family, ()))
     others = [r for r in away if r["label"] == "not_secret"]
@@ -139,31 +158,32 @@ def main():
         sys.exit("WORK is inside a repository, and it will hold real text")
     manifest = json.loads((dataset / "manifest.json").read_text("utf-8"))
     real = rows(dataset)
+    part = parts_of(real)
     with ThreadPoolExecutor(JOBS) as pool:
-        parts = {(big, f): pool.submit(split, tot, manifest, real, work, big, f) for big in (True, False) for f in [*FAMILIES, None]}
-        parts = {key: part.result() for key, part in parts.items()}
-    both = [parts.pop((big, None)) for big in (True, False)]
+        splits = {(n, f): pool.submit(split, tot, manifest, real, part, work, n, f) for n in range(PARTS) for f in [*FAMILIES, None]}
+        splits = {key: done.result() for key, done in splits.items()}
+    alone = [splits.pop((n, None)) for n in range(PARTS)]
+    mean = lambda values: sum(values) / len(values)
     percent = lambda values: " | ".join(f"{100 * v:.1f}%" for v in values)
-    print(f"{manifest['name']} {manifest['examples']['id']}: mean of {len(parts)} splits, worst AUC in brackets")
+    print(f"{manifest['name']} {manifest['examples']['id']}: mean of {len(splits)} splits, worst AUC in brackets")
     print("| Model | AUC | Found at 0 | Others flagged at 0 | Found at erk's | Others flagged at erk's |")
     print("| --- | --: | --: | --: | --: | --: |")
-    for name in both[0]:
-        columns = list(zip(*(p[name] for p in parts.values())))
-        mean = [sum(c) / len(c) for c in columns]
-        print(f"| {name} | {mean[0]:.3f} ({min(columns[0]):.3f}) | {percent(mean[1:5])} |")
+    for name in alone[0]:
+        columns = list(zip(*(s[name] for s in splits.values())))
+        print(f"| {name} | {mean(columns[0]):.3f} ({min(columns[0]):.3f}) | {percent(map(mean, columns[1:5]))} |")
     print("\nFlagged at erk's threshold")
     print("| Model | Harmless PEM lines | Other harmless strings | Made-up key lines in a diff |")
     print("| --- | --: | --: | --: |")
-    for name in both[0]:
-        print(f"| {name} | {percent([sum(p[name][i] for p in parts.values()) / len(parts) for i in (5, 6, 7)])} |")
-    print("\nFound at 0 of the family left out, trained on the largest repository / on the others")
+    for name in alone[0]:
+        print(f"| {name} | {percent([mean([s[name][i] for s in splits.values()]) for i in (5, 6, 7)])} |")
+    print("\nFound at 0 of the family left out")
     print("| Model | " + " | ".join(FAMILIES) + " |")
     print("| --- |" + " --: |" * len(FAMILIES))
-    for name in both[0]:
-        print(f"| {name} | " + " | ".join(" / ".join(f"{100 * parts[big, f][name][1]:.1f}%" for big in (True, False)) for f in FAMILIES) + " |")
-    print("\nAUC split by repository alone, trained on the largest / on the others")
-    for name in both[0]:
-        print(f"{name}: " + " / ".join(f"{p[name][0]:.3f}" for p in both))
+    for name in alone[0]:
+        print(f"| {name} | {percent([mean([splits[n, f][name][1] for n in range(PARTS)]) for f in FAMILIES])} |")
+    print("\nAUC split by repository alone, for each part tested on")
+    for name in alone[0]:
+        print(f"{name}: " + " / ".join(f"{s[name][0]:.3f}" for s in alone))
 
 
 if __name__ == "__main__":
