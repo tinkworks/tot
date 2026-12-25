@@ -162,14 +162,16 @@ One decision of a text model ([features.md](features.md#text)) on a made-up body
 and the linear model with its explanation, warm. `bench_text` builds a vocabulary of the most
 common terms over 400 made-up bodies (fixed seed; no model is trained or shipped), padded to the
 size asked for; a body matches 1,829 of its terms. Each run times 5,000 decisions after a 300 ms
-warm-up; values are medians over 5 runs, with the range of their p50s. The time is mostly the hash
+warm-up; values are medians over 5 runs, with the range of their p50s. The time is mostly the
 lookup of each of the body's about 6,500 n-grams and words, so it grows with the body's length, and
-the vocabulary's size adds the dense pass over every feature.
+the vocabulary's size adds the dense pass over every feature. On the same machine, in turn with
+these runs, the version before (a `HashMap` keyed by each term's text) took 199 µs, p99 280 µs, for X1
+and 221 µs, p99 308 µs, for X2.
 
 | Row | Measure | Value | p99 | Runs (range) | Load | Date | Machine | Command |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| X1 | p50 latency of one decision, 2 KiB body, vocabulary of 20,000 terms | 522 µs | 590 µs | 5 (515 µs–525 µs) | 1.5–1.7 | 2026-12-22 | `hive-vm` | `cargo build --release --locked -p tot --example bench_text && target/release/examples/bench_text` |
-| X2 | p50 latency of one decision, 2 KiB body, vocabulary of 32,768 terms (the loader's largest) | 616 µs | 740 µs | 5 (609 µs–635 µs) | 1.1 | 2026-12-22 | `hive-vm` | as X1, `bench_text 32768` |
+| X1 | p50 latency of one decision, 2 KiB body, vocabulary of 20,000 terms | 103 µs | 149 µs | 5 (100 µs–103 µs) | 24–32 | 2026-12-25 | `m3max-shared` | `cargo build --release --locked -p tot --example bench_text && target/release/examples/bench_text` |
+| X2 | p50 latency of one decision, 2 KiB body, vocabulary of 32,768 terms (the loader's largest) | 129 µs | 193 µs | 5 (128 µs–131 µs) | 24–32 | 2026-12-25 | `m3max-shared` | as X1, `bench_text 32768` |
 
 ## What a check costs
 
@@ -253,6 +255,7 @@ named, at seed 20261220.
 | D17 | The trace keeps a path's `..`: `parse_never_panics_and_keeps_only_repository_paths` (before its generator started in a test's read: not found in 10,000) | 3,000 | 5 seeds (3–3,000) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D17 "1 2 3 4 5"` |
 | D18 | The reads scan keeps a `..` that climbs out: `scan_never_panics_and_stays_inside` (before its generator started in a read: 10,000) | 300 | 5 seeds (3–300) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D18 "1 2 3 4 5"` |
 | D19 | `terms` and `extract` read one byte past the text cap: `text::props::bytes_past_the_cap_are_not_read` | 3 | 5 seeds (3–3) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D19 "1 2 3 4 5"` |
+| D20 | An n-gram's key holds the bytes after it too: `text::props::assembled_texts_give_valid_terms_and_unit_vectors` | 3 | 5 seeds (3–3) | 2026-12-25 | `m3max-shared` | `scripts/ci/props-bugs.sh cases D20 "1 2 3 4 5"` |
 
 A step is the first at which the test failed, so a "3" is three cases or fewer. A `.cover()` test
 (the circuit breaker's) failed at 3 cases on seed 3 for lack of coverage, with no bug in the code;

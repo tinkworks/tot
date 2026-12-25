@@ -26,3 +26,4 @@ D16	crates/tot-attest/src/lib.rs	statement::tests::props::round_trips_and_a_chan
 D17	crates/tot-classify/src/trace.rs	trace::tests::props::parse_never_panics	let path = normal(&path);	// the path keeps its `..`
 D18	crates/tot-classify/src/reads.rs	reads::tests::props::scan_never_panics	parts.pop()?;	if parts.pop().is_none() { parts.push(part) }
 D19	crates/tot-model/src/text.rs	text::props::bytes_past_the_cap	let part = text.get(..MAX_TEXT).unwrap_or(text);	let part = text.get(..MAX_TEXT + 1).unwrap_or(text);
+D20	crates/tot-model/src/text/index.rs	text::props::assembled_texts	tagged(u128::from_le_bytes(*bytes) & !past,	tagged(u128::from_le_bytes(*bytes),
