@@ -55,7 +55,7 @@ pub mod text;
 
 pub use decision::{DEFAULT_DRIVERS, Decision, Driver, ExplainConfig, Explanation, Model, Step, TreePath};
 pub use decision_log::{DecisionRecord, NamedValue, RECORD_VERSION, RecordDriver, RecordError};
-pub use error::{EvalError, LoadError};
+pub use error::{EvalError, LoadError, OtherKind};
 pub use file::{FORMAT, Limits, MAX_IDF, MIN_IDF, Precision, Side, TEXT_FORMAT};
 pub use id::{DOMAIN, ID_PREFIX, ModelId};
 pub use model::{Kind, LoadedModel, id_of, load, load_file};

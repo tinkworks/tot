@@ -1,6 +1,7 @@
 # tot
 
-This or that: small, fast decision models in Rust that classify, score and detect. No LLMs.
+This or that: small, fast decision models in Rust that classify, score, detect and choose among given
+options. They never write free text.
 
 ## Status
 
@@ -13,16 +14,24 @@ parts. The plan is in the milestones and issues of this repository.
 
 tot is a runtime and an eval harness for small decision models. A model takes an input and answers
 a question with a label or a score: is this a secret, is this spam, is this request low quality.
-It runs on the CPU in Rust, with no Python at runtime.
+It runs on the CPU in Rust, with no Python at runtime. Training may use other tools until a Rust
+trainer covers it.
 
 Every decision can be explained: the features it saw, the score, and the threshold it was compared
-to. tot never generates text and never acts. It does not call or contain an LLM.
+to. A decision made with retrieval will also show the past decisions it used and their similarity.
+
+tot never writes free text as an answer and never acts. A small open language model may read the
+input, and only picks among given options or scores them
+([decision 0002](docs/decisions/0002-language-models.md)). None is built yet: every model tot has is
+linear or trees, and gives the same answer everywhere. A caller that wants no language model
+[names the kinds it allows](docs/model-format.md#asking-for-a-kind), and tot refuses any other.
 
 tot is the home of small decision models. Per the owner's decision in
 [#33](https://github.com/tinkworks/tot/issues/33), tot owns the secret-vs-not dataset and the small
 decision models trained on it: it ships each as a model file with its recipe (data, features,
 training settings) and its eval report. The first is the secret-or-not classifier, trained on
-tot's own dataset of fake secrets. Models for other uses are not covered by that decision.
+tot's own dataset of fake secrets. Models for other uses are not covered by that decision; the
+[decision models](docs/decision-models.md) are covered by decision 0002.
 
 erk uses the secret classifier: it loads the model file through tot's library and runs it, and does
 not retrain it. Host scanners call `tot_model::classify` ([docs/classifier-api.md](docs/classifier-api.md), runnable example `apps/tot/examples/classify.rs`). erk keeps its own end-to-end evals. Who sets thresholds is open

@@ -377,6 +377,12 @@ same `load` and its own pins. Nothing in this repository refers to them, and not
 (labels, counts, ids) is logged by tot beyond what the caller logs. The hosted mek's anti-abuse
 weights, thresholds and training data never enter this repository (AGENTS.md).
 
+The owner's decisions are such data. The datasets built from their session logs, for the
+[decision models](decision-models.md), and the weights trained on them stay on the owner's machine
+([decision 0002](decisions/0002-language-models.md)). That a language model may now read a question's
+text changes nothing here: this repository gets the code, the schema and synthetic examples, their
+text included.
+
 ## Rules for datasets committed here
 
 - `provenance.synthetic` is `true`; the examples are written or generated, never copied from users.

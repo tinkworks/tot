@@ -2768,6 +2768,20 @@ fn score_mentions_the_schema_only_when_the_model_does_not_read_text() {
     assert!(err.contains("no-such-model.json") && !err.contains("--schema"), "{err}");
 }
 
+/// A caller that allows only some kinds of model gets no answer from any other.
+#[test]
+fn score_refuses_a_model_of_another_kind() {
+    let line = "{\"input\":\"hunter2\"}\n";
+    for kinds in [&["--kind", "linear"][..], &["--kind", "linear", "--kind", "trees"]] {
+        let args = [&["models/secret.json"], kinds].concat();
+        assert_eq!(tot_score(&args, line).expect("a linear model").len(), 1, "{kinds:?}");
+    }
+    let err = tot_score(&["models/secret.json", "--kind", "trees"], line).expect_err("not trees");
+    assert!(err.contains("models/secret.json") && err.contains("is of kind linear, and only trees is allowed"), "{err}");
+    let err = tot_score(&["models/secret.json", "--kind", "language"], line).expect_err("no such kind");
+    assert!(err.contains("invalid value 'language'"), "{err}");
+}
+
 /// Another program can keep it running: each line is answered before the next one is sent.
 #[test]
 fn score_answers_a_line_before_the_next() {

@@ -243,6 +243,12 @@ The same rows give the same report, to the bit, on every run and platform, whate
 - probabilities use tot's own `exp`;
 - JSON numbers are the shortest decimal that reads back to the same `f64`; text uses six decimals.
 
+This takes the model's margins as given. Linear and tree models give the same margins everywhere, so
+their whole eval is the same everywhere. An embedding or language model gives the same answer only on
+one machine and build ([decision 0002](decisions/0002-language-models.md)), so its eval has to report
+the differences between CPUs: how many answers change, and by how much the scores move. That report
+comes with the first such model; nothing measures it today.
+
 ## The report
 
 `Report::to_json` and `Report::to_text`. The JSON shape is versioned by its `version` field, now

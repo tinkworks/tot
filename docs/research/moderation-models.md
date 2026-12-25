@@ -18,6 +18,9 @@ benchmark, so the figures do not compare across rows. No latency here is ours: t
 nothing, and the [benchmarks rule](../../AGENTS.md#benchmarks-and-public-docs) keeps unmeasured
 numbers out of the docs. Where a cell says "#15", the number comes from running the model in tot.
 
+Some of those rules changed on 2026-12-21. The text below is as it was written;
+[After decision 0002](#after-decision-0002) says what the change does to it.
+
 ## What the candidates have in common
 
 - **All the neural candidates are transformer encoders** (BERT, DistilBERT, RoBERTa, XLM-R,
@@ -121,6 +124,29 @@ benchmark, detectors "are easily fooled" by adversarial attacks, sampling change
   encoders above are the non-LLM alternative from the same family.
 - **Perplexity-based AI-text detectors** (Binoculars, DetectGPT and the like) need a language model
   to score the text, so they bring an LLM in.
+
+### After decision 0002
+
+[Decision 0002](../decisions/0002-language-models.md) (2026-12-21) lets a small open language model
+read the input and score it or pick among given options. It still may not write free text. **The
+choices for the owner below don't change**; the reasons for two exclusions do:
+
+- **Llama Guard, ShieldGemma, Granite Guardian 3.x.** Being an LLM no longer excludes them by itself.
+  Run as published they write their verdict as text, which is still not allowed; read as a score for
+  "safe" against "unsafe", they would fit the new rule. They stay out for other reasons. Llama Guard and
+  ShieldGemma come under their vendors' own licenses, so they are not clearly "open", and at 1.5 B to
+  12 B parameters all of them are far bigger than the encoders above. Granite Guardian 3.x is
+  Apache-2.0, so only its size (8 B) keeps it out. A smaller open model of this sort would be a
+  candidate, measured on [the moderation eval](../evals.md#the-moderation-eval) like the rest.
+- **Perplexity-based AI-text detectors.** Bringing a language model in no longer excludes them. The
+  evidence against detectors of AI-written text ([above](#ai-generated-filler)) does not depend on
+  the rule, so they are at best one weak feature, never a gate.
+- **Perspective API and OpenAI moderation** stay out: they are services, not local models.
+
+Two of the other rules also read differently for the encoders listed above, taking them as language
+models: they need the same answer on one machine and build, no longer on every CPU, and the eval has
+to report the difference. Whether a score and a threshold explain a decision well enough is still
+[open](#open-questions-for-the-owner).
 
 ## Licensing and provenance
 

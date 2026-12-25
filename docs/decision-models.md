@@ -242,9 +242,9 @@ a kind has at least 500 labeled decisions and its own model beats the general on
 
 The owner decided that the gate and the chooser both live in tot. The gate fits tot as it is: record
 features, a linear or tree model, a calibrated threshold, the eval and the CI gate. The chooser does
-not, so tot changes. A decision record (`docs/decisions/0002`) comes first, and these follow it:
+not, so tot changes. [Decision 0002](decisions/0002-language-models.md) records it, and these follow it:
 
-| Where | Today | After |
+| Where | Before | After |
 |---|---|---|
 | `README.md`, first line | "No LLMs" | small models that decide; a language model may read the input, and only picks among given options or scores them |
 | `AGENTS.md`, "Never an LLM; never generates text or acts" | no language model at all | a small open language model is allowed to choose or score. tot still never writes free text as an answer and never acts |
@@ -261,7 +261,8 @@ not, so tot changes. A decision record (`docs/decisions/0002`) comes first, and 
 | Dependencies | no model runtime | candle or burn, chosen by measurement, under the existing rules: one version of every crate, TLS on `ring` |
 
 The models tot already ships don't change: they stay linear or tree models with exact explanations.
-A caller that needs "no language model" asks for a model kind, and tot refuses any other.
+A caller that needs "no language model" names the kinds it allows, and tot refuses any other
+([model-format.md](model-format.md#asking-for-a-kind)).
 
 ## 4. Delegation stages
 
