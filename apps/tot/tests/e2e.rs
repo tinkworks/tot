@@ -2536,6 +2536,11 @@ fn train_refuses_what_it_cannot_train() {
         (serde_json::json!({"text": {"max_terms": 9, "min_texts": 1}}), strings, "the recipe has a vocabulary"),
         (serde_json::json!({}), &one, "need examples labeled \"secret\" and"),
         (serde_json::json!({"positive": "flaky"}), &records, "the recipe is for the features"),
+        (
+            serde_json::json!({"positive": "flaky", "features": text, "text": {"max_terms": 9, "min_texts": 1}}),
+            &records,
+            "the recipe is for the features",
+        ),
         (serde_json::json!({"positive": "flaky", "features": "tot-record:reruns/v1"}), &records, "\"minutes\" has no default"),
     ] {
         let out = tot_train(&tmp, &recipe(change.clone()), dataset, &model, &[]);
