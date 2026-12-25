@@ -2722,7 +2722,9 @@ fn holdout_reports_a_text_model() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let said = String::from_utf8_lossy(&out.stdout);
     let report = said.split_once("\n\n").expect("a header").1.replace(recipe.to_str().expect("utf-8 path"), "RECIPE");
-    assert_eq!(report, r#"all: 6 held out
+    assert_eq!(
+        report,
+        r#"all: 6 held out
    agrees       gain   noise     AUC   Brier  confident   covers  of those
     50.0%       +0.0     0.0   0.500   0.255      0.510   100.0%     50.0%  baseline
     83.3%      +33.3    65.3   0.833   0.197      0.510    50.0%    100.0%  RECIPE
@@ -2732,7 +2734,8 @@ reliability (p is the model's probability of "secret")
     p 0.4 to 0.5  n     1  mean p 0.487  observed 0.000
     p 0.5 to 0.6  n     3  mean p 0.575  observed 0.333
     p 0.7 to 0.8  n     2  mean p 0.781  observed 1.000
-"#);
+"#
+    );
 }
 
 #[test]
