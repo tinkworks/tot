@@ -54,7 +54,7 @@ pub(crate) struct Args {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Recipe {
     format: u32,
-    /// The tag of the features to read (`tot-string-features-v2`, `tot-text-features-v1`, or the
+    /// The tag of the features to read (`tot-string-features-v2`, that of a [`text::Version`], or the
     /// record schema's): one of another version is refused.
     features: String,
     /// The label a higher score stands for; every other label is negative.
@@ -119,7 +119,7 @@ impl Recipe {
                 ensure!((1e-3..=1.0).contains(&rate), "trees.learning_rate must be from 0.001 to 1, not {rate}");
                 ensure!((1e-6..=1e3).contains(&t.l2), "trees.l2 must be from 1e-6 to 1e3, not {}", t.l2);
                 ensure!((0.0..=1e6).contains(&t.min_weight), "trees.min_weight must be from 0 to 1e6, not {}", t.min_weight);
-                ensure!(recipe.features != text::TAG, "trees can't read text features; use linear");
+                ensure!(text::Version::from_tag(&recipe.features).is_none(), "trees can't read text features; use linear");
             }
             _ => bail!("a recipe has exactly one of linear and trees"),
         }
@@ -248,8 +248,8 @@ fn right(model: &Fitted, recipe: &Recipe, ds: &Dataset) -> anyhow::Result<usize>
 /// The model trained on `lines` of the dataset, what its fit took, and how many of them it left out.
 pub(crate) fn train(recipe: &Recipe, ds: &Dataset, lines: &[Numbered<'_>]) -> anyhow::Result<(ModelFile, String, usize)> {
     let schema = ds.manifest().schema.as_ref();
-    if let (text::TAG, None) = (recipe.features.as_str(), schema) {
-        return train_text(recipe, ds, lines);
+    if let (Some(version), None) = (text::Version::from_tag(&recipe.features), schema) {
+        return train_text(version, recipe, ds, lines);
     }
     let (names, meta) = match schema {
         Some(schema) => (record::feature_names(schema), record::meta(schema)),
@@ -260,7 +260,7 @@ pub(crate) fn train(recipe: &Recipe, ds: &Dataset, lines: &[Numbered<'_>]) -> an
     };
     let tag = meta.get(features::META_KEY).map_or("", String::as_str);
     ensure!(recipe.features == tag, "the recipe is for the features {:?}, and the dataset's are {tag:?}", recipe.features);
-    ensure!(recipe.text.is_none(), "the recipe has a vocabulary (text), and its features are not {}", text::TAG);
+    ensure!(recipe.text.is_none(), "the recipe has a vocabulary (text), and its features are not tot's text features");
     let without_default = schema.and_then(|s| s.fields().iter().find(|f| f.default().is_none()));
     if let (Some(field), Some(_)) = (without_default, &recipe.linear) {
         bail!("the field {:?} has no default, and a linear model can't score a record without it", field.name());
@@ -308,14 +308,14 @@ pub(crate) fn train(recipe: &Recipe, ds: &Dataset, lines: &[Numbered<'_>]) -> an
     Ok((model, format!("{steps} steps"), 0))
 }
 
-/// Trains on the vectors that the model being trained gives: its vocabulary and IDFs come first, in
+/// Trains a model of `version` on the vectors that the model being trained gives: its vocabulary and IDFs come first, in
 /// a model with weights of 0. A text with no term of the vocabulary, which the model refuses to
 /// score, is left out.
-fn train_text(recipe: &Recipe, ds: &Dataset, lines: &[Numbered<'_>]) -> anyhow::Result<(ModelFile, String, usize)> {
+fn train_text(version: text::Version, recipe: &Recipe, ds: &Dataset, lines: &[Numbered<'_>]) -> anyhow::Result<(ModelFile, String, usize)> {
     let Some(vocabulary) = &recipe.text else { bail!("text features need the recipe to say how the vocabulary is chosen (text)") };
     let mut texts: BTreeMap<String, u32> = BTreeMap::new();
     for (line, ex) in lines {
-        let terms = text::terms(input(ex)).with_context(|| eval::name_of(ds, *line, ex))?;
+        let terms = text::terms_of(version, input(ex)).with_context(|| eval::name_of(ds, *line, ex))?;
         for term in terms.counts().keys() {
             // Not `entry`, which would need a copy of every term of every text.
             match texts.get_mut(term) {
@@ -333,7 +333,7 @@ fn train_text(recipe: &Recipe, ds: &Dataset, lines: &[Numbered<'_>]) -> anyhow::
     let count = lines.len() as f64;
     let idf = terms.iter().map(|(_, n)| 1.0 + ln((1.0 + count) / (1.0 + f64::from(*n)))).collect();
     let names = terms.into_iter().map(|(term, _)| term).collect();
-    let mut model = ModelFile::new(recipe, ds, names, BTreeMap::from([(text::META_KEY.to_owned(), text::TAG.to_owned())]));
+    let mut model = ModelFile::new(recipe, ds, names, BTreeMap::from([(text::META_KEY.to_owned(), version.tag().to_owned())]));
     model.format = 2;
     model.text = Some(Idf { idf });
 

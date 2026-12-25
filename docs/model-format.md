@@ -169,7 +169,7 @@ one per feature, in the same order:
 - The evaluation is the one above: the IDFs only make the input (`tot_model::text`), and the
   model's arithmetic is unchanged.
 - The loader checks the block's shape; `text::fits` checks the rest of the text features' rules
-  (each name a term of the version, the `meta` tag, `input_precision` `"f64"`).
+  (each name a term of the version that the `meta` tag names, `input_precision` `"f64"`).
 
 ## What the loader refuses
 

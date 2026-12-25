@@ -21,6 +21,8 @@ tot-testkit.workspace = true
 workspace = true
 
 [dependencies]
+# Text features version 2 (`text::unicode`): case folding, and NFKC below.
+caseless.workspace = true
 ring.workspace = true
 serde.workspace = true
 # `float_roundtrip`: a number reads back to the f64 it was written from, so the canonical form is a
@@ -29,6 +31,7 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror.workspace = true
 # The record schema and its values (`record`), shared with the dataset format.
 tot-core.workspace = true
+unicode-normalization.workspace = true
 
 # docs.rs: document every feature, with feature badges on gated items.
 [package.metadata.docs.rs]

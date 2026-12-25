@@ -12,6 +12,9 @@ updates:
     ignore:
       # Pinned to the binary version in ci/tools.txt (=x.y.z): move both by hand, together.
       - dependency-name: ci-verdict
+      # Pinned to Unicode 16.0, which the tag of the text features names (docs/features.md#versions-and-tests).
+      - dependency-name: caseless
+      - dependency-name: unicode-normalization
       # Pinned to the version axum depends on; bump together with axum (see deny.toml [bans]).
       - dependency-name: tokio-tungstenite
         update-types: ["version-update:semver-minor", "version-update:semver-major"]

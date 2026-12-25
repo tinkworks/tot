@@ -2471,6 +2471,35 @@ fn train_makes_a_text_model() {
     assert_eq!(all["confusion"], serde_json::json!({"true_positives": 1, "false_positives": 0, "true_negatives": 1, "false_negatives": 0}));
 }
 
+/// A recipe for version 2 of the text features gives a model of that version, which `tot eval` reads as
+/// one: it knows a word in fullwidth letters, which a model of version 1 does not.
+#[test]
+fn train_makes_a_text_model_of_version_2() {
+    let tmp = tot_testkit::Scratch::new("e2e-train-text-v2");
+    let line = |id: &str, input: &str, label: &str| format!("{}\n", serde_json::json!({"id": id, "input": input, "label": label}));
+    let known = [line("a", "win free coins", "secret"), line("b", "the build fails", "not_secret")];
+    let dataset = eval_dataset(&tmp.join("known"), &known.concat());
+    let new = [line("c", "ＦＲＥＥ ＣＯＩＮＳ", "secret"), line("d", "ｂｕｉｌｄ", "not_secret")];
+    let new = eval_dataset(&tmp.join("new"), &new.concat());
+    let train = |tag: &str| {
+        let recipe = serde_json::json!({
+            "format": 1, "features": tag, "positive": "secret", "linear": {"l2": 0.01},
+            "text": {"max_terms": 1000, "min_texts": 1},
+        });
+        let model = tmp.join(format!("{tag}.json"));
+        let out = tot_train(&tmp, &recipe, &dataset, &model, &[]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let bytes = std::fs::read(&model).expect("model");
+        assert_eq!(serde_json::from_slice::<Value>(&bytes).expect("json")["meta"]["features"], tag);
+        model.to_str().expect("utf-8 path").to_owned()
+    };
+    let all = eval_all(&train("tot-text-features-v2+unicode-16.0"), &new, "secret");
+    assert_eq!(all["confusion"], serde_json::json!({"true_positives": 1, "false_positives": 0, "true_negatives": 1, "false_negatives": 0}));
+    let ask = "{\"id\":\"q\",\"input\":\"ＦＲＥＥ\"}\n";
+    let answer = tot_score(&[&train("tot-text-features-v1")], ask).expect("answers");
+    assert!(answer[0]["undecided"].is_string(), "{answer:?}");
+}
+
 /// A dataset of records in `dir`: `flaky` when the rerun passed, whatever the minutes, which are missing
 /// in the first three. The field `minutes` has a default if `with_default`.
 fn record_dataset(dir: &std::path::Path, with_default: bool) -> String {

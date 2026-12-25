@@ -172,6 +172,7 @@ and 221 µs, p99 308 µs, for X2.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | X1 | p50 latency of one decision, 2 KiB body, vocabulary of 20,000 terms | 103 µs | 149 µs | 5 (100 µs–103 µs) | 24–32 | 2026-12-25 | `m3max-shared` | `cargo build --release --locked -p tot --example bench_text && target/release/examples/bench_text` |
 | X2 | p50 latency of one decision, 2 KiB body, vocabulary of 32,768 terms (the loader's largest) | 129 µs | 193 µs | 5 (128 µs–131 µs) | 24–32 | 2026-12-25 | `m3max-shared` | as X1, `bench_text 32768` |
+| X3 | As X1 in version 2 of the features (NFKC and case folding); X1 in turn with it on this machine took 170 µs (168 µs–170 µs) | 248 µs | 383 µs | 5 (245 µs–255 µs) | 1.7–2.1 | 2026-12-25 | `cloud-vm-4-16g` | as X1, `bench_text 20000 tot-text-features-v2+unicode-16.0` |
 
 ## Training
 

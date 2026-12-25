@@ -374,8 +374,8 @@ pub(crate) fn model_from(bytes: &[u8], name: &str, schema: Option<&Schema>) -> a
     let id = tot_model::id_of(bytes, &limits).with_context(|| name.to_owned())?;
     let loaded = tot_model::load(bytes, &id, &limits).with_context(|| name.to_owned())?;
     match schema {
-        None if loaded.meta().get(text::META_KEY).is_some_and(|t| t == text::TAG) => {
-            text::fits(loaded).map(Fitted::Text).with_context(|| format!("{name} does not read tot's text features ({})", text::TAG))
+        None if loaded.meta().get(text::META_KEY).is_some_and(|t| text::Version::from_tag(t).is_some()) => {
+            text::fits(loaded).map(Fitted::Text).with_context(|| format!("{name} does not read tot's text features"))
         }
         None => features::fits(loaded)
             .map(Fitted::String)
