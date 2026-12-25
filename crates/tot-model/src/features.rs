@@ -610,6 +610,13 @@ const BENIGN_WORDS: &[&str] = &[
     "version",
 ];
 
+/// A secret word right after one of these is a setting, not a secret (`max_tokens`). Sorted.
+const NOT_SECRET_BEFORE: &[&str] = &["max"];
+
+/// A secret word right before one of these is a setting, not a secret (`TOKEN_TTL`,
+/// `token_count`, `token_limit`). Sorted.
+const NOT_SECRET_AFTER: &[&str] = &["count", "limit", "ttl"];
+
 /// The longest word, or two adjacent words joined, that is looked up; a longer one matches nothing
 /// (the longest match, a qualifier and a secret word run together, is 21 bytes).
 const MAX_WORD: usize = 32;
@@ -639,18 +646,30 @@ impl<'a> Words<'a> {
     /// case-insensitively.
     fn of(text: &'a [u8]) -> Words<'a> {
         let mut w = Words { secret: false, key: false, benign: false, last: &[] };
+        // Each word is looked up when the next one is known, so a following
+        // `ttl`/`count`/`limit` can still excuse it (`look`).
         let mut prev: &[u8] = &[];
+        let mut pending: &[u8] = &[];
         for_each_word(text, |word| {
-            w.look(prev, word);
-            prev = word;
+            if !pending.is_empty() {
+                w.look(prev, pending, word);
+                prev = pending;
+            }
+            pending = word;
         });
-        w.last = prev;
+        if pending.is_empty() {
+            w.last = prev;
+        } else {
+            w.look(prev, pending, &[]);
+            w.last = pending;
+        }
         w
     }
 
-    /// One word against every list.
-    fn scan(&mut self, w: &[u8]) {
-        self.secret |= secret_word(w);
+    /// One word against every list; `secret_excluded` keeps a setting's word (`max_tokens`)
+    /// from counting as a secret, without excusing it as a key or a benign word.
+    fn scan(&mut self, w: &[u8], secret_excluded: bool) {
+        self.secret |= !secret_excluded && secret_word(w);
         self.key |= key_word(w);
         self.benign |= in_list(BENIGN_WORDS, w);
     }
@@ -658,22 +677,25 @@ impl<'a> Words<'a> {
     /// A word is looked up as it is and without trailing digits (`Key2` is `Key`). It is a secret
     /// word if it is one, or a qualifier or a secret word run together with a secret or key word
     /// (`SECRETKEY`, `accesstoken`, `privkey`), and so is a pair of adjacent words joined
-    /// (`api` `Key2` is `apikey`).
-    fn look(&mut self, prev: &[u8], word: &[u8]) {
+    /// (`api` `Key2` is `apikey`) — unless it is a setting: right after [`NOT_SECRET_BEFORE`]
+    /// (`max_tokens`) or right before [`NOT_SECRET_AFTER`] (`token_ttl`), in which case it does
+    /// not count as a secret. The exclusion compares the bare neighbours, so `max2_tokens`
+    /// is excused too.
+    fn look(&mut self, prev: &[u8], word: &[u8], next: &[u8]) {
         if word.len() > MAX_WORD {
             return;
         }
-        let bare = trim_end(word, |b| b.is_ascii_digit());
-        let bare = if bare.is_empty() { word } else { bare };
-        self.scan(word);
+        let bare = bare_word(word);
+        let excluded = in_list(NOT_SECRET_BEFORE, bare_word(prev)) || in_list(NOT_SECRET_AFTER, bare_word(next));
+        self.scan(word, excluded);
         if bare.len() != word.len() {
-            self.scan(bare);
+            self.scan(bare, excluded);
         }
         let mut buf = [0u8; MAX_WORD];
         if !prev.is_empty()
             && let Some(joined) = join(&mut buf, prev, bare)
         {
-            self.secret |= secret_word(joined);
+            self.secret |= !excluded && secret_word(joined);
         }
     }
 }
