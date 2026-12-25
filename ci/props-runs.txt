@@ -6,10 +6,12 @@
 # cases any deliberate bug needed to be found (docs/development.md#how-many-cases). Add a row for a new test
 # that costs that much; to raise one, put a bug in the code it covers and show the cases it takes.
 # A model over real sockets costs tens of milliseconds a case: name it with `sockets` and give it
-# a row of 1000. A row that matches no test fails the run.
-10000 props::decisions_are_deterministic_and_explained
-10000 props::f32_models_read_inputs_rounded_to_f32
-10000 props::generated_models_load_round_trip_and_explain_their_margin
+# a row of 1000. A row that matches no test fails the run, and the pull request that leaves it
+# (scripts/ci/props.sh --check in CI's `test` job).
+20000 props::decisions_are_deterministic_and_explained
+20000 props::f32_models_read_inputs_rounded_to_f32
+20000 props::generated_models_load_round_trip_and_explain_their_margin
 10000 metrics::props::a_report_file_round_trips
 10000 rules::tests::props::rust_of_a_set_is_any_of_its_paths
 2000 features::props::bytes_past_the_cap_are_not_read
+2000 text::props::bytes_past_the_cap_are_not_read

@@ -428,7 +428,8 @@ mod tests {
         use tear_pbt::property;
 
         /// The parser never panics on a torn or garbled log, and every path it keeps is inside the
-        /// root, relative, and not build output or git's.
+        /// root, relative, and not build output or git's. Half the logs start inside a test's own
+        /// `openat`: random parts alone almost never make a line that records a read.
         #[test]
         fn parse_never_panics_and_keeps_only_repository_paths() {
             let part = gens::constant_from(vec![
@@ -455,14 +456,21 @@ mod tests {
                 "\n",
                 "é",
             ]);
-            property(gens::vec(part, 0..=32), |_cx, parts: Vec<&str>| {
-                let log = parts.concat();
-                for t in parse(&log, "/w/repo").reads() {
+            let start = gens::constant_from(vec![
+                "",
+                "200 execve(\"/t/deps/e2e-ab\", [\"e2e\", \"--exact\", \"t\"], 0x0) = 0\n200 openat(AT_FDCWD</w/repo>, \"",
+            ]);
+            property((start, gens::vec(part, 0..=32)), |cx, (start, parts): (&str, Vec<&str>)| {
+                let log = format!("{start}{}", parts.concat());
+                let reads = parse(&log, "/w/repo").reads();
+                cx.collect(if reads.is_empty() { "no read" } else { "a read" });
+                for t in reads {
                     let p = &t.path;
                     prop_assert!(!p.is_empty() && !p.starts_with('/'), "{p:?} from {log:?}");
                     prop_assert!(!p.split('/').any(|c| c == ".." || c == "." || c == "target" || c == ".git"), "{p:?} from {log:?}");
                 }
             })
+            .cover("a read", 5.0)
             .check();
         }
     }

@@ -27,6 +27,7 @@ The template's own rows were deleted with its other files; the rows below are to
 | `hive-vm` | Intel Xeon @ 2.20 GHz (4 vCPUs), 4 GB, Linux 6.1, a cloud VM (shared host); 1-minute load average 0.8–1.4 during the measurements |
 | `gha-ubuntu-latest` | GitHub-hosted `ubuntu-latest` runner of this repository (4 vCPU, Linux), shared with other tenants; a number from it is one run of one job |
 | `cloud-vm-4` | Cloud VM, 4 vCPU, 3.8 GB RAM, Linux 6.1, cargo at 2 jobs; other processes of the same session ran on it now and then, so its numbers are upper-leaning |
+| `cloud-vm-4-16g` | Cloud VM, 4 vCPU (Xeon, 2.8 GHz), 15 GB RAM, Linux 6.18, shared with other tenants; nothing else of the session ran during a timing |
 | `m3max-shared` | Apple M3 Max (16 cores), 128 GB, macOS 26.6.2. Shared: other agents' builds and tests ran on it during the measurements; each row gives the 1-minute load average |
 
 ## Runtimes for small decision models
@@ -175,7 +176,8 @@ The nightly `Properties` workflow ([development.md](development.md#how-many-case
 property and model test at 50,000 cases in a build with no optimization. It now builds under the
 `props` profile and gives each costly test the cases its deliberate bugs justify
 (`ci/props-runs.txt`). Seconds are medians of the runs named; "restore" is the toolchain and cargo
-cache steps, "compile" the `--no-run` build, "tests" the `cargo test` run.
+cache steps, "compile" the `--no-run` build, "tests" the `cargo test` run. P9 is after the text and
+policy properties were added, which P3 to P6 don't have.
 
 | Row | Measure | Value | Runs (range) | Date | Machine | Command |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -187,20 +189,25 @@ cache steps, "compile" the `--no-run` build, "tests" the `cargo test` run.
 | P6 | After: compile cold, then the tests (`props` profile, seed 7) | 58 s, then 70 s | 1 | 2026-12-20 | `cloud-vm-4` | `cargo test --locked --workspace --lib --profile props --no-run`, then `PBT_SEED=7 PBT_FAILURE_DIR=none scripts/ci/props.sh` |
 | P7 | `bytes_past_the_cap_are_not_read` at 5,000 cases, `ci` profile | 60 s | 3 (59 s–60 s) | 2026-12-20 | `cloud-vm-4` | `PBT_SEED=7 PBT_MAX_RUNS=5000 PBT_FAILURE_DIR=none <the `ci` test binary> --exact features::props::bytes_past_the_cap_are_not_read` |
 | P8 | The same, `props` profile | 22 s | 3 (18 s–23 s) | 2026-12-20 | `cloud-vm-4` | the same with `--profile props` |
+| P9 | The tests with the caps of 2026-12-25 (`props` profile, seed 7); 157 s of CPU time on 4 CPUs | 45 s | 3 (45 s–48 s) | 2026-12-25 | `cloud-vm-4-16g` | `PBT_SEED=7 PBT_FAILURE_DIR=none scripts/ci/props.sh`, built before |
 
 Per test: the cases it runs and the seconds, before in the `ci` profile at 50,000 cases (the first
 five four at a time under `cargo nextest`, one run; the last alone, median of 3), after in the
 `props` profile at its cap, alone, median of 3. One test, `bytes_past_the_cap_are_not_read` (C5),
-was most of the time: the `tot-model` binary it is in took 470 s of P5's 514 s.
+was most of the time: the `tot-model` binary it is in took 470 s of P5's 514 s. C1, C3 and C4 share a
+generator, which since 2026-12-25 draws fewer of the tiny values that are slow to print. Their
+"before" is from another machine; on `cloud-vm-4-16g`, old and new generator in turn at 3,000 cases,
+median of 3, C1 went from 5.6 s to 3.1 s, C3 from 3.0 s to 2.0 s and C4 from 2.7 s to 1.6 s.
 
 | Row | Measure | Value | Cases | Before | Runs (range) | Date | Machine | Command |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| C1 | `props::generated_models_load_round_trip_and_explain_their_margin` | 29 s | 50,000 → 10,000 | 147 s | 3 (25 s–32 s) | 2026-12-20 | `cloud-vm-4` | `PBT_SEED=7 PBT_MAX_RUNS=10000 PBT_FAILURE_DIR=none cargo test --locked --profile props -p tot-model --lib -- --exact <test>` |
-| C2 | `metrics::props::a_report_file_round_trips` | 21 s | 50,000 → 10,000 | 135 s | 3 (21 s–24 s) | 2026-12-20 | `cloud-vm-4` | the same |
-| C3 | `props::decisions_are_deterministic_and_explained` | 15 s | 50,000 → 10,000 | 73 s | 3 (14 s–16 s) | 2026-12-20 | `cloud-vm-4` | the same |
-| C4 | `props::f32_models_read_inputs_rounded_to_f32` | 13 s | 50,000 → 10,000 | 69 s | 3 (12 s–15 s) | 2026-12-20 | `cloud-vm-4` | the same |
+| C1 | `props::generated_models_load_round_trip_and_explain_their_margin` | 19 s | 50,000 → 20,000 | 147 s | 3 (19 s–21 s) | 2026-12-25 | `cloud-vm-4-16g` | `PBT_SEED=7 PBT_MAX_RUNS=20000 PBT_FAILURE_DIR=none cargo test --locked --profile props -p tot-model --lib -- --exact <test>` |
+| C2 | `metrics::props::a_report_file_round_trips` | 21 s | 50,000 → 10,000 | 135 s | 3 (21 s–24 s) | 2026-12-20 | `cloud-vm-4` | the same with 10,000 cases |
+| C3 | `props::decisions_are_deterministic_and_explained` | 11 s | 50,000 → 20,000 | 73 s | 3 (11 s–11 s) | 2026-12-25 | `cloud-vm-4-16g` | as C1 |
+| C4 | `props::f32_models_read_inputs_rounded_to_f32` | 9.5 s | 50,000 → 20,000 | 69 s | 3 (9.5 s–10 s) | 2026-12-25 | `cloud-vm-4-16g` | as C1 |
 | C5 | `features::props::bytes_past_the_cap_are_not_read` | 8 s | 50,000 → 2,000 | 495 s | 3 (7 s–8 s) | 2026-12-20 | `cloud-vm-4` | the same with 2,000 cases |
 | C6 | `rules::tests::props::rust_of_a_set_is_any_of_its_paths` | 7 s | 50,000 → 10,000 | 31 s | 3 (6 s–7 s) | 2026-12-20 | `cloud-vm-4` | the same in `tot-classify` |
+| C7 | `text::props::bytes_past_the_cap_are_not_read` | 5.6 s | 50,000 → 2,000 | not finished in the nightly's 30 minutes (runs 51313771760, 51569788351) | 3 (5.1 s–5.6 s) | 2026-12-25 | `cloud-vm-4-16g` | as C1 with 2,000 cases |
 
 What the cases buy: each row puts one deliberate bug (`ci/props-bugs.txt`) in the code a property
 covers, and gives the cases the tests named took to fail an assertion, over five seeds, on a ladder
@@ -214,13 +221,21 @@ named, at seed 20261220.
 | D2 | `ratio` of a zero denominator is NaN: `any_bytes_give_finite_named_values_the_same_twice` 3, `assembled_pieces_give_finite_values_the_same_twice` 10 | 10 | 5 seeds (3–10) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D2 "1 2 3 4 5"` |
 | D3 | The dataset version id leaves out the header: `the_version_id_covers_the_header_and_the_examples` | 3 | 5 seeds (3–3) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D3 "1 2 3 4 5"` |
 | D4 | The reliability table leaves a positive in the last bin uncounted: `finite_rows_report_deterministically_in_any_order` | 100 | 5 seeds (3–100) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D4 "1 2 3 4 5"` |
-| D5 | An `f32` model reads its inputs unrounded: `f32_models_read_inputs_rounded_to_f32` | 30 | 5 seeds (3–30) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D5 "1 2 3 4 5"` |
+| D5 | An `f32` model reads its inputs unrounded: `f32_models_read_inputs_rounded_to_f32` | 30 | 5 seeds (3–30) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D5 "1 2 3 4 5"` |
 | D6 | The breaker half-opens one tick late: `circuitbreaker` model `rejects_exactly_within_the_cooldown_after_opening` | 3 | 5 seeds (3–3) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D6 "1 2 3 4 5"` |
 | D7 | The token bucket has no burst cap: `ratelimit` model `tokens_stay_within_zero_and_burst` | 30 | 5 seeds (3–30) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D7 "1 2 3 4 5"` |
-| D8 | `margin` sums the trees in reverse: `decisions_are_deterministic_and_explained` and `generated_models_load_round_trip_and_explain_their_margin`, both | 1,000 | 5 seeds (300–1,000) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D8 "1 2 3 4 5"` |
+| D8 | `margin` sums the trees in reverse: `decisions_are_deterministic_and_explained` and `generated_models_load_round_trip_and_explain_their_margin`, both | 300 | 5 seeds (30–300) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D8 "1 2 3 4 5"` |
 | D9 | A canonical number prints too few digits: `canonical_numbers_read_back_exactly` | 100 | 5 seeds (30–100) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D9 "1 2 3 4 5"` |
 | D10 | An empty reliability bin's mean is NaN: `finite_rows_report_deterministically_in_any_order` and `a_report_file_round_trips`, both | 3 | 5 seeds (3–3) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D10 "1 2 3 4 5"` |
 | D11 | A set of paths takes its `rust` flag from the last path: `rust_of_a_set_is_any_of_its_paths` | 30 | 5 seeds (3–30) | 2026-12-20 | `cloud-vm-4` | `scripts/ci/props-bugs.sh cases D11 "1 2 3 4 5"` |
+| D12 | A page's cursor is its first item: `walking_pages_visits_every_item_once` | 30 | 5 seeds (3–30) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D12 "1 2 3 4 5"` |
+| D13 | A cursor is encoded with the standard base64 alphabet: `cursor_round_trips_and_garbage_never_panics` | 3 | 5 seeds (3–3) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D13 "1 2 3 4 5"` |
+| D14 | A delay past `Duration`'s range ignores the cap: `base_delay_is_total_and_capped` | 10 | 5 seeds (3–10) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D14 "1 2 3 4 5"` |
+| D15 | The tree key leaves out the mode: `any_change_to_the_tree_moves_the_key_and_order_does_not` | 10 | 5 seeds (3–10) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D15 "1 2 3 4 5"` |
+| D16 | Uppercase hex reads as lowercase: `round_trips_and_a_changed_byte_never_reads_back_the_same` | 3,000 | 5 seeds (3–3,000) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D16 "1 2 3 4 5"` |
+| D17 | The trace keeps a path's `..`: `parse_never_panics_and_keeps_only_repository_paths` (before its generator started in a test's read: not found in 10,000) | 3,000 | 5 seeds (3–3,000) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D17 "1 2 3 4 5"` |
+| D18 | The reads scan keeps a `..` that climbs out: `scan_never_panics_and_stays_inside` (before its generator started in a read: 10,000) | 300 | 5 seeds (3–300) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D18 "1 2 3 4 5"` |
+| D19 | `terms` and `extract` read one byte past the text cap: `text::props::bytes_past_the_cap_are_not_read` | 3 | 5 seeds (3–3) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D19 "1 2 3 4 5"` |
 
 A step is the first at which the test failed, so a "3" is three cases or fewer. A `.cover()` test
 (the circuit breaker's) failed at 3 cases on seed 3 for lack of coverage, with no bug in the code;

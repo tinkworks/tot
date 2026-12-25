@@ -18,3 +18,11 @@ D8	crates/tot-model/src/model.rs	props::decisions_are_deterministic,props::gener
 D9	crates/tot-model/src/id.rs	props::canonical_numbers_read_back	digits.saturating_add(17)	digits.saturating_add(3)
 D10	crates/tot-model/src/metrics.rs	metrics::props::finite_rows,metrics::props::a_report_file	mean_predicted: (count > 0).then(|| sum / count as f64),	mean_predicted: Some(sum / count as f64),
 D11	crates/tot-classify/src/rules.rs	rules::tests::props::rust_of_a_set	out.rust |= !not_rust(path);	out.rust = !not_rust(path);
+D12	crates/tot-core/src/paginator.rs	paginator::tests::props::walking_pages	items.last().map(cursor_of)	items.first().map(cursor_of)
+D13	crates/tot-core/src/paginator.rs	paginator::tests::props::cursor_round_trips	    URL_SAFE_NO_PAD.encode(json)	    base64::engine::general_purpose::STANDARD_NO_PAD.encode(json)
+D14	crates/tot-core/src/retry.rs	retry::tests::props::base_delay_is_total	Duration::try_from_secs_f64(secs.max(0.0)).map_or(cap,	Duration::try_from_secs_f64(secs.max(0.0)).map_or(Duration::MAX,
+D15	crates/tot-attest/src/key.rs	key::tests::props::any_change_to_the_tree	h.field(e.mode.as_bytes());	// the mode is not hashed
+D16	crates/tot-attest/src/lib.rs	statement::tests::props::round_trips_and_a_changed_byte	b'a'..=b'f' => Some(c - b'a' + 10),	b'a'..=b'f' | b'A'..=b'F' => Some((c | 0x20) - b'a' + 10),
+D17	crates/tot-classify/src/trace.rs	trace::tests::props::parse_never_panics	let path = normal(&path);	// the path keeps its `..`
+D18	crates/tot-classify/src/reads.rs	reads::tests::props::scan_never_panics	parts.pop()?;	if parts.pop().is_none() { parts.push(part) }
+D19	crates/tot-model/src/text.rs	text::props::bytes_past_the_cap	let part = text.get(..MAX_TEXT).unwrap_or(text);	let part = text.get(..MAX_TEXT + 1).unwrap_or(text);

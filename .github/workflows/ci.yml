@@ -476,6 +476,12 @@ jobs:
           scripts/leak-check.sh scripts/ci/ci-setup.sh recover -- cargo nextest run --locked --cargo-profile ci --profile ci "${filter[@]}"
         env:
           RELEASE: ${{ steps.changes.outputs.release }}
+      # Each row of ci/props-runs.txt must name a test: a rename would otherwise fail only the
+      # nightly. The tests are built, so this lists them and runs none.
+      - if: steps.changes.outputs.rust == 'true'
+        run: scripts/ci/props.sh --check
+        env:
+          PROPS_PROFILE: ci
       # Saved from main's pushes only, after the build passed (docs/ci.md "Caches").
       - if: steps.changes.outputs.rust == 'true' && runner.environment == 'github-hosted' && github.event_name == 'push'
         run: scripts/ci/ci-setup.sh workspace-cache pack "$HOME/.cache/tot-workspace"

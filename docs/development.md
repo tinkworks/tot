@@ -183,12 +183,17 @@ Where the nightly run's time goes, and what the cases buy, is measured in
 - **Build the tests with the engine optimized.** The `props` profile (Cargo.toml) is `ci` with
   `tear-pbt`, `tear-pbt-core` and `serde_json` at `opt-level = 3`. It made the test that draws 4 KB
   of random bytes a case 2.7 times faster (P7, P8) and the cold compile 11 s slower (P5, P6). The
-  other tests spend their time in our own code, which stays unoptimized: a case of C1 costs the
-  same before and after (147 s over 50,000 cases, 29 s over 10,000).
+  other tests spend their time in our own code, which stays unoptimized: a case of C2 costs
+  about the same before and after (135 s over 50,000 cases, 21 s over 10,000).
 - **Cap the tests whose cases cost.** `ci/props-runs.txt` gives a test at most N cases; the rest run
-  the whole budget. A test that costs about a millisecond a case or more runs 10,000, at least ten times the cases
-  any deliberate bug needed to be found in it; a cheap test runs the whole budget, because it costs
-  seconds. The tests run together, one run for each cap and one for the rest.
+  the whole budget. A test that costs about a millisecond a case or more runs 2,000 to 20,000, at
+  least ten times the cases any deliberate bug needed to be found in it; a cheap test runs the whole
+  budget, because it costs seconds. The tests run together, one run for each cap and one for the rest.
+- **Time a new property before it merges.** Without a row it runs 50,000 cases: one text
+  property that read 16 KB a case kept the nightly past its 30-minute limit, which cancels it, until
+  it got a cheaper generator and a row (C7). `PBT_MAX_RUNS=1000` and the test's name give the cost of a case.
+- **Make the generator cheap first.** Spend a case on what the property is about: fill a text up to
+  a cap with characters that give no term, draw the values that are slow to print rarely (C1, C7).
 - **Choose a number from bugs, not from a feeling.** `ci/props-bugs.txt` lists deliberate bugs, a
   one-line change in code a property covers, and `scripts/ci/props-bugs.sh cases` finds how many
   cases each takes (`nightly` checks the capped run still finds it). The bug never stays in the
@@ -198,10 +203,17 @@ Where the nightly run's time goes, and what the cases buy, is measured in
   runs a few hundred before it can pass or fail, so never cap one below 1,000.
 - **A property sees only what it asserts.** A bug that breaks no stated rule needs a unit test,
   not more cases.
+- **A property sees only what it generates.** The trace parser's passed 10,000 cases with a bug it
+  was written to find (D17), because random parts almost never made a line that records a read. Start
+  some cases inside the interesting shape, and `.cover()` it.
 
 A model over real sockets (a `sockets` module) costs tens of milliseconds a case: name it with
 `sockets` and give it a row of 1,000 in `ci/props-runs.txt`. (The nightly workflow once had a step
-for it that matched no test, so it ran none; a row naming no test now fails the run.)
+for it that matched no test, so it ran none; a row naming no test now fails the run, and CI's `test`
+job before that: `scripts/ci/props.sh --check`.)
+
+Each test binary runs after the one before it, not all at once under nextest: the whole run keeps four
+CPUs busy (P9), so the CPU time is the limit and not the longest test.
 
 Past what a test can reach, [verification.md](verification.md) places the formal checks: TLA+
 for a design with crash exits, loom for a lock-free protocol, Kani for arithmetic on untrusted

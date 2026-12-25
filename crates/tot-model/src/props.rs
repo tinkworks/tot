@@ -28,12 +28,14 @@ impl Rng {
         self.next() % n.max(1)
     }
 
-    /// A value with a fractional part and a spread of magnitudes, sometimes an edge.
+    /// A value with a fractional part, sometimes a zero of either sign, rarely a tiny one: the
+    /// canonical form spells a tiny value in some 700 digits, so at one in 8 they were most of a
+    /// case's time. `canonical_numbers_read_back_exactly` covers how every magnitude is spelled.
     fn value(&mut self) -> f64 {
-        match self.below(8) {
-            0 => 0.0,
-            1 => -0.0,
-            2 => f64::from(u32::try_from(self.below(1 << 20)).unwrap_or(0)) * 1e-300,
+        match self.below(64) {
+            0..8 => 0.0,
+            8..16 => -0.0,
+            16 => f64::from(u32::try_from(self.below(1 << 20)).unwrap_or(0)) * 1e-300,
             _ => (self.next() >> 11) as f64 / (1u64 << 53) as f64 * 8.0 - 4.0,
         }
     }
