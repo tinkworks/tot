@@ -307,6 +307,11 @@ input, and `fuzz/fuzz_targets/dataset_parse.rs` and `record_parse.rs` ([fuzzing.
   and request bodies in 20 families, `ordinary` or `unwanted`
   ([#16](https://github.com/tinkworks/tot/issues/16)), with a datasheet. It is for evals, not
   training. Its generator is `tools/datasets/gen_moderation.py`.
+- [`datasets/decisions-example/`](../datasets/decisions-example/DATASHEET.md), version 1.0.0: 400
+  made-up questions of a coding assistant, `recommended` if the owner took the recommended option and
+  `other` if not ([#144](https://github.com/tinkworks/tot/issues/144)), as records with their text. It
+  has the schema of the private decisions dataset and none of its content. Its generator is
+  `tools/datasets/gen_decisions_example.py`.
 
 ### Datasets built locally
 

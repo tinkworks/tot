@@ -2738,6 +2738,47 @@ reliability (p is the model's probability of "secret")
     );
 }
 
+/// The eval of decision models, on the made-up decisions: the model finds the planted rule, by more
+/// than chance, and the owner-only kinds are reported apart.
+#[test]
+fn holdout_of_the_decisions_example_beats_the_baseline() {
+    let recipe = "models/recipes/decision.example.json";
+    let dataset = committed_dataset("datasets/decisions-example");
+    let dataset = dataset.to_str().expect("utf-8 path");
+    let out = tot_holdout(&[dataset, "--by", "time", "--recipe", recipe, "--slice", "owner_only", "--agree", "0.8"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let said = String::from_utf8_lossy(&out.stdout);
+    let rows =
+        |name: &str| -> Vec<Vec<&str>> { said.lines().filter(|l| l.ends_with(name)).map(|l| l.split_whitespace().collect()).collect() };
+    let (base, model) = (rows("baseline"), rows(&format!("  {recipe}")));
+    assert_eq!(base[0][..4], ["57.5%", "+0.0", "0.0", "0.500"], "{said}");
+    assert_eq!(model[0][..8], ["78.8%", "+21.2", "14.5", "0.824", "0.166", "0.683", "57.5%", "82.6%"], "{said}");
+    for slice in ["all: 80 held out", "owner_only=\"no\": 54 held out", "owner_only=\"yes\": 26 held out"] {
+        assert!(said.contains(slice), "{said}");
+    }
+}
+
+/// No dataset in the repository is marked as real, read or not: `tot eval` refuses one only when it is
+/// given one. The datasheet of the decisions names the id of what is there.
+#[test]
+fn every_committed_dataset_is_synthetic() {
+    let mut found = 0;
+    for entry in std::fs::read_dir(repo_root().join("datasets")).expect("read datasets/").flatten() {
+        // `secret-real-text` holds only the list it is built from, elsewhere.
+        let Ok(text) = std::fs::read_to_string(entry.path().join("manifest.json")) else {
+            assert!(!entry.path().join("examples.jsonl").exists(), "{} has examples and no manifest", entry.path().display());
+            continue;
+        };
+        let manifest: Value = serde_json::from_str(&text).expect("json");
+        assert_eq!(manifest["provenance"]["synthetic"], true, "{}", entry.path().display());
+        found += 1;
+    }
+    assert!(found >= 4, "{found} datasets");
+    let manifest: Value = serde_json::from_str(&repo_file("datasets/decisions-example/manifest.json")).expect("json");
+    let id = manifest["examples"]["id"].as_str().expect("id");
+    assert!(repo_file("datasets/decisions-example/DATASHEET.md").contains(id));
+}
+
 #[test]
 fn holdout_refuses_what_it_cannot_split_or_show() {
     let tmp = scratch_outside_work_trees("holdout-refuses");
