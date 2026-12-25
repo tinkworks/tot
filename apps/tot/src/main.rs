@@ -21,7 +21,7 @@ enum Command {
     Lanes(cmd::lanes::Args),
     /// Which checks to run for a trust level and a cost budget, with the reason for each.
     Plan(cmd::plan::Args),
-    /// Train a linear model from a dataset, by a recipe, into a model file.
+    /// Train a linear or tree model from a dataset, by a recipe, into a model file.
     Train(cmd::train::Args),
 }
 

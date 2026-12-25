@@ -1,4 +1,4 @@
-//! `tot train`: train a linear model from a dataset, by a recipe file, into tot's model format
+//! `tot train`: train a linear or tree model from a dataset, by a recipe file, into tot's model format
 //! (docs/training.md).
 //!
 //! The recipe names the features, which decide what an example is read as, just as a model's `meta`
@@ -10,6 +10,7 @@
 //! The file that is written is first read back by the loader and checked as `tot eval` checks it, so
 //! a model that is written can be scored. The same recipe and dataset give the same bytes.
 
+mod boost;
 mod fit;
 
 use std::collections::BTreeMap;
@@ -30,6 +31,9 @@ const FORMAT: u32 = 1;
 
 /// The largest recipe file, in bytes.
 const MAX_RECIPE: u64 = 65_536;
+
+/// The deepest trees a recipe may ask for.
+const MAX_DEPTH: u32 = 12;
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
@@ -59,7 +63,9 @@ struct Recipe {
     dataset: Option<String>,
     #[serde(default)]
     margin_threshold: f64,
-    linear: Linear,
+    /// The kind of model: this, or `trees`.
+    linear: Option<Linear>,
+    trees: Option<boost::Settings>,
     /// How the vocabulary is chosen: for text features, and only for them.
     text: Option<Vocabulary>,
 }
@@ -88,7 +94,20 @@ impl Recipe {
         let recipe: Recipe = serde_json::from_slice(&bytes)?;
         ensure!(recipe.format == FORMAT, "format {}, and this build reads {FORMAT}", recipe.format);
         ensure!(recipe.margin_threshold.is_finite(), "margin_threshold must be finite");
-        ensure!((1e-6..=1e3).contains(&recipe.linear.l2), "linear.l2 must be from 1e-6 to 1e3, not {}", recipe.linear.l2);
+        match (&recipe.linear, &recipe.trees) {
+            (Some(Linear { l2 }), None) => ensure!((1e-6..=1e3).contains(l2), "linear.l2 must be from 1e-6 to 1e3, not {l2}"),
+            (None, Some(t)) => {
+                let most = tot_model::Limits::default().max_trees;
+                ensure!((1..=most).contains(&t.rounds), "trees.rounds must be from 1 to {most}, not {}", t.rounds);
+                ensure!((1..=MAX_DEPTH).contains(&t.depth), "trees.depth must be from 1 to {MAX_DEPTH}, not {}", t.depth);
+                let rate = t.learning_rate;
+                ensure!((1e-3..=1.0).contains(&rate), "trees.learning_rate must be from 0.001 to 1, not {rate}");
+                ensure!((1e-6..=1e3).contains(&t.l2), "trees.l2 must be from 1e-6 to 1e3, not {}", t.l2);
+                ensure!((0.0..=1e6).contains(&t.min_weight), "trees.min_weight must be from 0 to 1e6, not {}", t.min_weight);
+                ensure!(recipe.features != text::TAG, "trees can't read text features; use linear");
+            }
+            _ => bail!("a recipe has exactly one of linear and trees"),
+        }
         if let Some(text) = &recipe.text {
             let most = tot_model::Limits::default().max_vocabulary;
             ensure!(
@@ -120,8 +139,10 @@ struct Idf {
 }
 
 #[derive(Serialize)]
-struct Body {
-    linear: Line,
+#[serde(rename_all = "snake_case")]
+enum Body {
+    Linear(Line),
+    Trees(boost::Ensemble),
 }
 
 #[derive(Serialize)]
@@ -137,7 +158,14 @@ impl ModelFile {
         // As JSON: what `{:?}` escapes changes with Rust's Unicode tables, and the model's id with it.
         let positive = serde_json::Value::from(recipe.positive.as_str());
         meta.insert("dataset".to_owned(), ds.id().to_owned());
-        meta.insert("recipe".to_owned(), format!("tot train: logistic regression for {positive}, L2 {}", recipe.linear.l2));
+        let how = match (&recipe.linear, &recipe.trees) {
+            (_, Some(t)) => format!(
+                "boosted trees for {positive}, {} rounds, depth {}, learning rate {}, L2 {}, least weight {}",
+                t.rounds, t.depth, t.learning_rate, t.l2, t.min_weight
+            ),
+            (l, None) => format!("logistic regression for {positive}, L2 {}", l.as_ref().map_or(0.0, |l| l.l2)),
+        };
+        meta.insert("recipe".to_owned(), format!("tot train: {how}"));
         ModelFile {
             format: 1,
             features: feature_names.len(),
@@ -145,13 +173,15 @@ impl ModelFile {
             margin_threshold: recipe.margin_threshold,
             meta,
             text: None,
-            model: Body { linear: Line { bias: 0.0, weights: vec![0.0; feature_names.len()] } },
+            model: Body::Linear(Line { bias: 0.0, weights: vec![0.0; feature_names.len()] }),
             feature_names,
         }
     }
 
     fn to_json(&self) -> anyhow::Result<Vec<u8>> {
-        let mut out = serde_json::to_vec_pretty(self)?;
+        // A tree model has many nodes: indented, its file would be more than twice as large.
+        let compact = matches!(self.model, Body::Trees(_));
+        let mut out = if compact { serde_json::to_vec(self)? } else { serde_json::to_vec_pretty(self)? };
         out.push(b'\n');
         Ok(out)
     }
@@ -176,13 +206,13 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     let labels = &ds.manifest().labels;
     ensure!(labels.contains(&recipe.positive), "positive {:?} is not one of the dataset's labels: {}", recipe.positive, labels.join(", "));
 
-    let (model, steps, left_out) = train(&recipe, &ds)?;
+    let (model, took, left_out) = train(&recipe, &ds)?;
     let bytes = model.to_json()?;
     let fitted = eval::model_from(&bytes, "the trained model", &ds)?;
     let right = right(&fitted, &recipe, &ds)?;
     super::write_atomic(&a.out, &bytes).with_context(|| format!("writing {}", a.out.display()))?;
     let count = ds.examples().len().saturating_sub(left_out);
-    println!("wrote {}: {} features, {steps} steps", a.out.display(), model.features);
+    println!("wrote {}: {} features, {took}", a.out.display(), model.features);
     println!("{right} right of the {count} examples it was fitted on, {left_out} left out");
     println!("model id: {}", fitted.model().id());
     Ok(())
@@ -201,8 +231,8 @@ fn right(model: &Fitted, recipe: &Recipe, ds: &Dataset) -> anyhow::Result<usize>
     Ok(right)
 }
 
-/// The trained model, the steps of its fit, and how many examples it left out.
-fn train(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, u32, usize)> {
+/// The trained model, what its fit took, and how many examples it left out.
+fn train(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, String, usize)> {
     let schema = ds.manifest().schema.as_ref();
     if let (text::TAG, None) = (recipe.features.as_str(), schema) {
         return train_text(recipe, ds);
@@ -217,7 +247,8 @@ fn train(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, u32, usize
     let tag = meta.get(features::META_KEY).map_or("", String::as_str);
     ensure!(recipe.features == tag, "the recipe is for the features {:?}, and the dataset's are {tag:?}", recipe.features);
     ensure!(recipe.text.is_none(), "the recipe has a vocabulary (text), and its features are not {}", text::TAG);
-    if let Some(field) = schema.and_then(|s| s.fields().iter().find(|f| f.default().is_none())) {
+    let without_default = schema.and_then(|s| s.fields().iter().find(|f| f.default().is_none()));
+    if let (Some(field), Some(_)) = (without_default, &recipe.linear) {
         bail!("the field {:?} has no default, and a linear model can't score a record without it", field.name());
     }
 
@@ -233,7 +264,14 @@ fn train(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, u32, usize
         });
     }
     let positive: Vec<bool> = ds.examples().iter().map(|ex| ex.label == recipe.positive).collect();
+    check_labels(recipe, &positive)?;
     let mut model = ModelFile::new(recipe, ds, names, meta);
+    if let Some(settings) = &recipe.trees {
+        let fitted = boost::fit(&rows, &positive, model.features, settings)?;
+        let took = format!("{} trees", fitted.trees.len());
+        model.model = Body::Trees(fitted);
+        return Ok((model, took, 0));
+    }
     let scales: Vec<Scale> = (0..)
         .zip(&model.feature_names)
         .map(|(i, name)| {
@@ -247,19 +285,19 @@ fn train(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, u32, usize
         scaled.push(row.iter().zip(&scales).map(|(v, s)| (v - s.mean) / s.deviation));
     }
     let Fit { bias, weights, steps } = solve(recipe, &scaled, &positive, model.features)?;
-    let line = &mut model.model.linear;
-    line.weights = weights.iter().zip(&scales).map(|(w, s)| w / s.deviation).collect();
-    line.bias = line.weights.iter().zip(&scales).fold(bias, |bias, (w, s)| bias - w * s.mean);
-    if let Some((name, _)) = model.feature_names.iter().zip(&line.weights).find(|(_, w)| !w.is_finite()) {
+    let weights: Vec<f64> = weights.iter().zip(&scales).map(|(w, s)| w / s.deviation).collect();
+    let bias = weights.iter().zip(&scales).fold(bias, |bias, (w, s)| bias - w * s.mean);
+    if let Some((name, _)) = model.feature_names.iter().zip(&weights).find(|(_, w)| !w.is_finite()) {
         bail!("the weight of {name:?} is not finite: its values are too large");
     }
-    Ok((model, steps, 0))
+    model.model = Body::Linear(Line { bias, weights });
+    Ok((model, format!("{steps} steps"), 0))
 }
 
 /// Trains on the vectors that the model being trained gives: its vocabulary and IDFs come first, in
 /// a model with weights of 0. A text with no term of the vocabulary, which the model refuses to
 /// score, is left out.
-fn train_text(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, u32, usize)> {
+fn train_text(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, String, usize)> {
     let Some(vocabulary) = &recipe.text else { bail!("text features need the recipe to say how the vocabulary is chosen (text)") };
     let mut texts: BTreeMap<String, u32> = BTreeMap::new();
     for (line, ex) in (1..).zip(ds.examples()) {
@@ -296,18 +334,23 @@ fn train_text(recipe: &Recipe, ds: &Dataset) -> anyhow::Result<(ModelFile, u32, 
             positive.push(ex.label == recipe.positive);
         }
     }
+    check_labels(recipe, &positive)?;
     let Fit { bias, weights, steps } = solve(recipe, &rows, &positive, model.features)?;
-    model.model.linear = Line { bias, weights };
-    Ok((model, steps, ds.examples().len().saturating_sub(positive.len())))
+    model.model = Body::Linear(Line { bias, weights });
+    Ok((model, format!("{steps} steps"), ds.examples().len().saturating_sub(positive.len())))
 }
 
-fn solve(recipe: &Recipe, rows: &Rows, positive: &[bool], features: usize) -> anyhow::Result<Fit> {
+fn check_labels(recipe: &Recipe, positive: &[bool]) -> anyhow::Result<()> {
     ensure!(
         positive.contains(&true) && positive.contains(&false),
         "need examples labeled {:?} and examples labeled otherwise",
         recipe.positive
     );
-    let l2 = recipe.linear.l2;
+    Ok(())
+}
+
+fn solve(recipe: &Recipe, rows: &Rows, positive: &[bool], features: usize) -> anyhow::Result<Fit> {
+    let Some(Linear { l2 }) = recipe.linear else { bail!("the recipe has no linear") };
     fit::fit(rows, positive, features, l2)
         .map_err(|left| anyhow::anyhow!("the fit did not end (a gradient of {left:e} is left); raise linear.l2, now {l2}"))
 }

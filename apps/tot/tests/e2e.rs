@@ -2415,7 +2415,7 @@ fn train_makes_a_text_model() {
 }
 
 /// A dataset of records in `dir`: `flaky` when the rerun passed, whatever the minutes, which are missing
-/// in some. The field `minutes` has a default if `with_default`.
+/// in the first three. The field `minutes` has a default if `with_default`.
 fn record_dataset(dir: &std::path::Path, with_default: bool) -> String {
     use tot_core::dataset::{Limits, Manifest, parse_examples_with, version_id};
     let mut minutes = serde_json::json!({"name": "minutes", "type": "number"});
@@ -2426,7 +2426,7 @@ fn record_dataset(dir: &std::path::Path, with_default: bool) -> String {
     let lines: String = (0..8)
         .map(|i| {
             let mut record = serde_json::json!({"rerun_passed": i % 2 == 0});
-            if i > 2 || !with_default {
+            if i > 2 {
                 record["minutes"] = (1000 + i * 100).into();
             }
             format!(
@@ -2464,6 +2464,35 @@ fn train_makes_a_record_model() {
     assert_eq!(all["confusion"], serde_json::json!({"true_positives": 4, "false_positives": 0, "true_negatives": 4, "false_negatives": 0}));
 }
 
+/// The tree recipe gives the same model on every platform, pinned by its id. It learns more of its
+/// examples than the linear one: 795 of the 800.
+#[test]
+fn train_gives_one_tree_model() {
+    const ID: &str = "sha256:e70c25f28610e8476ac56caa60ae9797bdb149bb0f203c8991a4d711a5e7bc81";
+    let tmp = tot_testkit::Scratch::new("e2e-train-trees");
+    let dataset = committed_dataset("datasets/secret-vs-not");
+    let recipe: Value = serde_json::from_str(&repo_file("models/recipes/secret-trees.json")).expect("recipe");
+    let model = tmp.join("model.json");
+    let out = tot_train(&tmp, &recipe, dataset.to_str().expect("utf-8 path"), &model, &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(said.contains(&format!("model id: {ID}\n")) && said.contains("795 right of the 800"), "{said}");
+}
+
+/// Trees take records with values missing and no default for them, which a linear model can't.
+#[test]
+fn train_makes_a_tree_model_of_records_with_values_missing() {
+    let tmp = tot_testkit::Scratch::new("e2e-train-tree-records");
+    let dataset = record_dataset(&tmp.join("reruns"), false);
+    let trees = serde_json::json!({"rounds": 5, "depth": 2, "learning_rate": 0.5, "l2": 1.0, "min_weight": 0.1});
+    let recipe: Value = serde_json::json!({"format": 1, "features": "tot-record:reruns/v1", "positive": "flaky", "trees": trees});
+    let model = tmp.join("model.json");
+    let out = tot_train(&tmp, &recipe, &dataset, &model, &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let all = eval_all(model.to_str().expect("utf-8 path"), &dataset, "flaky");
+    assert_eq!(all["confusion"], serde_json::json!({"true_positives": 4, "false_positives": 0, "true_negatives": 4, "false_negatives": 0}));
+}
+
 /// Every recipe and dataset that don't belong together are refused, saying why, and nothing is
 /// written.
 #[test]
@@ -2479,10 +2508,27 @@ fn train_refuses_what_it_cannot_train() {
         r
     };
     let text = "tot-text-features-v1";
+    let trees = |field: &str, value: Value| {
+        let mut trees = serde_json::json!({"rounds": 5, "depth": 2, "learning_rate": 0.5, "l2": 1.0, "min_weight": 1.0});
+        trees[field] = value;
+        serde_json::json!({"linear": null, "trees": trees})
+    };
     for (change, dataset, why) in [
         (serde_json::json!({"format": 2}), strings, "format 2"),
         (serde_json::json!({"seed": 1}), strings, "unknown field `seed`"),
         (serde_json::json!({"linear": {"l2": 0.0}}), strings, "linear.l2 must be from"),
+        (serde_json::json!({"linear": null}), strings, "exactly one of linear and trees"),
+        (serde_json::json!({"trees": trees("depth", 2.into())["trees"]}), strings, "exactly one of linear and trees"),
+        (
+            serde_json::json!({"linear": null, "trees": trees("depth", 2.into())["trees"], "features": text}),
+            strings,
+            "trees can't read text",
+        ),
+        (trees("rounds", 0.into()), strings, "trees.rounds must be from"),
+        (trees("depth", 13.into()), strings, "trees.depth must be from"),
+        (trees("learning_rate", 1.5.into()), strings, "trees.learning_rate must be from"),
+        (trees("l2", 0.into()), strings, "trees.l2 must be from"),
+        (trees("min_weight", (-1).into()), strings, "trees.min_weight must be from"),
         (serde_json::json!({"positive": "spam"}), strings, "not one of the dataset's labels"),
         (serde_json::json!({"dataset": "sha256:other"}), strings, "the recipe is for the dataset sha256:other"),
         (serde_json::json!({"features": "tot-string-features-v1"}), strings, "the recipe is for the features"),
