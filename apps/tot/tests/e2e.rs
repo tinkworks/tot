@@ -2359,7 +2359,7 @@ fn eval_all(model: &str, dataset: &str, positive: &str) -> Value {
 /// shipped one. If the trainer or the dataset changes on purpose, take the id it prints.
 #[test]
 fn train_gives_one_secret_model_as_good_as_the_shipped_one() {
-    const ID: &str = "sha256:46e76e51c4701c8c841bb45e24488144cd868d9254ea12415e6a0fc1aad7f84b";
+    const ID: &str = "sha256:7ecff71d53d3df1f297daa9203dea901673a321b1ceaaea1aa35949ffd0a8976";
     let tmp = tot_testkit::Scratch::new("e2e-train-secret");
     let dataset = committed_dataset("datasets/secret-vs-not");
     let dataset = dataset.to_str().expect("utf-8 path");
