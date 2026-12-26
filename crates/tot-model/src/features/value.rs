@@ -1,8 +1,8 @@
 //! What a value looks like to a reader: words, parts, and a digest that is named as one.
 
 use super::{
-    BASE64_MAX_PAD, BLANKS, DIFF_MARKS, DIGEST_GAP, DIGEST_JOINTS, DIGESTS, PART_ENDS, URL_ENDS, URL_START, WORD_MAX_CONSONANTS, WORD_MIN,
-    WORD_VOWELS, find, is_base64_any, trim_end, words,
+    BASE64_MAX_PAD, BLANKS, DIFF_MARKS, DIGEST_GAP, DIGEST_JOINTS, DIGESTS, PART_ENDS, SEPARATORS, URL_ENDS, URL_START,
+    WORD_MAX_CONSONANTS, WORD_MIN, WORD_VOWELS, find, is_base64_any, trim_end,
 };
 
 /// `v` without the mark of a diff's line, if it starts with one.
@@ -13,32 +13,91 @@ pub(super) fn unmarked(v: &[u8]) -> &[u8] {
     }
 }
 
-/// The bytes of `v` in runs of letters that read as words, and the longest such run.
-pub(super) fn words(v: &[u8]) -> (usize, usize) {
-    words::letters(v).filter(|run| is_wordlike(run)).fold((0, 0), |(all, longest), run| (all + run.len(), longest.max(run.len())))
-}
+const UPPER: u8 = 1;
+const LOWER: u8 = 2;
+const VOWEL: u8 = 4;
+const SEPARATOR: u8 = 8;
+const PART_END: u8 = 16;
 
-/// Long enough, with a vowel, and with no long run of consonants.
-fn is_wordlike(run: &[u8]) -> bool {
-    if run.len() < WORD_MIN {
-        return false;
-    }
-    let (mut vowel, mut consonants) = (false, 0);
-    for b in run {
-        if WORD_VOWELS.contains(b) {
-            (vowel, consonants) = (true, 0);
-        } else if consonants == WORD_MAX_CONSONANTS {
-            return false;
-        } else {
-            consonants += 1;
+/// What each byte is to [`Shape::of`]: an or of the bits above.
+static KINDS: [u8; 256] = {
+    let mut kinds = [0; 256];
+    let mut b = 0u8;
+    loop {
+        kinds[b as usize] = if b.is_ascii_uppercase() { UPPER } else { 0 }
+            | if b.is_ascii_lowercase() { LOWER } else { 0 }
+            | if has(WORD_VOWELS, b) { VOWEL } else { 0 }
+            | if has(SEPARATORS, b) { SEPARATOR } else { 0 }
+            | if has(PART_ENDS, b) { PART_END } else { 0 };
+        if b == u8::MAX {
+            break kinds;
         }
+        b += 1;
     }
-    vowel
+};
+
+const fn has(bytes: &[u8], b: u8) -> bool {
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
-/// The length of the longest part of `v` between [`PART_ENDS`].
-pub(super) fn longest_part(v: &[u8]) -> usize {
-    v.split(|b| PART_ENDS.contains(b)).map(<[u8]>::len).max().unwrap_or(0)
+/// The words and parts of a value, counted in one pass.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Shape {
+    /// The bytes in runs of letters that read as words, and the longest such run. A run ends at any
+    /// other byte and at a case change, as a word of a name does.
+    pub(super) word_bytes: usize,
+    pub(super) longest_word: usize,
+    /// The longest part between [`PART_ENDS`].
+    pub(super) longest_part: usize,
+    /// How many bytes are [`SEPARATORS`].
+    pub(super) separators: usize,
+}
+
+impl Shape {
+    pub(super) fn of(v: &[u8]) -> Shape {
+        let kind_at = |i: usize| v.get(i).map_or(PART_END, |b| KINDS[usize::from(*b)]);
+        let mut out = Shape::default();
+        let mut part = 0;
+        // The run so far: its length, whether it has a vowel, its last consonants and the most in a row.
+        let (mut run, mut vowel, mut consonants, mut most) = (0, false, 0, 0);
+        let (mut before, mut kind) = (0, kind_at(0));
+        // One step past the end, to end the last run.
+        for i in 0..=v.len() {
+            let next = kind_at(i + 1);
+            out.separators += usize::from(kind & SEPARATOR != 0);
+            part = if kind & PART_END != 0 { 0 } else { part + 1 };
+            out.longest_part = out.longest_part.max(part);
+
+            let letter = kind & (UPPER | LOWER) != 0;
+            let starts = (kind & UPPER != 0) && ((before & UPPER == 0) || (next & LOWER != 0));
+            let goes_on = letter && !starts;
+            let word = !goes_on && vowel && run >= WORD_MIN && most <= WORD_MAX_CONSONANTS;
+            let len = if word { run } else { 0 };
+            out.word_bytes += len;
+            out.longest_word = out.longest_word.max(len);
+
+            let is_vowel = kind & VOWEL != 0;
+            run = if goes_on { run + 1 } else { usize::from(letter) };
+            vowel = (vowel && goes_on) || is_vowel;
+            consonants = if is_vowel || !letter {
+                0
+            } else if goes_on {
+                consonants + 1
+            } else {
+                1
+            };
+            most = if goes_on { most.max(consonants) } else { consonants };
+            (before, kind) = (kind, next);
+        }
+        out
+    }
 }
 
 /// `v` is a digest that is named as one of [`DIGESTS`], at its own start or at the end of `prefix`,

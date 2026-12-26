@@ -424,11 +424,11 @@ pub fn extract(value: &[u8], context: &Context<'_>) -> Features {
     out.push("format_pem_private", flag(pem.is_some_and(|label| find(label, PEM_PRIVATE).is_some())));
 
     let bare = value::unmarked(v);
-    let (word_bytes, word_longest) = value::words(bare);
-    out.push("value_word_ratio", ratio(word_bytes, bare.len()));
-    out.push("value_word_longest", word_longest as f64);
-    out.push("value_part_longest_ratio", ratio(value::longest_part(bare), bare.len()));
-    out.push("value_separator_ratio", ratio(bare.iter().filter(|b| SEPARATORS.contains(b)).count(), bare.len()));
+    let shape = value::Shape::of(bare);
+    out.push("value_word_ratio", ratio(shape.word_bytes, bare.len()));
+    out.push("value_word_longest", shape.longest_word as f64);
+    out.push("value_part_longest_ratio", ratio(shape.longest_part, bare.len()));
+    out.push("value_separator_ratio", ratio(shape.separators, bare.len()));
     out.push("value_named_digest", flag(value::named_digest(bare, prefix)));
     out.push("value_url_password", flag(value::url_password(bare, prefix)));
 

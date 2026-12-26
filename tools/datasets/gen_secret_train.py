@@ -19,8 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SYNTHETIC = ROOT / "datasets/secret-vs-not"
 REAL_ID = "sha256:8509cf8fa86a7de2f5ad982c4b30640e541e65e30c8d9f68aee9f129aae5edcf"
-VERSION = "1.0.0"
-CREATED = "2026-12-25"
+VERSION = "1.1.0"
+CREATED = "2026-12-26"
 SEED = "tot-secret-train-v1"
 
 ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"

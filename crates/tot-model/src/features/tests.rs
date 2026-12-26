@@ -646,7 +646,11 @@ fn a_url_may_hold_a_password() {
         ("http://host: ", "pw", 0.0),
         ("key: ", "pw", 0.0),
     ] {
-        assert_eq!(get(&f(value.as_bytes(), &Context::new().prefix(prefix.as_bytes())), "value_url_password"), want, "{prefix:?} {value:?}");
+        assert_eq!(
+            get(&f(value.as_bytes(), &Context::new().prefix(prefix.as_bytes())), "value_url_password"),
+            want,
+            "{prefix:?} {value:?}"
+        );
     }
 }
 

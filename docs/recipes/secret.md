@@ -10,11 +10,11 @@ nothing Python runs at inference time.
 | | |
 | --- | --- |
 | Model file | `models/secret.json` |
-| Model id | `sha256:9c576f0897ff18009a3eafa01da1f9ff8f1bcfeed483a1fade73b6669808ceb9` |
+| Model id | `sha256:6c2de1857e1ef0b584c0cb0dd67fe88d498b127f8f4a04dd1bc6823693dc7363` |
 | Recipe | [`models/recipes/secret-real-trees.json`](../../models/recipes/secret-real-trees.json) |
-| Trained on | `secret-train` 1.0.0, id `sha256:f043a3c89211ff04143fbe8ba57c2062ca4cd7d33ecb68de33541b7fb5961bb7`, built locally: real public text and synthetic examples ([below](#what-was-trained)) |
+| Trained on | `secret-train` 1.1.0, id `sha256:aaf7b4fa77ca6488235b4a96e286bad699ca14cdeaac3ff7bf1a2c2c44a34561`, built locally: real public text and synthetic examples ([below](#what-was-trained)) |
 | Eval report / baseline | `models/secret.json.eval/report.json`, `models/secret.json.eval/baseline.json`, on `datasets/secret-vs-not` 1.1.0 ([datasheet](../../datasets/secret-vs-not/DATASHEET.md)) |
-| Features | `tot-string-features-v2` (`docs/features.md`) |
+| Features | `tot-string-features-v3` (`docs/features.md`) |
 | Format | trees, `format: 1`, `input_precision: "f64"`, `margin_threshold: 0.0` (open policy: [#13](https://github.com/tinkworks/tot/issues/13)) |
 
 ## Reproduce it
@@ -24,9 +24,9 @@ Real text is never committed, so CI can't rebuild this model. With `secret-real-
 
 ```bash
 python3 -I tools/datasets/gen_secret_train.py ~/secret-real-text ~/secret-train
-# 9222 examples, sha256:f043a3c89211ff04143fbe8ba57c2062ca4cd7d33ecb68de33541b7fb5961bb7
+# 9622 examples, sha256:aaf7b4fa77ca6488235b4a96e286bad699ca14cdeaac3ff7bf1a2c2c44a34561
 tot train models/recipes/secret-real-trees.json ~/secret-train --out ~/secret.json --allow-real
-# model id: sha256:9c576f0897ff18009a3eafa01da1f9ff8f1bcfeed483a1fade73b6669808ceb9
+# model id: sha256:6c2de1857e1ef0b584c0cb0dd67fe88d498b127f8f4a04dd1bc6823693dc7363
 ```
 
 The same recipe and data give the same bytes on every platform. The model may be committed, though its
@@ -50,7 +50,7 @@ python3 -I tools/train/secret/train.py /tmp/secret-features.jsonl /tmp/secret-1.
   repositories, and made-up secrets planted in the same documents.
 - **`secret-vs-not`** as erk would show it, with no name and no path (800), and once more, with them, the
   711 examples that have one, or the model would never read a name or a path.
-- **2,536 made-up examples** where the real ones alone teach the wrong thing:
+- **2,936 made-up examples** where the real ones alone teach the wrong thing:
   - Lines of private keys (1,180), as a line of a certificate looks the same: random ones of 64, 70 and 76
     base64 characters, and those that hold the private part in seven layouts of key file (`ssh-keygen`'s and
     openssl's), which also hold names, lengths and zeros.
@@ -59,6 +59,9 @@ python3 -I tools/train/secret/train.py /tmp/secret-features.jsonl /tmp/secret-1.
     learns that any longer value is harmless.
   - Other keys, tokens and passwords alone on a line (360), passwords with symbols in literals with no secret
     word (160), long passwords after `mysql -p` (56), and hex (20).
+  - Tokens after a word for a digest or a version, of no digest's length (240). In the real text only digests
+    come after one, so without these the word alone makes a token harmless.
+  - Passwords with `-`, `_`, `.` and the like (160), which also join the words of a harmless name or path.
 
 ## Evaluate it
 
@@ -67,25 +70,25 @@ cargo run -q -p tot -- eval models/secret.json datasets/secret-vs-not \
     --positive secret --slice source --slice length --format text
 ```
 
-Secrets found and harmless strings flagged, of 400 each, on 2026-12-25. "Held out" is the same generator
+Secrets found and harmless strings flagged, of 400 each, on 2026-12-26. "Held out" is the same generator
 with another seed (`--seed tot-secret-vs-not-heldout-v1`), which no model was trained on. "As erk shows
 them" leaves out the name and the path, which erk doesn't pass.
 
 | Data | Threshold | Linear: found | Linear: flagged | Trees: found | Trees: flagged |
 | --- | --- | --: | --: | --: | --: |
-| `secret-vs-not` | 0 | 386 | 10 | 394 | 24 |
-| `secret-vs-not` | erk's | 400 | 72 | 400 | 70 |
-| held out | 0 | 384 | 16 | 388 | 26 |
-| held out | erk's | 398 | 74 | 398 | 70 |
-| held out, as erk shows them | 0 | 359 | 42 | 376 | 68 |
-| held out, as erk shows them | erk's | 387 | 196 | 399 | 161 |
+| `secret-vs-not` | 0 | 386 | 10 | 396 | 23 |
+| `secret-vs-not` | erk's | 400 | 72 | 400 | 61 |
+| held out | 0 | 384 | 16 | 393 | 28 |
+| held out | erk's | 398 | 74 | 398 | 63 |
+| held out, as erk shows them | 0 | 359 | 42 | 382 | 49 |
+| held out, as erk shows them | erk's | 387 | 196 | 396 | 138 |
 
 erk's threshold is a score of 0.10 (margin about -2.2): it keeps a finding at or above that. On the
 line shapes erk scans ([below](#long-values-108-short-quoted-tokens-and-passwords-111)) the linear model
-suppresses 2,856 of 14,700 made-up secrets there, and the trees 769. All but 19 of those 769 are hex. Of 2,900
+suppresses 2,856 of 14,700 made-up secrets there, and the trees 792. All but 2 of those 792 are hex. Of 2,900
 tokens of 65 to 512 bytes the linear model suppresses 1,611, and the trees none.
 
-At threshold 0 the trees flag more: on the held-out set 5 of `quoted_hex_data`, 7 of `public_key_pem` (none
+At threshold 0 the trees flag more: on the held-out set 5 of `quoted_hex_data`, 8 of `public_key_pem` (none
 before) and 8 of `symbolic_constant` (2 before). `tot gate` evaluates
 every model with a baseline in CI, so a new model, threshold or dataset must be accepted with
 `tot eval … --accept` (a person's review). The baseline is on examples the model was trained on: it shows that
@@ -94,17 +97,17 @@ erk's own corpus and eval (erk#23, erk#28) is where the classifier is measured f
 
 ## On real text
 
-**On 52 repositories no model was trained on, the trees keep 85% of the harmless strings at erk's threshold,
+**On 52 repositories no model was trained on, the trees keep 68% of the harmless strings at erk's threshold,
 and the linear model 97%.** Both find nearly every planted secret. The repositories are
 [`unseen.tsv`](../../datasets/secret-real-text/unseen.tsv): the next two by stars for each language and license
-of `sources.tsv`. 37 of them gave 2,201 harmless strings, with 1,457 planted secrets (2026-12-25, `m3max-shared`):
+of `sources.tsv`. 37 of them gave 2,201 harmless strings, with 1,457 planted secrets (2026-12-26, `m3max-shared`):
 
 | Model | Threshold | Secrets found, of 1,457 | Harmless kept, of 2,201 | ROC AUC |
 | --- | --- | --: | --: | --: |
 | linear | erk's | 1,435 (98.5%) | 2,133 (96.9%) | 0.597 |
-| trees | erk's | 1,455 (99.9%) | 1,872 (85.1%) | 0.913 |
+| trees | erk's | 1,455 (99.9%) | 1,506 (68.4%) | 0.936 |
 | linear | 0 | 970 (66.6%) | 1,176 (53.4%) | |
-| trees | 0 | 1,414 (97.0%) | 1,034 (47.0%) | |
+| trees | 0 | 1,445 (99.2%) | 856 (38.9%) | |
 
 ```bash
 python3 -I tools/datasets/gen_secret_real_text.py --work ~/tot-real-text-work \
@@ -113,11 +116,15 @@ python3 -I tools/datasets/gen_secret_real_text.py --work ~/tot-real-text-work \
 tot eval models/secret.json ~/unseen --positive secret --allow-real --threshold=-2.1972245773362196
 ```
 
+The first trees shipped, on version 2 of the features, kept 85% (1,872). The gain is uneven: of 437 strings that
+only the new trees suppress, 261 are from two accounts, one of them a file with a SHA-512 on each line. The mean of the
+37 accounts went from 70% to 59%: 20 keep fewer of their strings, 10 the same and 7 more.
+
 **The secrets found there say little**: they are planted from the templates the trees were trained on. The
-comparison below leaves the template out as well, and there the trees find 97.5% and the linear model 99.5%.
+comparison below leaves the template out as well, and there the trees find 99.3% and the linear model 99.5%.
 So the targets of [#126](https://github.com/tinkworks/tot/issues/126) (keep 99% of the secrets, suppress 90% of
-the others) are still far. The trees keep 99% of the 548 lines of 64 base64 characters,
-mostly of certificates, on purpose, and 81% of the other harmless strings.
+the others) are still far. The trees keep 98% of the 548 lines of 64 base64 characters,
+mostly of certificates, on purpose, and 58% of the other harmless strings.
 
 ### By repository and by kind of secret
 
@@ -130,7 +137,7 @@ mostly of certificates, on purpose, and 81% of the other harmless strings.
 | trees, real | 0.847 (0.568) | 50.5% | 8.9% | 62.8% | 22.0% |
 | linear, real and synthetic | 0.810 (0.464) | 52.8% | 10.5% | 75.0% | 34.4% |
 | trees, real and synthetic | 0.847 (0.630) | 54.0% | 9.3% | 77.5% | 31.8% |
-| **this recipe** | 0.755 (0.508) | 71.0% | 40.5% | 97.5% | 69.6% |
+| **this recipe** | 0.815 (0.566) | 78.8% | 37.2% | 99.3% | 60.4% |
 
 Each number is the mean of 16 splits, the worst AUC in brackets. "Found" is the share of secrets
 kept and "others flagged" the share of harmless strings kept, at threshold 0 and at erk's. The set is
@@ -158,8 +165,11 @@ What to know before using these numbers:
 - **The mix was chosen with these splits**, from about 30 variants, so its row is a little too good. The unseen
   repositories were looked at for the last ten. Four without the long values and key files kept 62% to 64% of the
   harmless strings, but lost most secrets over 70 bytes, among them private keys as `ssh-keygen` wraps them ([#215](https://github.com/tinkworks/tot/pull/215)). The six with them kept 80% to 85%.
-- **A kind of secret the training lacks is found less often.** With passwords in prose left out, this recipe
-  finds 40.5% of them at threshold 0; the linear model, which was trained on such lines, 93.2%.
+  The features of version 3 were chosen the same way, from about 30 variants, so 68% is a little too good too. Two
+  were left out for the secrets they lost: how many lines nearby are base64 (keeps 39%, but loses 15% of the lines of
+  real key files shown whole) and whether the value repeats nearby (loses 20% of secrets that do).
+- **A kind of secret the training lacks is found less often.** With literals that have no secret word left out,
+  this recipe finds 62.7% of them at threshold 0; the linear model, which was trained on such lines, 69.9%.
 
 ### Private keys
 
@@ -179,7 +189,7 @@ and 76 characters, each alone in a diff:
 | trees, real | 2.5% | 26.3% | 0.5% |
 | linear, real and synthetic | 10.1% | 40.5% | 9.8% |
 | trees, real and synthetic | 4.3% | 38.1% | 0.5% |
-| **this recipe** | 99.7% | 61.5% | 100.0% |
+| **this recipe** | 99.1% | 49.5% | 100.0% |
 
 A model keeps key lines only if its training has some, and then it keeps the certificate lines as well: the
 gain is in the other harmless strings. The shipped trees keep all 1,002 key lines, and the linear model 989.
@@ -187,14 +197,14 @@ gain is in the other harmless strings. The shipped trees keep all 1,002 key line
 
 Key files are not all random. Of the lines that hold the private part of 60 made-up files a layout (Ed25519,
 ECDSA P-256 and RSA by `ssh-keygen`; SEC1 and PKCS#8 by openssl), each alone and among its neighbors, the trees
-keep every one but 0.1% to 0.2% of RSA's, and the linear model loses 1.6% to 2.2% of RSA's.
+keep every one but 0.1% of those of 3,072-bit RSA, and the linear model loses 1.6% to 2.2% of RSA's.
 What the trees lose there is mostly the last line, when the key has a short comment or none. Of 90 RSA keys of
-2,048 to 4,096 bits by OpenSSH 10.3 `ssh-keygen` (2026-12-26), each line after `+` and `-`, they lose all 30 last lines
-with no comment (20 to 24 characters, 8 to 12 bytes of one prime), 44 of 90 with one of 1 to 6 characters, and
-none of 60 with one of 9 or 14; the default is `user@host`. They keep all 6,120 full lines after the first,
+2,048 to 4,096 bits by OpenSSH 10.3 `ssh-keygen` (2026-12-26), each line counted twice, after `+` and after `-`, they lose 28 of the 30 last
+lines with no comment (20 to 24 characters, 8 to 12 bytes of one prime), 34 of the 90 with one of 1 to 6 characters, and
+none of the 60 with one of 9 or 14; the default is `user@host`. They keep all 6,120 full lines after the first,
 and the linear model keeps every last line.
 
-Hex alone on a line of a diff reads as a digest: of 400 made-up values of 32 to 64 digits the trees keep 47%
+Hex alone on a line of a diff reads as a digest: of 400 made-up values of 32 to 64 digits the trees keep 59%
 and the linear model 4%. Hex longer than 72 digits with no secret word on its line both suppress most of the time.
 
 ## Long values (#108), short quoted tokens and passwords (#111)

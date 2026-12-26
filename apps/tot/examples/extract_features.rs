@@ -39,14 +39,18 @@ fn main() -> anyhow::Result<()> {
         match arg.as_str() {
             "--allow-real" => allow_real = true,
             "--features" => tag = args.next().unwrap_or_default(),
-            flag if flag.starts_with("--") => bail!("unknown flag {flag}; usage: extract_features [--allow-real] [--features TAG] [DATASET]"),
+            flag if flag.starts_with("--") => {
+                bail!("unknown flag {flag}; usage: extract_features [--allow-real] [--features TAG] [DATASET]")
+            }
             _ => dirs.push(arg),
         }
     }
     if dirs.len() > 1 {
         bail!("one dataset at a time; usage: extract_features [--allow-real] [--features TAG] [DATASET]");
     }
-    let Some(names) = names_of(&tag) else { bail!("no version of the string features is called {tag:?}; usage: extract_features [--allow-real] [--features TAG] [DATASET]") };
+    let Some(names) = names_of(&tag) else {
+        bail!("no version of the string features is called {tag:?}; usage: extract_features [--allow-real] [--features TAG] [DATASET]")
+    };
     let dir = PathBuf::from(dirs.pop().unwrap_or_else(|| "datasets/secret-vs-not".to_owned()));
     let ds = if allow_real { load_real(&dir, None, &Limits::default())? } else { load(&dir, None, &Limits::default())? };
     for ex in ds.examples() {
