@@ -124,7 +124,8 @@ from other text: the next section.)
 Words and names are made of the pieces that text is made of, and random letters are not. The value's runs
 of ASCII letters are cut into tokens by byte pair encoding: a run starts as one token a letter, the two
 neighbors that together are the earliest token of a fixed list become one (the first such pair, if there are
-more), and so on until no two neighbors make a token. `getElementName` is `get` `E` `lement` `N` `ame`:
+more), and so on until no two neighbors make a token. `getElementName` is `get`, `Element` without its
+`E`, `ame` and the two capitals alone:
 14 letters in 5 tokens, 2.8 a token. `qXzKwVjJ` is 8 tokens, 1 a token.
 
 Digits and symbols are no part of it: they end a run, and other features count them. The first 256 bytes of the

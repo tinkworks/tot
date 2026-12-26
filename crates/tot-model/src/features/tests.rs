@@ -635,7 +635,7 @@ fn letters_of_words_make_few_tokens() {
         // The mark of a diff's line and the digits are no letters, and a token ends at them.
         ("+the7the", 6, 2),
         ("th3e", 3, 2),
-        // `get`, `E`, `lement`, `N`, `ame`: nothing cuts at a case change, but few tokens go over one.
+        // `get`, `Element` in two, `N`, `ame`: nothing cuts at a case change, but few tokens go over one.
         ("getElementName", 14, 5),
         // `G`, `ET`, `E`, `LE`, `ME`, `NT`, `N`, `A`, `ME`.
         ("GETELEMENTNAME", 14, 9),
