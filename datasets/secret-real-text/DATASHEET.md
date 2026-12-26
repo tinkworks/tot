@@ -283,7 +283,8 @@ split with erk's side, the bounds, and that two builds of a small local reposito
 erk write the same bytes; it needs no network.
 
 `--sources` builds from another list. [`unseen.tsv`](unseen.tsv) is one: 52 repositories no model is trained
-on, to test one on ([the recipe](../../docs/recipes/secret.md#on-real-text)).
+on, to test one on ([the recipe](../../docs/recipes/secret.md#on-real-text)). [`fresh.tsv`](fresh.tsv) is another, of 104:
+used once, when string features version 4 and its model were finished.
 
 ## Changing it
 

@@ -412,16 +412,19 @@ class Sources(unittest.TestCase):
                 self.load(row + license + "\tread")
         self.assertEqual(self.load(row + "GPL-3.0\tleft out: its license")[0]["use"], "left out")
 
-    def test_the_unseen_list_shares_no_repository_with_the_set(self):
-        unseen = gen.load_sources(gen.SOURCES.with_name("unseen.tsv"))
+    def test_the_lists_to_test_on_share_no_repository_with_the_set_or_each_other(self):
         side = lambda rows, use: {r["repository"].lower() for r in rows if r["use"] == use}
         listed = gen.load_sources()
-        self.assertEqual(len(side(unseen, "read")), 52)
-        self.assertFalse(side(unseen, "read") & {r["repository"].lower() for r in listed})
-        self.assertEqual(side(unseen, "erk"), side(listed, "erk"), "erk's held-out set stays apart from both")
+        others = {r["repository"].lower() for r in listed}
+        for name, count in (("unseen.tsv", 52), ("fresh.tsv", 104)):
+            rows = gen.load_sources(gen.SOURCES.with_name(name))
+            self.assertEqual(len(side(rows, "read")), count, name)
+            self.assertFalse(side(rows, "read") & others, name)
+            self.assertEqual(side(rows, "erk"), side(listed, "erk"), "erk's held-out set stays apart from all")
+            others |= side(rows, "read")
 
     def test_the_manifest_names_the_list_and_only_the_runs_that_were_read(self):
-        for name, runs in (("sources.tsv", True), ("unseen.tsv", False)):
+        for name, runs in (("sources.tsv", True), ("unseen.tsv", False), ("fresh.tsv", False)):
             path = gen.SOURCES.with_name(name)
             source = gen.provenance(gen.load_sources(path), "stub", path)["source"]
             self.assertIn(f" of datasets/secret-real-text/{name} (rows ", source)

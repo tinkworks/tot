@@ -142,6 +142,21 @@ the recipe before kept 69.2% (standard deviation 0.7) and this one 67.0% (1.3). 
 Beside a secret word both keep all of the first four. No kind of the 25 tried was kept less often. How many
 made-up examples to add was chosen with other seeds of the same kinds.
 
+**On 104 more repositories, looked at once after the model was finished, the gain in harmless strings is chance.**
+[`fresh.tsv`](../../datasets/secret-real-text/fresh.tsv) has the next four by stars for each language and license; 75 accounts
+gave 2,195 harmless strings, with 1,277 planted secrets (2026-12-26, `m3max-shared`):
+
+| Model | Threshold | Secrets found, of 1,277 | Harmless kept, of 2,195 | ROC AUC |
+| --- | --- | --: | --: | --: |
+| trees before | erk's | 1,277 | 1,430 (65.1%) | 0.955 |
+| these trees | erk's | 1,277 | 1,409 (64.2%) | 0.955 |
+| trees before | 0 | 1,268 | 701 (31.9%) | |
+| these trees | 0 | 1,269 | 753 (34.3%) | |
+
+At erk's threshold 18 accounts keep fewer of their strings, 40 the same and 17 more. With the accounts drawn again at
+random, 95% of the draws keep 53% to 75%. The set was built with the command above in 75 parts and then joined, so its id is not
+one that a single run gives.
+
 **The secrets found there say little**: they are planted from the templates the trees were trained on. The
 comparison below leaves the template out as well, and there the trees find 99.2% and the linear model 99.5%.
 So the targets of [#126](https://github.com/tinkworks/tot/issues/126) (keep 99% of the secrets, suppress 90% of
