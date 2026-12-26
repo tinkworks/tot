@@ -1856,7 +1856,7 @@ fn secret_model_decision_latency_stays_within_the_published_tolerance() {
     }
     ns.sort_unstable();
     let p50 = ns[ns.len() / 2];
-    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is about 5 µs)");
+    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is about 6 µs)");
     let t = std::time::Instant::now();
     for i in 0..20_000 {
         let _ = std::hint::black_box(model.decide(std::hint::black_box(&candidates[i % candidates.len()])).expect("decision"));
@@ -1864,7 +1864,7 @@ fn secret_model_decision_latency_stays_within_the_published_tolerance() {
     let per_sec = 20_000.0 / t.elapsed().as_secs_f64();
     assert!(
         per_sec >= 3_000.0,
-        "throughput {per_sec:.0}/s is under the 3k/s debug-profile tolerance (published release S1 is about 100 k/s)"
+        "throughput {per_sec:.0}/s is under the 3k/s debug-profile tolerance (published release S1 is about 65 k/s)"
     );
 }
 
