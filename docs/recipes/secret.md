@@ -188,6 +188,8 @@ gain is in the other harmless strings. The shipped trees keep all 1,002 key line
 Key files are not all random. Of the lines that hold the private part of 60 made-up files a layout (Ed25519,
 ECDSA P-256 and RSA by `ssh-keygen`; SEC1 and PKCS#8 by openssl), each alone and among its neighbors, the trees
 keep every one but 0.1% to 0.2% of RSA's, and the linear model loses 1.6% to 2.2% of RSA's.
+What the trees lose there is mostly the last line, when it is short: 22 to 28 characters, with 8 to 12 bytes of
+one prime, in a file whose key has a short comment or none. Every full line before it is kept.
 
 Hex alone on a line of a diff reads as a digest: of 400 made-up values of 32 to 64 digits the trees keep 47%
 and the linear model 4%. Hex longer than 72 digits with no secret word on its line both suppress most of the time.

@@ -9,3 +9,4 @@ a row, delete its bullet.
 
 The template's own bullets were deleted with its measurement rows.
 - The cost of the moderation and trust models (milestones 4 and 5), which `docs/policy.md` needs as each policy check's `cost_ns`: no such model exists yet.
+- K1 and K2 of [benchmarks.md](benchmarks.md) and the `cost_ns` of `secret` in `models/policy.example.json` for the tree model, on `hive-vm`: they are the linear model's, and the trees take about 3.5 times as long on `m3max-shared`.
