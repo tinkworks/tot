@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SYNTHETIC = ROOT / "datasets/secret-vs-not"
 REAL_ID = "sha256:8509cf8fa86a7de2f5ad982c4b30640e541e65e30c8d9f68aee9f129aae5edcf"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 CREATED = "2026-12-26"
 SEED = "tot-secret-train-v1"
 
@@ -74,6 +74,23 @@ BASE64 = ALNUM + "+/"
 SYMBOLS = ALNUM + "!#$%&*?@^~"
 # As password managers write them: `-`, `_` and `.` also join the words of names and paths.
 JOINED = SYMBOLS + "-_.-_.:+="
+
+# The words of made-up passwords and tokens.
+WORDS = """
+    anchor autumn badge basket beacon blanket border bottle branch breeze bridge bronze button candle
+    canyon carbon castle cattle cedar cellar cherry circle clover coffee copper corner cotton cradle
+    crayon cricket crystal dancer desert dinner dolphin dragon drawer eagle engine falcon farmer feather
+    fiddle finger forest garden garlic ginger glacier guitar hammer harbor helmet honey hunter island
+    jacket jungle kettle kitten ladder lantern lemon lizard magnet maple marble meadow mirror monkey
+    mountain needle nickel ocean orange orchard oyster paddle panther pepper pillow pirate planet pocket
+    potato puzzle rabbit raven ribbon river rocket saddle salmon shadow silver spider spring summer
+    sunset temple thunder tiger timber tomato tunnel turtle valley velvet violin walnut whisper willow
+    window winter wizard yellow zebra
+""".split()
+# Letters that people write as digits in a password.
+DIGIT_LETTERS = str.maketrans("aeio", "4310")
+# What a token's prefix says it is.
+TOKEN_KINDS = ["api", "eu", "key", "live", "pat", "prod", "sk", "svc", "test", "v2"]
 
 
 class Stream:
@@ -250,6 +267,39 @@ def made_up():
             around = "\n".join([*(mark + x for x in above), "", *(mark + x for x in below)]) if i // 3 % 2 else ""
             meta = {"prefix": "", "source": "key_file_line", "surrounding": around}
             out.append({"id": f"key_file_line-{layout}-{i}", "input": mark + line, "label": "secret", "meta": meta})
+    # Secrets that hold pieces of words, for in the real text only harmless strings do: passwords of two or
+    # three words with a number and a symbol, a third of them with digits for some letters; random tokens after
+    # the name of what they are for; credentials in base64, whose names and braces read as such pieces; and
+    # tokens after ids, as a webhook's path has them.
+    pick = lambda options: options[stream.below(len(options))]
+
+    def word_password():
+        while True:
+            some = [pick(WORDS) for _ in range(2 + stream.below(2))]
+            some = [w.capitalize() for w in some] if stream.below(4) else some
+            some = [w.translate(DIGIT_LETTERS) for w in some] if stream.below(3) == 0 else some
+            value = pick(["", "", "", "_", "-", "."]).join(some) + str(stream.below(10 ** (1 + stream.below(4)))) + pick("!@#$%&*?")
+            if len(value) >= 14:
+                return value
+
+    def prefixed_token():
+        joint = pick("_-")
+        prefix = [pick(WORDS), pick(TOKEN_KINDS)] if stream.below(2) else [pick(WORDS) for _ in range(2 + stream.below(2))]
+        alphabet = pick([ALNUM, ALNUM[26:], HEX, ALNUM + "-_"])
+        return joint.join(prefix) + joint + stream.text(alphabet, 20 + stream.below(28))
+
+    def encoded_credentials():
+        fields = {pick(["user", "username", "login", "account"]): pick(WORDS), pick(["password", "secret", "token"]): stream.text(ALNUM, 16 + stream.below(17))}
+        return base64.b64encode(json.dumps(fields, separators=pick([(",", ":"), (", ", ": ")])).encode()).decode()
+
+    def path_token():
+        ids = [stream.text(ALNUM[:26] + ALNUM[52:], 6 + stream.below(7)) for _ in range(1 + stream.below(2))]
+        return "/".join([*ids, stream.text(ALNUM, 20 + stream.below(20))])
+
+    add("word_password", "secret", 60, anywhere, word_password)
+    add("prefixed_token", "secret", 64, anywhere, prefixed_token)
+    add("encoded_credentials", "secret", 24, anywhere, encoded_credentials)
+    add("path_token", "secret", 24, anywhere, path_token)
     return out
 
 

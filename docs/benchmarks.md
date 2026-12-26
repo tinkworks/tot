@@ -108,7 +108,7 @@ non-hermetic build, and whether small nets are needed at all.
 
 ## The secret classifier
 
-`models/secret.json` (id `sha256:6c2de185…`, docs/recipes/secret.md) on the 800-example
+`models/secret.json` (id `sha256:3438e87f…`, docs/recipes/secret.md) on the 800-example
 `datasets/secret-vs-not` version 1.1.0: `bench/secret/run.py` builds the release
 `bench_secret` example and runs five warm rounds (per-decision latency measured on each call,
 throughput over the same 20,000 decisions, peak RSS under `/usr/bin/time -l`), five rounds
@@ -117,7 +117,7 @@ through the host-facing `Classifier::classify(candidate, context)` API
 decision, print, exit). The S1 warm per-decision path is `StringModel::decide` on a prepared
 `Candidate`: feature extraction plus the model's decision; S3 adds the erk-seam context
 mapping. Values are medians over 5 runs, with the range; load is the
-1-minute load average during the rounds. On a shared machine (load 140 to 246, the
+1-minute load average during the rounds. On a shared machine (load 108 to 172, the
 cores all busy) latency numbers are upper-leaning, the cold start and the throughput most.
 
 Since 2026-12-25 the model is 100 trees. The linear model before it, in turn with trees of the same number and depth on the same
@@ -128,6 +128,10 @@ Version 3 of the features (2026-12-26) reads the value's words and parts in one 
 turn with version 3's, five rounds at load about 40: p50 5.17 µs and 5.29 µs, p99 19 µs and 29 µs (medians). The p99 is
 of values up to 4 KiB; erk's are at most 512 bytes.
 
+Version 4 (2026-12-26) cuts the letters of the value into tokens. Version 3's model and build in turn with version 4's, five
+rounds, load 45 at the end: p50 5.25 µs and 5.88 µs, p99 27 µs and 30 µs (medians). Values of 512 letters, the slowest there are for it:
+p50 7.0 µs and 14.6 µs, p99 19 µs and 41 µs. The first 256 bytes are cut: with 512 that p99 was 122 µs, at load 60.
+
 The same day, before that, the features began to read the value once for every count and to look a word up
 in one table. Old and new builds of the S3 path with the linear model in turn, five rounds at load 22: p50
 3.71 µs and 1.42 µs, p99 82 µs and 12 µs, 66 k/s and 381 k/s (medians). The long values gain most, which are
@@ -135,9 +139,9 @@ the p99 and most of the throughput: version 1.1.0 of the dataset added values of
 
 | Row | Measure | Value | p99 | 1 row a call | Peak RSS | Runs (range) | Load | Date | Machine | Command |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| S1 | `secret.json`: p50 latency of one decision (features + trees, warm) | 5.25 µs | 26 µs | 103 k/s (64 k/s–134 k/s) | 6.9 MiB | 5 (5.08 µs–5.33 µs) | 155.0–246.3 | 2026-12-26 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
-| S2 | `secret.json`: cold start (process launch, model load, one decision) | 7.03 ms | — | — | 2.6 MiB | 5 (6.46 ms–9.85 ms) | 140.3–217.1 | 2026-12-26 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
-| S3 | `secret.json`: p50 latency of `classify(candidate, context)` (erk seam: context map + features + trees, warm) | 5.83 µs | 26 µs | 103 k/s (75 k/s–122 k/s) | 8.3 MiB | 5 (5.75 µs–5.88 µs) | 148.8–234.0 | 2026-12-26 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
+| S1 | `secret.json`: p50 latency of one decision (features + trees, warm) | 5.96 µs | 32 µs | 65 k/s (31 k/s–85 k/s) | 6.9 MiB | 5 (5.92 µs–6.21 µs) | 128.1–171.5 | 2026-12-26 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
+| S2 | `secret.json`: cold start (process launch, model load, one decision) | 13.53 ms | — | — | 2.7 MiB | 5 (7.87 ms–33.34 ms) | 108.0–151.6 | 2026-12-26 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
+| S3 | `secret.json`: p50 latency of `classify(candidate, context)` (erk seam: context map + features + trees, warm) | 6.62 µs | 33 µs | 61 k/s (41 k/s–94 k/s) | 6.9 MiB | 5 (6.17 µs–6.88 µs) | 114.3–157.9 | 2026-12-26 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
 
 ### What catches a slowdown
 

@@ -27,20 +27,21 @@
 use crate::math::ln;
 use crate::{Decision, EvalError, LoadedModel, Model};
 
+mod letters;
 mod value;
 mod words;
 
 use words::Words;
 
 /// The version of the feature set: [`NAMES`] and the meaning of each value.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// What a model trained on these features records in its `meta`, under [`META_KEY`].
-pub const TAG: &str = "tot-string-features-v3";
+pub const TAG: &str = "tot-string-features-v4";
 
-/// The versions a model may read, newest first: its tag, and how many of [`NAMES`] it has. Version 2
-/// is the start of version 3's vector, value for value, so its models still load.
-const TAGS: &[(&str, usize)] = &[(TAG, NAMES.len()), ("tot-string-features-v2", 54)];
+/// The versions a model may read, newest first: its tag, and how many of [`NAMES`] it has. Each is the
+/// start of the next one's vector, value for value, so its models still load.
+const TAGS: &[(&str, usize)] = &[(TAG, NAMES.len()), ("tot-string-features-v3", 60), ("tot-string-features-v2", 54)];
 
 /// The `meta` key of a model file that names its feature set.
 pub const META_KEY: &str = "features";
@@ -129,6 +130,8 @@ pub const NAMES: &[&str] = &[
     "value_separator_ratio",
     "value_named_digest",
     "value_url_password",
+    // How few tokens its letters make (version 4).
+    "value_letters_per_token",
 ];
 
 /// Where the candidate was found. Every field is optional (empty) and read up to its cap.
@@ -431,6 +434,8 @@ pub fn extract(value: &[u8], context: &Context<'_>) -> Features {
     out.push("value_separator_ratio", ratio(shape.separators, bare.len()));
     out.push("value_named_digest", flag(value::named_digest(bare, prefix)));
     out.push("value_url_password", flag(value::url_password(bare, prefix)));
+    let (letters, tokens) = letters::letters_and_tokens(bare);
+    out.push("value_letters_per_token", ratio(letters, tokens));
 
     debug_assert_eq!(out.values.len(), NAMES.len(), "every name has a value");
     Features { values: out.values }
@@ -680,6 +685,11 @@ const SEPARATORS: &[u8] = b"-_./:";
 
 /// The bytes that end a part: [`SEPARATORS`], and those of a query, a pin or a list.
 const PART_ENDS: &[u8] = b"-_./:@+=,";
+
+/// The most bytes of the value that are cut into tokens (the first ones), and the most letters of a run that
+/// are cut together: a longer run is read as runs of this length. Cutting a run takes time quadratic in it.
+const MAX_TOKENIZED: usize = 256;
+const MAX_LETTER_RUN: usize = 32;
 
 /// The digests that name themselves, in any case, and their size in bytes. `h1` is go.sum's SHA-256.
 /// Sorted.

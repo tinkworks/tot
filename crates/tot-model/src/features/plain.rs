@@ -66,6 +66,10 @@ fn plain(value: &[u8], ctx: &Context<'_>) -> Vec<(&'static str, f64)> {
     out.push(("value_word_ratio", ratio(wordlike.iter().sum(), bare.len())));
     out.push(("value_word_longest", wordlike.iter().max().copied().unwrap_or(0) as f64));
     out.push(("value_part_longest_ratio", ratio(part, bare.len())));
+    let read = &bare[..bare.len().min(MAX_TOKENIZED)];
+    let runs: Vec<&[u8]> = read.split(|b| !b.is_ascii_alphabetic()).flat_map(|r| r.chunks(MAX_LETTER_RUN)).collect();
+    let tokens = runs.iter().map(|r| plain_tokens(r)).sum();
+    out.push(("value_letters_per_token", ratio(runs.concat().len(), tokens)));
     out.push(("value_separator_ratio", ratio(bare.iter().filter(|b| b"-_./:".contains(b)).count(), bare.len())));
     out
 }
@@ -78,6 +82,21 @@ fn letters_of(text: &[u8]) -> Vec<&[u8]> {
 fn reads_as_word(w: &[u8]) -> bool {
     let vowel = |b: &u8| b"aeiouy".contains(&b.to_ascii_lowercase());
     w.len() >= 3 && w.iter().any(vowel) && !w.windows(5).any(|five| !five.iter().any(vowel))
+}
+
+/// How many tokens `run` makes: for each token of the list in turn, every two neighbors that are it
+/// become one. A token made later may be the end of an earlier one's text, so until nothing changes.
+fn plain_tokens(run: &[u8]) -> usize {
+    let mut tokens: Vec<Vec<u8>> = run.iter().map(|b| vec![*b]).collect();
+    'again: loop {
+        for token in letters::LIST.lines() {
+            if let Some(i) = tokens.windows(2).position(|two| two.concat() == token.as_bytes()) {
+                tokens.splice(i..i + 2, [token.as_bytes().to_vec()]);
+                continue 'again;
+            }
+        }
+        return tokens.len();
+    }
 }
 
 fn plain_entropy(symbols: &[u8], size: usize) -> (f64, f64) {
@@ -228,4 +247,28 @@ fn a_long_value_gives_what_the_plain_way_does() {
         let value = piece.repeat(MAX_VALUE / piece.len() + 2);
         assert_eq!(same(value.as_bytes(), &Context::new()), Ok(()), "{piece}");
     }
+}
+
+/// Letters in the order that tokens have them, and any others.
+#[test]
+fn letters_give_the_tokens_that_the_plain_way_does() {
+    let list: Vec<&str> = letters::LIST.lines().collect();
+    assert_eq!(list.len(), letters::TOKENS);
+    property(gens::vec(gens::u64_range(0..=u64::MAX), 0..=8), |cx, picks: Vec<u64>| {
+        let mut value = Vec::new();
+        for pick in picks {
+            let token = list[usize::try_from(pick >> 8).unwrap_or(0) % list.len()].as_bytes();
+            match pick & 7 {
+                0 => value.extend(token.iter().rev()),
+                1 => value.push(b'_'),
+                2 => value.extend(token.to_ascii_uppercase()),
+                _ => value.extend(token),
+            }
+        }
+        prop_assert_eq!(same(&value, &Context::new()), Ok(()));
+        if value.split(|b| *b == b'_').any(|run| run.len() > MAX_LETTER_RUN) {
+            cx.collect("a run that is cut");
+        }
+    })
+    .check();
 }

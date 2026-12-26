@@ -27,7 +27,7 @@ const AT_CAP_WORD: &[u8] = b"token111111111111111111111111111";
 
 const FEATURE_BITS: &str = include_str!("../../tests/golden/feature-bits.txt");
 /// The SHA-256 of `tests/golden/feature-bits.txt`.
-const FEATURE_BITS_SHA256: &str = "aa3797572c16286fa4c114cc88ee95b0fa134a7cb6def9b024bc01a4dac5b1d8";
+const FEATURE_BITS_SHA256: &str = "0efd1bbb064416d0b915a366d3e8fab0b364d76a5fe4a8d4da85a3dc5d0011a3";
 
 /// Each case's name, value and context, in one fixed order.
 fn cases() -> Vec<(&'static str, Vec<u8>, Context<'static>)> {
@@ -69,11 +69,15 @@ fn cases() -> Vec<(&'static str, Vec<u8>, Context<'static>)> {
         ("v3_url_password", b"postgres://user:pw@db.example.org/app".to_vec(), Context::new()),
         ("v3_url_prefix", b"p-w_1".to_vec(), Context::new().prefix(b"url: postgres://user:")),
         ("v3_words_and_parts", b"+github.com/fooBar/some-thing@v1.2.3".to_vec(), Context::new()),
+        ("v4_letter_tokens", b"org.example.internal.ConfigLoader#getRequestTimeout".to_vec(), Context::new()),
     ]
 }
 
 /// The SHA-256 of `tests/golden/feature-bits.txt` when the version was 2.
 const V2_FEATURE_BITS_SHA256: &str = "7ffc7f7737f7f609edbbc75bf0db571856862b04f8cd8afecfd4b4d8353fcab9";
+
+/// The same when it was 3.
+const V3_FEATURE_BITS_SHA256: &str = "aa3797572c16286fa4c114cc88ee95b0fa134a7cb6def9b024bc01a4dac5b1d8";
 
 /// `<case> <feature> <16 hex digits>`, one line per value.
 fn computed() -> String {
@@ -112,19 +116,25 @@ fn every_feature_gives_the_same_bits_on_every_platform() {
     assert_eq!(want.next(), None, "the file has more lines than the cases give");
 }
 
-/// A model of version 2 reads the start of the vector, so those values must stay as they were: on
-/// version 2's cases, the lines of its features are the file it had.
+/// A model of an older version reads the start of the vector, so those values must stay as they were:
+/// on that version's cases, the lines of its features are the file it had.
 #[test]
-fn the_values_of_version_2_have_not_changed() {
-    let names = super::names_of("tot-string-features-v2").expect("still read");
-    let mut v2 = String::new();
-    for line in computed().lines().filter(|l| !l.starts_with("v3_")) {
-        if line.split(' ').nth(1).is_some_and(|name| names.contains(&name)) {
-            v2.push_str(line);
-            v2.push('\n');
+fn the_values_of_older_versions_have_not_changed() {
+    let computed = computed();
+    for (tag, later, sha256) in [
+        ("tot-string-features-v2", &["v3_", "v4_"][..], V2_FEATURE_BITS_SHA256),
+        ("tot-string-features-v3", &["v4_"][..], V3_FEATURE_BITS_SHA256),
+    ] {
+        let names = super::names_of(tag).expect("still read");
+        let mut old = String::new();
+        for line in computed.lines().filter(|l| !later.iter().any(|case| l.starts_with(case))) {
+            if line.split(' ').nth(1).is_some_and(|name| names.contains(&name)) {
+                old.push_str(line);
+                old.push('\n');
+            }
         }
+        assert_eq!(hex(digest::digest(&digest::SHA256, old.as_bytes()).as_ref()), sha256, "{tag}");
     }
-    assert_eq!(hex(digest::digest(&digest::SHA256, v2.as_bytes()).as_ref()), V2_FEATURE_BITS_SHA256);
 }
 
 /// The cases must keep reaching what they exist for, so a fixture that lost them fails.
@@ -157,6 +167,7 @@ fn the_cases_reach_what_they_pin() {
     assert_eq!(on("v3_url_password", "value_url_password"), 1.0);
     assert_eq!(on("v3_url_prefix", "value_url_password"), 1.0);
     assert_eq!(on("v3_words_and_parts", "value_word_longest"), 6.0, "github");
+    assert!(on("v4_letter_tokens", "value_letters_per_token") > 3.0);
     let share = on("mixed_password", "entropy_bytes_share");
     assert!(share > 0.0 && share < 1.0, "{share}");
 }

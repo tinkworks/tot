@@ -178,7 +178,7 @@ impl Classifier {
     }
 
     /// The model's version string: `meta.model_version` when the file names one, otherwise the tag
-    /// of the string features it reads (`tot-string-features-v3`). Stable and non-secret.
+    /// of the string features it reads (`tot-string-features-v4`). Stable and non-secret.
     #[must_use]
     pub fn model_version(&self) -> &str {
         &self.version

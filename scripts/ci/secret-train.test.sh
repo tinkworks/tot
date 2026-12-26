@@ -51,7 +51,7 @@ class Build(unittest.TestCase):
         ids = [e["id"] for e in examples]
         self.assertEqual(len(ids), len(set(ids)))
         parts = {p: [e for e in examples if e["id"].startswith(p + "-")] for p in ("synthetic", "named")}
-        self.assertEqual({p: len(e) for p, e in parts.items()}, {"synthetic": 3736, "named": 711})
+        self.assertEqual({p: len(e) for p, e in parts.items()}, {"synthetic": 3908, "named": 711})
         for e in parts["synthetic"]:
             self.assertLessEqual(set(e.get("meta", {})), {"prefix", "surrounding"}, "as erk shows it")
         self.assertTrue(all({"name", "path"} & set(e["meta"]) for e in parts["named"]))
@@ -89,6 +89,22 @@ class Build(unittest.TestCase):
         values = [e["input"] for e in gen.made_up() if e["meta"]["source"] == "joined_password"]
         self.assertEqual(len(values), 160)
         self.assertGreater(sum(any(b in v for b in "-_.") for v in values), 120)
+
+    def test_secrets_that_hold_words(self):
+        values = lambda family: [e["input"] for e in gen.made_up() if e["meta"]["source"] == family]
+        passwords, tokens = values("word_password"), values("prefixed_token")
+        self.assertEqual((len(passwords), len(tokens)), (60, 64))
+        for value in passwords:
+            self.assertRegex(value, r"^[A-Z0-9a-z][A-Za-z0-9_.-]+[0-9][!@#$%&*?]$")
+            self.assertGreater(len(value), 13)
+        for value in tokens:
+            self.assertRegex(value, r"^(([a-z0-9]+)[-_]){2,3}[A-Za-z0-9_-]{20,47}$")
+        for value in passwords + tokens:
+            words = [*gen.WORDS, *(word.translate(gen.DIGIT_LETTERS) for word in gen.WORDS)]
+            self.assertTrue(any(word in value.lower() for word in words), value)
+        encoded = [json.loads(base64.b64decode(v, validate=True)) for v in values("encoded_credentials")]
+        self.assertEqual([len(fields) for fields in encoded], [2] * 24)
+        self.assertEqual({v.count("/") for v in values("path_token")}, {1, 2})
 
     def test_a_padded_value_is_base64(self):
         for n in range(4, 20):

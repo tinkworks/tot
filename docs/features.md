@@ -48,7 +48,7 @@ value alone. Each is read as its UTF-8 bytes and cut to the cap above. `tot eval
 ([evals.md](evals.md#tot-eval)) builds the `Context` this way; a training recipe must too, so a
 model sees the same features at training and at run time.
 
-## The features (version 3)
+## The features (version 4)
 
 Every value is finite and at least 0; flags are 0 or 1; ratios and shares are at most 1. A ratio
 whose denominator is 0 is 0.
@@ -88,9 +88,10 @@ whose denominator is 0 is 0.
 | `value_separator_ratio` | the share of the bytes that are one of `-_./:` |
 | `value_named_digest` | the value is a digest that is named and as long as its name says, in hex or base64: MD5, SHA-1, SHA-2 or go.sum's `h1`, named at its start (`sha512-…`) or at the end of the prefix (`"sha256": "`). A name alone is not enough: a token after `sha256:` is still a token |
 | `value_url_password` | the value holds a URL with a password (`postgres://user:pw@host`), or is where the prefix's URL has one (`postgres://user:`). A port is not one |
+| `value_letters_per_token` | how many letters a token of the value's letters has: 1 for letters that make no token of the list, more for words and names ([Letter tokens](#letter-tokens)). 0 with no letters |
 
 The `value_*` features skip one `+` or `-` at the start of the value, the mark of a diff's line. The first 54
-features are version 2, unchanged.
+features are version 2 and the first 60 version 3, unchanged.
 
 The order is `NAMES` in the code. The word, file and prefix lists are sorted constants beside it,
 one entry a line.
@@ -115,7 +116,35 @@ version, and it would stand for one language; the dataset that could supply one 
 entropy alone confuses: random tokens have nearly all pairs distinct and change class often;
 alphabets and counters (`abcdef…`, `0123…`) have high entropy but sequential pairs; padding and
 repeats lower the distinct ratio; words and identifiers change class rarely and have vowels. A
-rarity table can come in a later version, trained from #9.
+rarity table can come in a later version, trained from #9. (Version 4 has one, of longer pieces and made
+from other text: the next section.)
+
+### Letter tokens
+
+Words and names are made of the pieces that text is made of, and random letters are not. The value's runs
+of ASCII letters are cut into tokens by byte pair encoding: a run starts as one token a letter, the two
+neighbors that together are the earliest token of a fixed list become one (the first such pair, if there are
+more), and so on until no two neighbors make a token. `getElementName` is `get`, `Element` without its
+`E`, `ame` and the two capitals alone:
+14 letters in 5 tokens, 2.8 a token. `qXzKwVjJ` is 8 tokens, 1 a token.
+
+Digits and symbols are no part of it: they end a run, and other features count them. The first 256 bytes of the
+value are cut (`MAX_TOKENIZED`), and a run of more than 32 letters as runs of 32 (`MAX_LETTER_RUN`), since the time is
+quadratic in a run. How many letters a token of random text has depends on its case and its length, so the feature is
+no rule by itself. The trees have those numbers too.
+
+The list is `crates/tot-model/src/features/letter_tokens.txt`: 2,000 tokens of 2 to 10 letters, 11 KB. It is learned
+from the source of Rust 1.99.1's standard library, without other people's crates, and from the Rust project's books (both
+`MIT OR Apache-2.0`), and holds pieces of words that are frequent there, in no text's order. Counts are integers and ties go
+by byte order, so the same text gives the same list:
+
+```bash
+rustup component add --toolchain 1.99.1 rust-src rust-docs
+python3 -I tools/features/gen_letter_tokens.py "$(rustc +1.99.1 --print sysroot)" crates/tot-model/src/features/letter_tokens.txt
+```
+
+The script refuses text whose runs of letters are not those it was made from. CI does not run it, as it has no `rust-docs`.
+Another Rust version is no reason to make the list again: another list is another version of the features.
 
 ### Words
 
@@ -134,18 +163,18 @@ and `token_count` are settings, not secrets.
 
 ## Versions
 
-`VERSION` is 3. A model trained on these features names them as its `feature_names`, in order, and
-records `"features": "tot-string-features-v3"` (`META_KEY`, `TAG`) in its `meta`; `fits(model)`
-checks both, since a feature can change meaning without changing its name. A model of version 2 fits
-too: version 3 only adds features at the end, and the model reads the 54 before them (`names_of`). A
-test compares those with the bits that version 2 had. Any change to a name,
+`VERSION` is 4. A model trained on these features names them as its `feature_names`, in order, and
+records `"features": "tot-string-features-v4"` (`META_KEY`, `TAG`) in its `meta`; `fits(model)`
+checks both, since a feature can change meaning without changing its name. A model of version 2 or 3
+fits too: a version only adds features at the end, and the model reads the 54 or 60 before them (`names_of`). A
+test compares those with the bits that each version had. Any change to a name,
 the order, a list, a cap, an alphabet, a threshold or a computation is a new version, and a model
 trained on the old one no longer fits.
 
 Two tests hold this. `the_spec_is_pinned` hashes one canonical description of every input that sets
-a value: the tag, the names in order, the caps, every word, file and prefix list, the alphabets
+a value: the tag, the names in order, the caps, every word, file and prefix list, the hash of the letter tokens, the alphabets
 and the thresholds; its failure says to bump the version. `features::bit_exact` pins the
-computations on its nineteen fixed inputs: it compares every value, bit for bit, with
+computations on its twenty fixed inputs: it compares every value, bit for bit, with
 `crates/tot-model/tests/golden/feature-bits.txt`, whose hash is pinned too, and CI runs it on
 x86 and ARM Linux, 32-bit x86 and macOS arm64, with the model margins
 ([ci.md](ci.md)). The cases reach the list rules and the matcher branches named in the module,
@@ -161,7 +190,8 @@ docs say how to regenerate both pins for a deliberate change.
 - Property tests (`features/props.rs`): arbitrary bytes in every field, and values assembled from
   pieces that reach the word, file and format rules, never panic, give one finite, non-negative
   value per name (ratios and shares at most 1), and the same bits twice; bytes past the cap change
-  nothing but `len_truncated` and `utf8_valid`.
+  nothing but `len_truncated` and `utf8_valid`. Values made of tokens of the list, whole, reversed and in capitals, are
+  cut as a plain search of the list for each join cuts them (`features/plain.rs`).
 - The `string_features` fuzz target ([fuzzing.md](fuzzing.md)).
 
 ## Records
