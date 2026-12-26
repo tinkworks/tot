@@ -51,7 +51,7 @@ class Build(unittest.TestCase):
         ids = [e["id"] for e in examples]
         self.assertEqual(len(ids), len(set(ids)))
         parts = {p: [e for e in examples if e["id"].startswith(p + "-")] for p in ("synthetic", "named")}
-        self.assertEqual({p: len(e) for p, e in parts.items()}, {"synthetic": 3336, "named": 711})
+        self.assertEqual({p: len(e) for p, e in parts.items()}, {"synthetic": 3736, "named": 711})
         for e in parts["synthetic"]:
             self.assertLessEqual(set(e.get("meta", {})), {"prefix", "surrounding"}, "as erk shows it")
         self.assertTrue(all({"name", "path"} & set(e["meta"]) for e in parts["named"]))
@@ -79,6 +79,16 @@ class Build(unittest.TestCase):
         self.assertLessEqual(max(lengths["long_token"]), 512, "erk's maximum")
         for low in (65, 130, 260):
             self.assertGreater(sum(low <= n < 2 * low for n in lengths["long_token"]), 100, low)
+
+    def test_a_token_after_a_digest_word_has_no_digests_length(self):
+        tokens = [e for e in gen.made_up() if e["meta"]["source"] == "digest_word_token"]
+        self.assertEqual((len(tokens), {e["label"] for e in tokens}), (240, {"secret"}))
+        self.assertFalse({len(e["input"]) for e in tokens} & set(gen.BASE64_DIGESTS))
+
+    def test_joined_passwords_have_the_bytes_that_join_words(self):
+        values = [e["input"] for e in gen.made_up() if e["meta"]["source"] == "joined_password"]
+        self.assertEqual(len(values), 160)
+        self.assertGreater(sum(any(b in v for b in "-_.") for v in values), 120)
 
     def test_a_padded_value_is_base64(self):
         for n in range(4, 20):
