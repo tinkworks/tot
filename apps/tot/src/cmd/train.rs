@@ -54,7 +54,7 @@ pub(crate) struct Args {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Recipe {
     format: u32,
-    /// The tag of the features to read (`tot-string-features-v2`, that of a [`text::Version`], or the
+    /// The tag of the features to read (`tot-string-features-v3`, that of a [`text::Version`], or the
     /// record schema's): one of another version is refused.
     features: String,
     /// The label a higher score stands for; every other label is negative.
@@ -253,10 +253,11 @@ pub(crate) fn train(recipe: &Recipe, ds: &Dataset, lines: &[Numbered<'_>]) -> an
     }
     let (names, meta) = match schema {
         Some(schema) => (record::feature_names(schema), record::meta(schema)),
-        None => (
-            features::NAMES.iter().map(|n| (*n).to_owned()).collect(),
-            BTreeMap::from([(features::META_KEY.to_owned(), features::TAG.to_owned())]),
-        ),
+        None => {
+            // An older version is still trained when the recipe names it.
+            let (tag, names) = features::names_of(&recipe.features).map_or((features::TAG, features::NAMES), |n| (&recipe.features, n));
+            (names.iter().map(|n| (*n).to_owned()).collect(), BTreeMap::from([(features::META_KEY.to_owned(), tag.to_owned())]))
+        }
     };
     let tag = meta.get(features::META_KEY).map_or("", String::as_str);
     ensure!(recipe.features == tag, "the recipe is for the features {:?}, and the dataset's are {tag:?}", recipe.features);
@@ -274,7 +275,7 @@ pub(crate) fn train(recipe: &Recipe, ds: &Dataset, lines: &[Numbered<'_>]) -> an
                 let found = record::extract(schema, ex.record.as_ref().unwrap_or(&empty));
                 found.with_context(|| eval::name_of(ds, *line, ex))?.values().to_vec()
             }
-            None => features::extract(input(ex), &eval::context(&ex.meta)).values().to_vec(),
+            None => features::extract(input(ex), &eval::context(&ex.meta)).values().iter().copied().take(names.len()).collect(),
         });
     }
     let positive: Vec<bool> = lines.iter().map(|(_, ex)| ex.label == recipe.positive).collect();

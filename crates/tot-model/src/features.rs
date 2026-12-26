@@ -27,15 +27,20 @@
 use crate::math::ln;
 use crate::{Decision, EvalError, LoadedModel, Model};
 
+mod value;
 mod words;
 
 use words::Words;
 
 /// The version of the feature set: [`NAMES`] and the meaning of each value.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// What a model trained on these features records in its `meta`, under [`META_KEY`].
-pub const TAG: &str = "tot-string-features-v2";
+pub const TAG: &str = "tot-string-features-v3";
+
+/// The versions a model may read, newest first: its tag, and how many of [`NAMES`] it has. Version 2
+/// is the start of version 3's vector, value for value, so its models still load.
+const TAGS: &[(&str, usize)] = &[(TAG, NAMES.len()), ("tot-string-features-v2", 54)];
 
 /// The `meta` key of a model file that names its feature set.
 pub const META_KEY: &str = "features";
@@ -117,6 +122,12 @@ pub const NAMES: &[&str] = &[
     "format_uuid",
     "format_pem",
     "format_pem_private",
+    // The value's words, parts and name (version 3).
+    "value_word_ratio",
+    "value_word_longest",
+    "value_part_longest_ratio",
+    "value_separator_ratio",
+    "value_named_digest",
 ];
 
 /// Where the candidate was found. Every field is optional (empty) and read up to its cap.
@@ -199,6 +210,12 @@ pub fn index(name: &str) -> Option<usize> {
     NAMES.iter().position(|n| *n == name)
 }
 
+/// The feature names of the version called `tag`, if a model may still read it: [`NAMES`] for
+/// [`TAG`], and the first of them for an older version.
+pub fn names_of(tag: &str) -> Option<&'static [&'static str]> {
+    TAGS.iter().find(|(t, _)| *t == tag).and_then(|(_, count)| NAMES.get(..*count))
+}
+
 /// Why a model does not read this feature set ([`fits`]).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -214,22 +231,24 @@ pub enum Unfit {
     Tag { expected: &'static str, got: Option<String> },
 }
 
-/// Checks that `model` reads this feature set, and wraps it: its `feature_names` are [`NAMES`], in
-/// order, and its `meta` says [`TAG`] under [`META_KEY`]. A model that fails this would read the
-/// vector wrongly, so it gets no [`StringModel`].
+/// Checks that `model` reads this feature set, and wraps it: its `meta` has a tag under [`META_KEY`]
+/// that [`names_of`] knows ([`TAG`] or an older version's), and its `feature_names` are that
+/// version's, in order. A model that fails this would read the vector wrongly, so it gets no
+/// [`StringModel`].
 pub fn fits(model: LoadedModel) -> Result<StringModel, Unfit> {
-    if model.features() != NAMES.len() {
-        return Err(Unfit::Count { expected: NAMES.len(), got: model.features() });
+    let known = model.meta().get(META_KEY).and_then(|tag| names_of(tag));
+    let names = known.unwrap_or(NAMES);
+    if model.features() != names.len() {
+        return Err(Unfit::Count { expected: names.len(), got: model.features() });
     }
-    for (index, expected) in NAMES.iter().copied().enumerate() {
+    for (index, expected) in names.iter().copied().enumerate() {
         let got = model.feature_name(index);
         if got != Some(expected) {
             return Err(Unfit::Name { index, expected, got: got.map(str::to_owned) });
         }
     }
-    let tag = model.meta().get(META_KEY);
-    if tag.map(String::as_str) != Some(TAG) {
-        return Err(Unfit::Tag { expected: TAG, got: tag.cloned() });
+    if known.is_none() {
+        return Err(Unfit::Tag { expected: TAG, got: model.meta().get(META_KEY).cloned() });
     }
     Ok(StringModel { model })
 }
@@ -255,12 +274,17 @@ impl StringModel {
 
     /// The raw margin for `x` ([`LoadedModel::margin`]).
     pub fn margin(&self, x: &Features) -> Result<f64, EvalError> {
-        self.model.margin(x.values())
+        self.model.margin(self.read(x))
     }
 
     /// The decision for `x`, with its explanation ([`LoadedModel::evaluate`]).
     pub fn evaluate(&self, x: &Features) -> Result<Decision, EvalError> {
-        self.model.evaluate(x.values())
+        self.model.evaluate(self.read(x))
+    }
+
+    /// The values that the model's version has: the first ones.
+    fn read<'x>(&self, x: &'x Features) -> &'x [f64] {
+        x.values().get(..self.model.features()).unwrap_or(x.values())
     }
 }
 
@@ -397,6 +421,14 @@ pub fn extract(value: &[u8], context: &Context<'_>) -> Features {
     let pem = if read.of_byte(b'-') < 2 * PEM_END.len() { None } else { pem_label(v) };
     out.push("format_pem", flag(pem.is_some()));
     out.push("format_pem_private", flag(pem.is_some_and(|label| find(label, PEM_PRIVATE).is_some())));
+
+    let bare = value::unmarked(v);
+    let (word_bytes, word_longest) = value::words(bare);
+    out.push("value_word_ratio", ratio(word_bytes, bare.len()));
+    out.push("value_word_longest", word_longest as f64);
+    out.push("value_part_longest_ratio", ratio(value::longest_part(bare), bare.len()));
+    out.push("value_separator_ratio", ratio(bare.iter().filter(|b| SEPARATORS.contains(b)).count(), bare.len()));
+    out.push("value_named_digest", flag(value::named_digest(bare, prefix)));
 
     debug_assert_eq!(out.values.len(), NAMES.len(), "every name has a value");
     Features { values: out.values }
@@ -628,6 +660,46 @@ const SECRET_WORDS: &[&str] = &[
     "token",
     "tokens",
 ];
+
+/// The marks of a diff's line, one of which may come before the value: the `value_*` features skip it.
+const DIFF_MARKS: &[u8] = b"+-";
+
+/// The fewest letters of a run that reads as a word.
+const WORD_MIN: usize = 3;
+
+/// The vowels of a run that reads as a word, which has one.
+const WORD_VOWELS: &[u8] = b"aeiouyAEIOUY";
+
+/// The most letters in a row that are no [`WORD_VOWELS`] in a run that reads as a word.
+const WORD_MAX_CONSONANTS: usize = 4;
+
+/// The bytes that join the parts of a path, a name or a version.
+const SEPARATORS: &[u8] = b"-_./:";
+
+/// The bytes that end a part: [`SEPARATORS`], and those of a query, a pin or a list.
+const PART_ENDS: &[u8] = b"-_./:@+=,";
+
+/// The digests that name themselves, in any case, and their size in bytes. `h1` is go.sum's SHA-256.
+/// Sorted.
+const DIGESTS: &[(&str, usize)] = &[
+    ("h1", 32),
+    ("md5", 16),
+    ("sha-1", 20),
+    ("sha-256", 32),
+    ("sha-384", 48),
+    ("sha-512", 64),
+    ("sha1", 20),
+    ("sha224", 28),
+    ("sha256", 32),
+    ("sha384", 48),
+    ("sha512", 64),
+];
+
+/// What joins a digest's name to it inside the value (`sha512-…`, `h1:…`).
+const DIGEST_JOINTS: &[u8] = b"-:=";
+
+/// What may be between a digest's name at the end of the prefix and the value (`"sha512": "`).
+const DIGEST_GAP: &[u8] = b"-:= \t\"'>,";
 
 /// Words that make a following secret or key word a secret (`api` `key`, `private` `key`,
 /// `access` `token`), as do the secret words themselves (`secret` `key`). Sorted.

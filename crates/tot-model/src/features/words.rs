@@ -251,7 +251,16 @@ fn joined_is_secret(a: &[u8], b: &[u8]) -> bool {
 /// Each word of `text`, cut at every byte that is not an ASCII letter or digit and at case changes
 /// (`apiKey` is `api` `Key`; `APIKey` is `API` `Key`; `FooTest` is `Foo` `Test`).
 fn each(text: &[u8]) -> impl Iterator<Item = &[u8]> {
-    let class_at = |i: usize| text.get(i).map(|b| CLASSES[usize::from(*b)]).filter(|c| c.is_alphanumeric());
+    runs(text, Class::is_alphanumeric)
+}
+
+/// Each run of letters in `text`, cut as [`each`] cuts words, and at digits too.
+pub(super) fn letters(text: &[u8]) -> impl Iterator<Item = &[u8]> {
+    runs(text, |c| matches!(c, Class::Upper | Class::Lower))
+}
+
+fn runs(text: &[u8], of: impl Fn(Class) -> bool) -> impl Iterator<Item = &[u8]> {
+    let class_at = move |i: usize| text.get(i).map(|b| CLASSES[usize::from(*b)]).filter(|c| of(*c));
     let mut at = 0;
     std::iter::from_fn(move || {
         while at < text.len() && class_at(at).is_none() {

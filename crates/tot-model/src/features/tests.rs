@@ -18,7 +18,7 @@ fn on(x: &Features, start: &str) -> Vec<&'static str> {
 }
 
 /// The SHA-256 of [`spec`].
-const SPEC_SHA256: &str = "27a0fb40b1510ea9efcefed35f3d1b5a07c5eb16f5ec35f9ff1168385a516284";
+const SPEC_SHA256: &str = "bc24435dd47b5afa3d13b2113acae029b17c61a593943526c5b7d349162ee99c";
 
 /// The word, file and prefix lists, by name.
 fn lists() -> [(&'static str, &'static [&'static str]); 21] {
@@ -56,6 +56,9 @@ fn spec() -> String {
     for n in NAMES {
         out.push_str(&format!("name {n}\n"));
     }
+    for (tag, count) in TAGS {
+        out.push_str(&format!("reads {tag} {count}\n"));
+    }
     for (k, v) in [
         ("max_value", MAX_VALUE),
         ("max_name", MAX_NAME),
@@ -68,6 +71,8 @@ fn spec() -> String {
         ("base64_symbols", BASE64_SYMBOLS),
         ("base64_max_pad", BASE64_MAX_PAD),
         ("jwt_min_payload", JWT_MIN_PAYLOAD),
+        ("word_min", WORD_MIN),
+        ("word_max_consonants", WORD_MAX_CONSONANTS),
     ] {
         out.push_str(&format!("{k} {v}\n"));
     }
@@ -79,6 +84,9 @@ fn spec() -> String {
     for (p, least) in SHAPED_PREFIXES {
         out.push_str(&format!("shaped_prefix {p:?} {least}\n"));
     }
+    for (name, size) in DIGESTS {
+        out.push_str(&format!("digest {name:?} {size}\n"));
+    }
     for (k, bytes) in [
         ("base64_extra", BASE64_EXTRA),
         ("base64url_extra", BASE64URL_EXTRA),
@@ -89,6 +97,12 @@ fn spec() -> String {
         ("pem_begin", PEM_BEGIN),
         ("pem_end", PEM_END),
         ("pem_private", PEM_PRIVATE),
+        ("diff_marks", DIFF_MARKS),
+        ("word_vowels", WORD_VOWELS),
+        ("separators", SEPARATORS),
+        ("part_ends", PART_ENDS),
+        ("digest_joints", DIGEST_JOINTS),
+        ("digest_gap", DIGEST_GAP),
     ] {
         out.push_str(&format!("{k} \"{}\"\n", bytes.escape_ascii()));
     }
@@ -575,6 +589,67 @@ fn fits_needs_the_names_in_order_and_the_tag() {
         "names out of order"
     );
     assert_eq!(fits(load(body(&NAMES[1..], &tagged))), Err(Unfit::Count { expected: NAMES.len(), got: NAMES.len() - 1 }), "one short");
+
+    // A model of version 2 reads the start of the vector, and nothing after it.
+    let v2 = "tot-string-features-v2";
+    let tagged = format!(r#""meta":{{"{META_KEY}":"{v2}"}},"#);
+    let names = names_of(v2).expect("still read");
+    let m = fits(load(body(names, &tagged))).expect("fits");
+    assert_eq!((m.model().features(), m.margin(&extract(b"value", &ctx))), (54, Ok(0.0)));
+    assert_eq!(fits(load(body(NAMES, &tagged))), Err(Unfit::Count { expected: 54, got: NAMES.len() }), "version 3's names");
+    assert_eq!((names_of(TAG), names_of("tot-string-features-v1")), (Some(NAMES), None));
+}
+
+#[test]
+fn words_and_parts_of_a_value() {
+    for (value, want) in [
+        ("", [0.0, 0.0, 0.0, 0.0]),
+        ("src/main_test.rs", [8.0 / 16.0, 4.0, 4.0 / 16.0, 3.0 / 16.0]),
+        // The mark of a diff's line is not part of the value.
+        ("-src/main_test.rs", [8.0 / 16.0, 4.0, 4.0 / 16.0, 3.0 / 16.0]),
+        ("fooBarBaz", [1.0, 3.0, 1.0, 0.0]),
+        // Too short, no vowel, five consonants in a row, and cut by a digit.
+        ("ab.xkcd.abcdfgh.to2go", [0.0, 0.0, 7.0 / 21.0, 3.0 / 21.0]),
+        // Four consonants in a row are a word's.
+        ("length", [1.0, 6.0, 1.0, 0.0]),
+    ] {
+        let x = f(value.as_bytes(), &Context::new());
+        let got = ["value_word_ratio", "value_word_longest", "value_part_longest_ratio", "value_separator_ratio"].map(|n| get(&x, n));
+        assert_eq!(got, want, "{value:?}");
+    }
+}
+
+#[test]
+fn a_digest_is_named_and_as_long_as_its_name_says() {
+    let named = |prefix: &str, value: &str| get(&f(value.as_bytes(), &Context::new().prefix(prefix.as_bytes())), "value_named_digest");
+    let (hex, padded, bare) = ("0f".repeat(32), format!("{}=", "aB3".repeat(14) + "x"), "aB3".repeat(14) + "x");
+    for (prefix, value) in [
+        ("sha256: ", hex.clone()),
+        ("  \"sha256\": \"", padded.clone()),
+        ("x-SHA-256=", bare.clone()),
+        ("", format!("sha256-{padded}")),
+        ("", format!("+sha256:{hex}")),
+        ("example.org/m v1.0.0 ", format!("h1:{padded}")),
+        ("md5(x) = md5:", "0f".repeat(16)),
+        ("\"sha512\": \"", "aB3/".repeat(21) + "ab=="),
+    ] {
+        assert_eq!(named(prefix, &value), 1.0, "{prefix:?} {}", value.len());
+    }
+    for (prefix, value) in [
+        ("", hex.clone()),
+        ("token: ", hex.clone()),
+        ("sha512: ", hex.clone()),
+        ("mysha256: ", hex.clone()),
+        ("sha256", hex.clone()),
+        ("sha256: ", format!("{hex}0")),
+        ("sha256: ", "aB3_".repeat(9)),
+        ("sha256: ", padded.replace('=', "==")),
+        ("sha256: ", format!("{}!", &bare[1..])),
+        ("", format!("sha256{hex}")),
+        ("sha256: ", String::new()),
+    ] {
+        assert_eq!(named(prefix, &value), 0.0, "{prefix:?} {}", value.len());
+    }
 }
 
 /// A candidate keeps only what is read, and gives the same features as the input it came from.

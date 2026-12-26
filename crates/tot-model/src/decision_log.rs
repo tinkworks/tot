@@ -235,7 +235,7 @@ mod tests {
         DecisionRecord::from_decision(
             "req-123",
             "sha256:model",
-            "tot-string-features-v2",
+            "tot-string-features-v3",
             decision,
             &NAMES,
             &features(),
@@ -333,7 +333,7 @@ mod tests {
         assert_eq!(
             r.explain(),
             "decision for req-123: positive (score 0.5 >= threshold 0)\n\
-             model sha256:model (tot-string-features-v2)\n\
+             model sha256:model (tot-string-features-v3)\n\
              drivers:\n\
              \x20\x20provider_prefix: +2\n\
              \x20\x20entropy_bytes: -0.5\n\
@@ -367,11 +367,11 @@ mod tests {
         assert_eq!(
             r.explain(),
             "decision for req-123: positive (score 3 >= threshold 0)\n\
-             model sha256:model (tot-string-features-v2)\n\
+             model sha256:model (tot-string-features-v3)\n\
              drivers:\n\
              \x20\x20name_secret_word: +2\n\
              \x20\x20provider_prefix: +2\n\
-             features: 54 recorded\n"
+             features: 59 recorded\n"
         );
         assert!(!r.to_json().contains("sk-9fK2"), "the record carries no content: {}", r.to_json());
         assert_eq!(r.input_id, "req-123");
