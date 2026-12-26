@@ -117,10 +117,10 @@ through the host-facing `Classifier::classify(candidate, context)` API
 decision, print, exit). The S1 warm per-decision path is `StringModel::decide` on a prepared
 `Candidate`: feature extraction plus the model's decision; S3 adds the erk-seam context
 mapping. Values are medians over 5 runs, with the range; load is the
-1-minute load average during the rounds. On a shared machine (load 141 to 172, the
+1-minute load average during the rounds. On a shared machine (load 47 to 51, the
 cores all busy) latency numbers are upper-leaning, the cold start and the throughput most.
 
-Since 2026-12-25 the model is 100 trees. The linear model before it, in turn with this one on the same
+Since 2026-12-25 the model is 100 trees. The linear model before it, in turn with trees of the same number and depth on the same
 build, three rounds at load about 54: p50 1.42 µs and 5.00 µs, p99 14 µs and 19 µs
 (medians), so the trees cost about 3.6 µs a decision, with the path each one took.
 
@@ -131,9 +131,9 @@ the p99 and most of the throughput: version 1.1.0 of the dataset added values of
 
 | Row | Measure | Value | p99 | 1 row a call | Peak RSS | Runs (range) | Load | Date | Machine | Command |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| S1 | `secret.json`: p50 latency of one decision (features + trees, warm) | 4.92 µs | 16 µs | 159 k/s (94 k/s–166 k/s) | 6.9 MiB | 5 (4.88 µs–4.96 µs) | 147.6–171.7 | 2026-12-25 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
-| S2 | `secret.json`: cold start (process launch, model load, one decision) | 8.58 ms | — | — | 2.6 MiB | 5 (6.74 ms–10.32 ms) | 141.1–167.4 | 2026-12-25 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
-| S3 | `secret.json`: p50 latency of `classify(candidate, context)` (erk seam: context map + features + trees, warm) | 5.62 µs | 16 µs | 136 k/s (85 k/s–138 k/s) | 8.1 MiB | 5 (5.58 µs–5.79 µs) | 141.1–171.7 | 2026-12-25 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
+| S1 | `secret.json`: p50 latency of one decision (features + trees, warm) | 4.96 µs | 16 µs | 138 k/s (104 k/s–150 k/s) | 8.1 MiB | 5 (4.88 µs–5.00 µs) | 50.2–51.3 | 2026-12-26 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
+| S2 | `secret.json`: cold start (process launch, model load, one decision) | 8.10 ms | — | — | 2.6 MiB | 5 (6.79 ms–11.19 ms) | 46.8–51.3 | 2026-12-26 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
+| S3 | `secret.json`: p50 latency of `classify(candidate, context)` (erk seam: context map + features + trees, warm) | 5.54 µs | 18 µs | 114 k/s (93 k/s–151 k/s) | 6.8 MiB | 5 (5.50 µs–5.71 µs) | 47.9–51.0 | 2026-12-26 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
 
 ### What catches a slowdown
 
