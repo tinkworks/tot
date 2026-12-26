@@ -162,7 +162,7 @@ By repository (those with 20 negatives or more; distinct values are counted with
 | 38 more | 244 | | 161 |
 | All | 3,263 | 2,176 | 1,912 |
 
-No repository gives more than 6% of the negatives. Others' repositories give 87% of them.
+No repository gives more than 6.2% of the negatives. Others' repositories give 87% of them.
 
 By family:
 
@@ -247,7 +247,7 @@ key, 7 in or near a file erk's side also has and 4 flagged as another span.
 - **Mostly diffs.** 3,224 of the negatives are from `git log -p`; docs and lockfiles give 39.
 - **Certificates.** 603 negatives are lines of 64 base64 characters, most of them of certificates in
   tests. A line of a private key looks the same, so a model must not learn to drop them
-  ([the recipe](../../docs/recipes/secret.md#why-the-trees-are-not-shipped)).
+  ([the recipe](../../docs/recipes/secret.md#private-keys)).
 - **Popular repositories.** Others' are the most starred ones, 1 to 30 MiB: not what a small or a private
   repository holds.
 - **More negatives than positives**: 3,263 and 1,912. Weigh the labels, or read rates by label.
@@ -265,10 +265,10 @@ key, 7 in or near a file erk's side also has and 4 flagged as another span.
 ## Rebuilding it
 
 ```bash
-python3 -I tools/datasets/gen_secret_real_text.py --work DIR OUT [--review] [--erk-state-dir STORE]
+python3 -I tools/datasets/gen_secret_real_text.py --work DIR OUT [--sources FILE] [--review] [--erk-state-dir STORE]
 ```
 
-`--work` caches the clones, the run logs and the erk build (489 MB from empty here); `--work` and
+`--work` caches the clones, the run logs and the erk build (1.8 GB here, with the clones of `unseen.tsv`); `--work` and
 `OUT` must both be outside this repository. It needs git, cargo (it builds erk at the pinned commit
 with `--locked`), network access to github.com and `gh` signed in (for the repository check, and
 because GitHub answers 403 to an unauthenticated request for a public repository's run logs).
@@ -281,6 +281,9 @@ the build, until the list changes.
 `scripts/ci/secret-real-text.test.sh` tests the cut, each rule, the list, the GitHub check, the
 split with erk's side, the bounds, and that two builds of a small local repository with a stand-in
 erk write the same bytes; it needs no network.
+
+`--sources` builds from another list. [`unseen.tsv`](unseen.tsv) is one: 52 repositories no model is trained
+on, to test one on ([the recipe](../../docs/recipes/secret.md#on-real-text)).
 
 ## Changing it
 

@@ -1298,26 +1298,28 @@ def canonical_example(ex):
     return json.dumps(dict(parts), separators=(",", ":"), ensure_ascii=False)
 
 
-def source_line(sources, erk):
-    """What the build read: the list's digest, how many repositories it read and gave to erk's side, the runs."""
+def source_line(sources, erk, listed=SOURCES):
+    """What the build read: the list `listed` and its digest, how many repositories it read and gave to erk's side, the runs."""
     table = "".join(f"{s['repository']}\t{s['commit']}\t{s['license']}\t{s['use']}\n" for s in sources)
     digest = hashlib.sha256(table.encode()).hexdigest()[:16]
     read = sum(s["use"] == "read" for s in sources)
     side = sum(s["use"] == "erk" for s in sources)
-    runs = ", ".join(f"{name} run {r['id']}" for name, rs in sorted(RUNS.items()) for r in rs)
+    names = {s["repository"] for s in sources if s["use"] == "read"}
+    runs = ", ".join(f"{name} run {r['id']}" for name, rs in sorted(RUNS.items()) if name in names for r in rs)
     return (
         f"tot tools/datasets/gen_secret_real_text.py (seed {SEED}): erk {erk} scan --json over {read} public repositories"
-        f" of datasets/secret-real-text/sources.tsv (rows sha256 {digest}, {side} more kept for erk's side) and {runs}"
+        f" of datasets/{NAME}/{listed.name} (rows sha256 {digest}, {side} more kept for erk's side)"
+        + (f" and {runs}" if runs else "")
     )
 
 
-def provenance(sources, erk):
-    return {"source": source_line(sources, erk), "synthetic": False, "license": LICENSE, "labeled_by": LABELED_BY, "created": CREATED}
+def provenance(sources, erk, listed=SOURCES):
+    return {"source": source_line(sources, erk, listed), "synthetic": False, "license": LICENSE, "labeled_by": LABELED_BY, "created": CREATED}
 
 
-def write(out, examples, sources, erk):
+def write(out, examples, sources, erk, listed=SOURCES):
     body = "".join(canonical_example(ex) + "\n" for ex in examples).encode()
-    head = {"format": 1, "name": NAME, "version": VERSION, "description": DESCRIPTION, "labels": LABELS, "provenance": provenance(sources, erk)}
+    head = {"format": 1, "name": NAME, "version": VERSION, "description": DESCRIPTION, "labels": LABELS, "provenance": provenance(sources, erk, listed)}
     header = (json.dumps(head, separators=(",", ":"), ensure_ascii=False) + "\n").encode()
     dataset_id = "sha256:" + hashlib.sha256((DOMAIN + "\n").encode() + header + body).hexdigest()
     manifest = dict(head, examples={"file": "examples.jsonl", "count": len(examples), "id": dataset_id})
@@ -1364,6 +1366,7 @@ def main():
     parser.add_argument("--work", type=Path, required=True, help="cache for the clones, the run logs and the erk build")
     parser.add_argument("--erk", type=Path, help=f"an erk binary to use instead of building {ERK_COMMIT[:12]} (recorded as unchecked)")
     parser.add_argument("--erk-state-dir", type=Path, help="erk's known-secret store: its matches are dropped too")
+    parser.add_argument("--sources", type=Path, default=SOURCES, help="another list than sources.tsv, such as unseen.tsv")
     parser.add_argument("--review", action="store_true", help="name each file with a value that may be live, on stderr")
     parser.add_argument("--jobs", type=int, help="erk scans at once (default: one per CPU)")
     args = parser.parse_args()
@@ -1371,13 +1374,13 @@ def main():
     for name, path in (("OUT", out), ("--work", work)):
         if path == REPO or REPO in path.parents:
             raise SystemExit(f"{name} is inside the repository: real text stays out of it (docs/datasets.md)")
-    sources = load_sources()
+    sources = load_sources(args.sources)
     work.mkdir(parents=True, exist_ok=True)
     binary = args.erk or build_erk(work)
     erk = ERK_COMMIT[:12] if args.erk is None else "(unchecked --erk binary)"
     with tempfile.TemporaryDirectory(prefix="tot-real-text-") as empty:
         examples, stats = build(work, Erk(binary, args.erk_state_dir or empty), sources, github_repo, jobs=args.jobs)
-    dataset_id = write(out, examples, sources, erk)
+    dataset_id = write(out, examples, sources, erk, args.sources)
     report(stats, examples, args.review)
     negatives = sum(ex["label"] == "not_secret" for ex in examples)
     print(f"{out}: {len(examples)} examples ({negatives} not_secret, {len(examples) - negatives} secret), {dataset_id}")

@@ -1,43 +1,64 @@
 # Recipe: the secret-vs-not classifier
 
-`models/secret.json` is tot's first model ([#11](https://github.com/tinkworks/tot/issues/11)):
-a small linear model over tot's string features that says whether a candidate string is a
-secret (`secret` or `not_secret`). It is the first of the `model file + recipe + eval report`
-triples tot ships ([#33](https://github.com/tinkworks/tot/issues/33)); nothing Python runs at
-inference time — `tot eval` and `tot-model` read the committed JSON file in Rust.
+`models/secret.json` is tot's first model ([#11](https://github.com/tinkworks/tot/issues/11)): 100
+small trees over tot's string features that say whether a candidate string is a secret (`secret` or
+`not_secret`). Until 2026-12-25 it was a linear model trained on synthetic examples alone, now
+`apps/tot/tests/models/secret-1.1.0.json` ("the linear model" below). It is the first of the `model
+file + recipe + eval report` triples tot ships ([#33](https://github.com/tinkworks/tot/issues/33));
+nothing Python runs at inference time.
 
 | | |
 | --- | --- |
 | Model file | `models/secret.json` |
-| Model id | `sha256:5c3eb4ea3c12b416f595ef0ae622ee001265e330a52f8d1e01b1ed55e5139e5a` |
-| Eval report / baseline | `models/secret.json.eval/report.json`, `models/secret.json.eval/baseline.json` |
-| Dataset | `datasets/secret-vs-not` version 1.1.0, id `sha256:2153a96a17568ce0d4918717114699c54b2be155044a43f75d08f23196d35896` ([datasheet](../../datasets/secret-vs-not/DATASHEET.md)) |
+| Model id | `sha256:9c576f0897ff18009a3eafa01da1f9ff8f1bcfeed483a1fade73b6669808ceb9` |
+| Recipe | [`models/recipes/secret-real-trees.json`](../../models/recipes/secret-real-trees.json) |
+| Trained on | `secret-train` 1.0.0, id `sha256:f043a3c89211ff04143fbe8ba57c2062ca4cd7d33ecb68de33541b7fb5961bb7`, built locally: real public text and synthetic examples ([below](#what-was-trained)) |
+| Eval report / baseline | `models/secret.json.eval/report.json`, `models/secret.json.eval/baseline.json`, on `datasets/secret-vs-not` 1.1.0 ([datasheet](../../datasets/secret-vs-not/DATASHEET.md)) |
 | Features | `tot-string-features-v2` (`docs/features.md`) |
-| Format | linear model, `format: 1`, `input_precision: "f64"`, `margin_threshold: 0.0` (open policy: [#13](https://github.com/tinkworks/tot/issues/13)) |
+| Format | trees, `format: 1`, `input_precision: "f64"`, `margin_threshold: 0.0` (open policy: [#13](https://github.com/tinkworks/tot/issues/13)) |
 
 ## Reproduce it
 
-The two offline steps need only the repository's Rust toolchain and Python 3.11+ stdlib (no
-third-party packages), and run from the repository root:
+Real text is never committed, so CI can't rebuild this model. With `secret-real-text` built as its
+[datasheet](../../datasets/secret-real-text/DATASHEET.md#rebuilding-it) says, outside every repository:
 
 ```bash
-# 1. The feature vectors, with the same features::extract and Context keys tot eval uses.
-cargo run -q -p tot --example extract_features -- datasets/secret-vs-not > /tmp/secret-features.jsonl
-
-# 2. Full-batch logistic regression on standardized features: Adam, lr 0.05, 2000 epochs, L2 0.001.
-python3 -I tools/train/secret/train.py /tmp/secret-features.jsonl models/secret.json
-# prints: wrote models/secret.json (800 examples, 776 correct at threshold 0.0, 97.000%)
-#         model id: sha256:5c3eb4ea3c12b416f595ef0ae622ee001265e330a52f8d1e01b1ed55e5139e5a
+python3 -I tools/datasets/gen_secret_train.py ~/secret-real-text ~/secret-train
+# 9222 examples, sha256:f043a3c89211ff04143fbe8ba57c2062ca4cd7d33ecb68de33541b7fb5961bb7
+tot train models/recipes/secret-real-trees.json ~/secret-train --out ~/secret.json --allow-real
+# model id: sha256:9c576f0897ff18009a3eafa01da1f9ff8f1bcfeed483a1fade73b6669808ceb9
 ```
 
-The trainer is pure Python (`tools/train/secret/train.py`), deterministic, and writes the model
-in tot's canonical JSON field order. Its logistic `exp` is a port of `tot_model::math::exp`
-(fdlibm's `e_exp.c` from basic IEEE operations) so training also gives the same bits on every
-platform, not the platform math library's last-bit differences. CI's `static` job reruns both generators into a scratch
-directory and fails on any byte difference (`scripts/ci/check-generated.sh`, also `make generated`),
-so the committed dataset and model must always be what the generators write. `extract_features` (`apps/tot/examples/extract_features.rs`)
-is a cargo example, not a `tot` subcommand: it exists so training reads exactly the bytes
-`features::extract` produces, not a Python reimplementation.
+The same recipe and data give the same bytes on every platform. The model may be committed, though its
+data may not: it holds feature names, thresholds and leaves, never a piece of a string, which a test
+(e2e) checks. The CI logs `secret-real-text` reads are gone by 2027-03-22; after that the set, and so this
+model, can only be rebuilt from a kept copy.
+
+The linear model is still rebuilt in CI, from the committed dataset (`scripts/ci/check-generated.sh`, also
+`make generated`):
+
+```bash
+cargo run -q -p tot --example extract_features -- datasets/secret-vs-not > /tmp/secret-features.jsonl
+python3 -I tools/train/secret/train.py /tmp/secret-features.jsonl /tmp/secret-1.1.0.json
+```
+
+## What was trained
+
+`tools/datasets/gen_secret_train.py` puts together, with the same bytes every time:
+
+- **`secret-real-text` 3.0.0**, all 5,175 examples: strings that erk's entropy detector flags in public
+  repositories, and made-up secrets planted in the same documents.
+- **`secret-vs-not`** as erk would show it, with no name and no path (800), and once more, with them, the
+  711 examples that have one, or the model would never read a name or a path.
+- **2,536 made-up examples** where the real ones alone teach the wrong thing:
+  - Lines of private keys (1,180), as a line of a certificate looks the same: random ones of 64, 70 and 76
+    base64 characters, and those that hold the private part in seven layouts of key file (`ssh-keygen`'s and
+    openssl's), which also hold names, lengths and zeros.
+  - Long tokens and passwords (760), of 65 to 512 and 25 to 100 bytes, on 16 kinds of line. The planted
+    secrets of the real set end at 65 bytes and its harmless strings do not, so without these the model
+    learns that any longer value is harmless.
+  - Other keys, tokens and passwords alone on a line (360), passwords with symbols in literals with no secret
+    word (160), long passwords after `mysql -p` (56), and hex (20).
 
 ## Evaluate it
 
@@ -46,56 +67,76 @@ cargo run -q -p tot -- eval models/secret.json datasets/secret-vs-not \
     --positive secret --slice source --slice length --format text
 ```
 
-On the 800-example dataset (400 `secret`, 400 `not_secret`) at threshold 0:
+Secrets found and harmless strings flagged, of 400 each, on 2026-12-25. "Held out" is the same generator
+with another seed (`--seed tot-secret-vs-not-heldout-v1`), which no model was trained on. "As erk shows
+them" leaves out the name and the path, which erk doesn't pass.
 
-| Metric | Value |
-| --- | --- |
-| precision | 0.974747 |
-| recall | 0.965000 (386 of 400) |
-| F1 | 0.969849 |
-| ROC AUC | 0.995800 |
-| PR AUC | 0.995615 |
-| Brier | 0.026538 |
+| Data | Threshold | Linear: found | Linear: flagged | Trees: found | Trees: flagged |
+| --- | --- | --: | --: | --: | --: |
+| `secret-vs-not` | 0 | 386 | 10 | 394 | 24 |
+| `secret-vs-not` | erk's | 400 | 72 | 400 | 70 |
+| held out | 0 | 384 | 16 | 388 | 26 |
+| held out | erk's | 398 | 74 | 398 | 70 |
+| held out, as erk shows them | 0 | 359 | 42 | 376 | 68 |
+| held out, as erk shows them | erk's | 387 | 196 | 399 | 161 |
 
-Threshold 0 is not erk's operating point: erk keeps a finding at a score of 0.10 or more (margin
-about -2.2), and at 0.10 this model suppresses none of the 400 secrets and 328 of the 400
-non-secrets. The password families of #111 cost precision at threshold 0 (0.991 before them):
-a linear model over these features cannot keep every symbol password and suppress every
-symbol-rich harmless value, and the data favors keeping.
+erk's threshold is a score of 0.10 (margin about -2.2): it keeps a finding at or above that. On the
+line shapes erk scans ([below](#long-values-108-short-quoted-tokens-and-passwords-111)) the linear model
+suppresses 2,856 of 14,700 made-up secrets there, and the trees 769. All but 19 of those 769 are hex. Of 2,900
+tokens of 65 to 512 bytes the linear model suppresses 1,611, and the trees none.
 
-The per-slice report and the full metrics are committed in
-`models/secret.json.eval/baseline.json` (and `report.json`); `tot gate` re-evaluates every model
-with a baseline in CI, so a retrain or threshold/dataset change must be accepted with
-`tot eval … --accept` (a person's review). The report is on the training dataset: it shows the
-model fits what it was trained on, not performance on real traffic. [On real text](#on-real-text)
-has numbers for that. erk's own corpus and eval
-(erk#23, erk#28) is where the classifier is measured for its production use.
+At threshold 0 the trees flag more: on the held-out set 5 of `quoted_hex_data`, 7 of `public_key_pem` (none
+before) and 8 of `symbolic_constant` (2 before). `tot gate` evaluates
+every model with a baseline in CI, so a new model, threshold or dataset must be accepted with
+`tot eval … --accept` (a person's review). The baseline is on examples the model was trained on: it shows that
+the model fits them, not how it does on real text.
+erk's own corpus and eval (erk#23, erk#28) is where the classifier is measured for its production use.
 
 ## On real text
 
-**On strings from real repositories the shipped model does much worse than on its own data.** At erk's
-threshold it finds nearly every secret, but keeps 90.9% of the harmless strings too. Models trained on real
-examples tell the two apart much better (AUC up to 0.847, not 0.604), but at that threshold they miss a
-quarter of the secrets or more. **And they lose private keys**, so the shipped model stays
-([below](#why-the-trees-are-not-shipped)). None is near the targets of
-[#126](https://github.com/tinkworks/tot/issues/126) (keep 99% of the secrets, suppress 90% of the
-others).
+**On 52 repositories no model was trained on, the trees keep 85% of the harmless strings at erk's threshold,
+and the linear model 97%.** Both find nearly every planted secret. The repositories are
+[`unseen.tsv`](../../datasets/secret-real-text/unseen.tsv): the next two by stars for each language and license
+of `sources.tsv`. 37 of them gave 2,201 harmless strings, with 1,457 planted secrets (2026-12-25, `m3max-shared`):
+
+| Model | Threshold | Secrets found, of 1,457 | Harmless kept, of 2,201 | ROC AUC |
+| --- | --- | --: | --: | --: |
+| linear | erk's | 1,435 (98.5%) | 2,133 (96.9%) | 0.597 |
+| trees | erk's | 1,455 (99.9%) | 1,872 (85.1%) | 0.913 |
+| linear | 0 | 970 (66.6%) | 1,176 (53.4%) | |
+| trees | 0 | 1,414 (97.0%) | 1,034 (47.0%) | |
+
+```bash
+python3 -I tools/datasets/gen_secret_real_text.py --work ~/tot-real-text-work \
+    --sources datasets/secret-real-text/unseen.tsv ~/unseen
+# 3658 examples, sha256:8013a7ba64bc5ecf753c605284374109b98144a1b5b5a359f1e5336b63b7cd89
+tot eval models/secret.json ~/unseen --positive secret --allow-real --threshold=-2.1972245773362196
+```
+
+**The secrets found there say little**: they are planted from the templates the trees were trained on. The
+comparison below leaves the template out as well, and there the trees find 97.5% and the linear model 99.5%.
+So the targets of [#126](https://github.com/tinkworks/tot/issues/126) (keep 99% of the secrets, suppress 90% of
+the others) are still far. The trees keep 99% of the 548 lines of 64 base64 characters,
+mostly of certificates, on purpose, and 81% of the other harmless strings.
+
+### By repository and by kind of secret
 
 | Model | AUC | Found at 0 | Others flagged at 0 | Found at erk's | Others flagged at erk's |
 | --- | --: | --: | --: | --: | --: |
-| shipped (linear, synthetic) | 0.604 (0.391) | 67.1% | 53.0% | 99.5% | 90.9% |
+| the linear model shipped before | 0.604 (0.391) | 67.1% | 53.0% | 99.5% | 90.9% |
 | linear, synthetic | 0.475 (0.235) | 30.5% | 27.9% | 66.7% | 78.2% |
 | trees, synthetic | 0.581 (0.286) | 48.4% | 37.8% | 79.2% | 69.8% |
 | linear, real | 0.819 (0.397) | 51.6% | 9.8% | 73.0% | 25.7% |
 | trees, real | 0.847 (0.568) | 50.5% | 8.9% | 62.8% | 22.0% |
 | linear, real and synthetic | 0.810 (0.464) | 52.8% | 10.5% | 75.0% | 34.4% |
 | trees, real and synthetic | 0.847 (0.630) | 54.0% | 9.3% | 77.5% | 31.8% |
+| **this recipe** | 0.755 (0.508) | 71.0% | 40.5% | 97.5% | 69.6% |
 
 Each number is the mean of 16 splits, the worst AUC in brackets. "Found" is the share of secrets
-kept and "others flagged" the share of harmless strings kept, at threshold 0 and at erk's (a score of
-0.10). The set is [`secret-real-text`](../../datasets/secret-real-text/DATASHEET.md) 3.0.0, built
-locally: 3,263 strings that erk's entropy detector flags in 65 public repositories, and 1,912 made-up
-secrets planted in the same documents. 2026-12-25, on `m3max-shared`, tot at `c7726b6`:
+kept and "others flagged" the share of harmless strings kept, at threshold 0 and at erk's. The set is
+[`secret-real-text`](../../datasets/secret-real-text/DATASHEET.md) 3.0.0, built locally: 3,263 strings that
+erk's entropy detector flags in 65 public repositories, and 1,912 made-up secrets planted in the same
+documents. "Synthetic" is `secret-vs-not` as erk shows it. 2026-12-25, on `m3max-shared`:
 
 ```bash
 python3 -I tools/datasets/compare_secret_real_text.py target/release/tot ~/secret-real-text ~/compare
@@ -107,43 +148,54 @@ What to know before using these numbers:
   share of all strings flagged is far lower.
 - **The secrets are planted from a few templates**, the same in every repository. So a split leaves out
   of training the repositories it tests on (one of four parts, with no account in two of them), one family of
-  secrets, the only one it tests on, and the synthetic families most like it (`KIN` in the script). The
-  harmless words in lines such as `pw …` stay in, which may hold down the models trained on the synthetic
-  set. Split by repository alone, trees trained on real text reach an AUC of 0.919 to 0.988: part of that is
-  the templates.
-- **The shipped model has an advantage**: it was trained on the whole synthetic set, so it has seen lines
-  like those of every family.
-- **A kind of secret the training lacks is lost.** No model trained on real examples finds one password in
-  prose at threshold 0 when that family is left out, with the synthetic set or without; the shipped model
-  finds 93.2%.
-- The numbers of `secret-real-text` 2.0.0, where two repositories gave 97% of the harmless strings, were
-  other splits of another set: don't compare them with these.
+  secrets, the only one it tests on, and the synthetic families most like it (`KIN` and `MADE_UP_KIN` in the
+  script). The harmless words in lines such as `pw …` stay in, which may hold down the models trained on the
+  synthetic set. Split by repository alone, trees trained on real text reach an AUC of 0.919 to 0.988: part of
+  that is the templates.
+- **These are not the shipped model**: each is trained by its recipe on part of the data.
+- **The linear model shipped before has an advantage**: it was trained on the whole synthetic set, so it has
+  seen lines like those of every family.
+- **The mix was chosen with these splits**, from about 30 variants, so its row is a little too good. The unseen
+  repositories were looked at for the last ten. Four without the long values and key files kept 62% to 64% of the
+  harmless strings, but lost most secrets over 70 bytes, among them private keys as `ssh-keygen` wraps them ([#215](https://github.com/tinkworks/tot/pull/215)). The six with them kept 80% to 85%.
+- **A kind of secret the training lacks is found less often.** With passwords in prose left out, this recipe
+  finds 40.5% of them at threshold 0; the linear model, which was trained on such lines, 93.2%.
 
-### Why the trees are not shipped
+### Private keys
 
 Of the 3,263 harmless strings, 603 are full lines of a PEM block (64 base64 characters, some after a
 diff's `+` or `-`), mostly of certificates in tests. A line of a private key looks the
-same. In a diff that shows no header, erk has only the classifier to go by. The same command prints what
-each model keeps at erk's threshold, the means of the same splits, with 1,000 made-up key lines, each alone
-in a diff (2026-12-25, `m3max-shared`):
+same. In a diff that shows no header, erk has only the classifier to go by. A first tree model lost most such
+lines and was not shipped ([#211](https://github.com/tinkworks/tot/pull/211)). The same command prints what
+each model keeps at erk's threshold, the means of the same splits, with 1,002 made-up key lines of 64, 70
+and 76 characters, each alone in a diff:
 
 | Model | Harmless PEM lines | Other harmless strings | Made-up key lines |
 | --- | --: | --: | --: |
-| shipped (linear, synthetic) | 99.3% | 89.0% | 100.0% |
-| linear, synthetic | 84.6% | 77.2% | 87.2% |
-| trees, synthetic | 50.7% | 74.4% | 44.3% |
-| linear, real | 3.6% | 30.9% | 0.7% |
-| trees, real | 2.5% | 26.3% | 0.0% |
-| linear, real and synthetic | 10.1% | 40.5% | 12.7% |
-| trees, real and synthetic | 4.3% | 38.1% | 0.0% |
+| the linear model shipped before | 99.3% | 89.0% | 98.7% |
+| linear, synthetic | 84.6% | 77.2% | 80.6% |
+| trees, synthetic | 50.7% | 74.4% | 37.2% |
+| linear, real | 3.6% | 30.9% | 2.3% |
+| trees, real | 2.5% | 26.3% | 0.5% |
+| linear, real and synthetic | 10.1% | 40.5% | 9.8% |
+| trees, real and synthetic | 4.3% | 38.1% | 0.5% |
+| **this recipe** | 99.7% | 61.5% | 100.0% |
 
-A model can keep key lines only if its training has some, and then it keeps the certificate lines as well:
-the gain has to come from the other harmless strings. On version 2.0.0 trees trained with made-up key lines
-gained nothing there ([#211](https://github.com/tinkworks/tot/pull/211), where they were tried and not
-shipped). `secret_model_suppresses_no_erk_shape_more_than_the_model_before_108` (e2e) holds the shipped
-model to keeping key lines in a diff.
+A model keeps key lines only if its training has some, and then it keeps the certificate lines as well: the
+gain is in the other harmless strings. The shipped trees keep all 1,002 key lines, and the linear model 989.
+`secret_model_suppresses_no_erk_shape_more_than_the_model_before_108` (e2e) holds the model to keeping them.
+
+Key files are not all random. Of the lines that hold the private part of 60 made-up files a layout (Ed25519,
+ECDSA P-256 and RSA by `ssh-keygen`; SEC1 and PKCS#8 by openssl), each alone and among its neighbors, the trees
+keep every one but 0.1% to 0.2% of RSA's, and the linear model loses 1.6% to 2.2% of RSA's.
+
+Hex alone on a line of a diff reads as a digest: of 400 made-up values of 32 to 64 digits the trees keep 47%
+and the linear model 4%. Hex longer than 72 digits with no secret word on its line both suppress most of the time.
 
 ## Long values (#108), short quoted tokens and passwords (#111)
+
+This section is about the linear models, up to the one shipped until 2026-12-25; "this" and "this model"
+are that one. The tests named here pass with the trees too.
 
 Until #108 the dataset had no secret longer than 256 bytes, and the model scored a high-entropy
 token lower the longer it was: its length and class-count weights were negative, so past about
@@ -304,7 +356,7 @@ today: its entropy detector skips tokens over 512 bytes (`MAX_TOKEN`) except bas
 and skips base64 that starts with a PNG, ICO, gzip or WOFF magic number. If erk raises
 `MAX_TOKEN`, it needs its own exclusions for these first.
 
-## What was trained
+## How the linear model was trained
 
 - **Data:** `datasets/secret-vs-not` version 1.1.0, 800 examples (synthetic only; no real
   secret; see its datasheet). The dataset id is recorded in the model's `meta.dataset`.
@@ -318,7 +370,7 @@ and skips base64 that starts with a PNG, ICO, gzip or WOFF magic number. If erk 
   0.05, 2000 epochs, L2 penalty 0.001 on the weights (not the bias; 0.01 until #108, see above); output written as `f64` with
   `margin_threshold` 0.0. The exact constants are at the top of `tools/train/secret/train.py`.
 - **Not a decision:** the margin threshold and the cost ratio are [#13](https://github.com/tinkworks/tot/issues/13);
-  until that is decided the model uses the default 0.0 and `tot eval` reports the full curves
+  until that is decided both models use the default 0.0 and `tot eval` reports the full curves
   so a threshold can be chosen without retraining.
 
 ## Changing it

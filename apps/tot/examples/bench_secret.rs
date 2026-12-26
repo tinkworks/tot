@@ -13,7 +13,7 @@
 //! `scripts/ci/secret-speed.sh` compares such runs with main's.
 //!
 //! The reported per-decision path is `StringModel::decide` on a prepared `Candidate` (feature
-//! extraction plus the linear model decision); `bench/secret/run.py` drives rounds, peak RSS and
+//! extraction plus the model's decision); `bench/secret/run.py` drives rounds, peak RSS and
 //! cold-start wall time for `docs/benchmarks.md`.
 
 #![expect(clippy::disallowed_methods, reason = "a benchmark: wall time is what it measures")]
