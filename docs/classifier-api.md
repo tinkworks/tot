@@ -38,7 +38,7 @@ pinned by its `sha256:` id; `Classifier::load_file(path, pin, limits)` is the fi
 
 | Item | Meaning |
 | --- | --- |
-| `Classifier` | A loaded, pinned string model, linear or trees. `load`, `load_file` or `from_model` construct it; `model_id()` is the model's `sha256:...` id; `model_version()` is `meta.model_version` when the file names one, else the tag of the features it reads (`tot-string-features-v3`). |
+| `Classifier` | A loaded, pinned string model, linear or trees. `load`, `load_file` or `from_model` construct it; `model_id()` is the model's `sha256:...` id; `model_version()` is `meta.model_version` when the file names one, else the tag of the features it reads (`tot-string-features-v4`). |
 | `Context<'a>` | `before` and `after` bytes around the candidate, `kind` (the detector's static kind name), and `truncated_before`/`truncated_after`. `Context::around(input, range, kind, max_each)` clamps the range and keeps at most `max_each` bytes per side; `CONTEXT_BYTES` is 256. |
 | `Decision` | `score` in `0.0..=1.0`: `logistic(margin)`, the calibrated probability that the candidate is a secret. `confidence` in `0.0..=1.0`: `|2 * score - 1|`, distance from the 0.5 boundary (not separately calibrated). `explanation`: the bias and each named feature's contribution. |
 | `FeatureContribution` | A static feature name (`"bias"`, or a name from `features::NAMES`) and its finite `f64` contribution to the raw margin. |
@@ -57,8 +57,8 @@ the node it went to less the node it left to its feature. The bias is the base s
 This divides the margin up; it doesn't say what the score would be without a feature.
 
 The API requires a model that `features::fits` accepts: it reads the
-60 string features of version 3 and records `"features": "tot-string-features-v3"` in its `meta`, or the first 54
-of them with the tag of version 2, `tot-string-features-v2`. A file with another feature count, names or tag is refused with a static error.
+61 string features of version 4 and records `"features": "tot-string-features-v4"` in its `meta`, or the first 60 or 54
+of them with the tag of version 3 or 2, `tot-string-features-v3` or `-v2`. A file with another feature count, names or tag is refused with a static error.
 Nothing in `classify` logs input bytes; candidate and context may themselves hold other secrets,
 so callers must treat them as sensitive too.
 
@@ -84,7 +84,7 @@ remain the open decision in [#13](https://github.com/tinkworks/tot/issues/13); t
 A model file is canonical JSON pinned by its `sha256:` id (docs/model-format.md); `Classifier::load`
 verifies the pin before the model is usable. The id identifies the exact bytes; `model_version()`
 reports the file's `meta.model_version` or, as for `models/secret.json`, its feature tag
-(`tot-string-features-v3`). Log the id and version next to decisions so a report names the model
+(`tot-string-features-v4`). Log the id and version next to decisions so a report names the model
 that answered; a retrained model is a new file and a new id, never an edit under the same pin.
 Feature-set version mismatches are refused at load (`ModelUnavailable`).
 

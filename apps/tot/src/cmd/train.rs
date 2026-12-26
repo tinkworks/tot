@@ -54,7 +54,7 @@ pub(crate) struct Args {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Recipe {
     format: u32,
-    /// The tag of the features to read (`tot-string-features-v3`, that of a [`text::Version`], or the
+    /// The tag of the features to read (`tot-string-features-v4`, that of a [`text::Version`], or the
     /// record schema's): one of another version is refused.
     features: String,
     /// The label a higher score stands for; every other label is negative.

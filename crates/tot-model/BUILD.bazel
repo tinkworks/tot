@@ -4,8 +4,8 @@ exports_files(["Cargo.toml"])
 
 tot_library(
     name = "tot-model",
-    # The golden models and rows the unit tests embed (`include_str!`).
-    compile_data = glob(["tests/golden/**"]),
+    # The letter tokens, and the golden models and rows the unit tests embed (`include_str!`).
+    compile_data = ["src/features/letter_tokens.txt"] + glob(["tests/golden/**"]),
     deps = [
         "//crates/tot-core",
     ],
