@@ -1,15 +1,22 @@
 # tot
 
-This or that: small, fast decision models in Rust that classify, score and detect. No LLMs.
+This or that: small, fast decision models in Rust that classify, score, detect and choose among given
+options. They never write free text.
 
 Small decision models: datasets, model files, recipes, evals. It owns the secret-vs-not
 dataset and models erk uses (#33). Thresholds: open (#13). First model ships; more open.
 
 Never break:
 
-- Never an LLM; never generates text or acts. Classify, score, detect only.
-- Every decision is explainable: features, score, threshold.
-- CPU inference in Rust, no Python; same input, same answer everywhere.
+- Never writes free text as an answer; never acts. A small open language model may read the input,
+  and only picks among given options or scores them (`docs/decisions/0002-language-models.md`).
+- A caller can name the model kinds it allows, and tot refuses any other.
+- Every decision is explainable: features, score, threshold; with retrieval, also the past decisions
+  used and their similarity.
+- CPU inference and the daily path in Rust, no Python. Training may use other tools until a Rust
+  trainer exists.
+- Same input, same answer: everywhere for linear and tree models; for embeddings and language models
+  on one machine and build, and the eval reports the differences between CPUs.
 - Hosted mek's anti-abuse weights and thresholds never enter this repo.
 - Evals are versioned and gate CI. Parsers never panic on bad input and are fuzzed.
 - No secret or real user data in datasets, tests or logs.
@@ -97,6 +104,7 @@ changes touch different lines:
 PRs get fast, change-scoped feedback; main is checked after the merge, with coalesced runs.
 Require only the `ci` job. Main red: read the run summary's merge range, then bisect with
 `scripts/ci/dispatch.sh ci <job> <sha>` and fix forward (docs/ci.md).
+For one test, `one-unit test <crate>::<target> <test> --range <green>..<red>` finds the commit here.
 
 ## Build & validate
 
@@ -115,6 +123,11 @@ scripts/ci/repo-rules.sh origin/main   # repo-rules.toml
 
 After any change: `cargo c && cargo lint && cargo t`. Before pushing: `scripts/prepush.sh`.
 
+When few crates changed, a quicker check (`cargo install one-unit --version 0.3.7 --locked`):
+`one-unit affected origin/main --ignore docs --ignore CHANGELOG.md --ignore changelog.d`.
+It lints the changed crates and their users but tests only the changed ones, and tests read some of
+`docs/`: `cargo t` still decides. Exit 125 is "can't tell", never "passed".
+
 ## Unsafe boundaries
 
 The only crates allowed to use `unsafe` are the `allow` entries of the rule `unsafe` in
@@ -130,7 +143,7 @@ Keep them thin: logic stays in safe crates. None yet; to add one, follow `docs/u
 - `crates/tot-testkit` — test support (dev-dependency only): `Scratch` directories removed on drop.
 - `crates/tot-classify` — CI change classifier (rules in `ci-verdict.toml`), per-job inputs, and the audit of files tests read (`ci/runtime-reads.txt`).
 - `tools/export` — offline Python exporters from XGBoost and LightGBM to the model format, and the parity goldens (docs/exporters.md); never needed at run time.
-- `tools/train`, `datasets/`, `models/` — training recipe (docs/recipes/secret.md), synthetic datasets, and gated models.
+- `tools/train`, `datasets/`, `models/` — training recipe (docs/recipes/secret.md; `tot train`: docs/training.md), synthetic datasets, and gated models.
 - `apps/tot` — CLI (`eval`, `gate`); `examples/extract_features.rs` feeds recipes the exact features.
 - `tools/datasets` — offline generators for committed datasets, and the builder of the real-text set that is never committed (`gen_secret_real_text.py`, its datasheet in `datasets/secret-real-text/`).
 - `scripts/prepush.sh` — the pre-push gate: CI's commands for what changed (hook: `make hooks`).

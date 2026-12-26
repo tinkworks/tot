@@ -1,11 +1,11 @@
-//! Text features: no input panics; a text is read or refused as not UTF-8, never anything else;
+//! Text features, in every version: no input panics; a text is read or refused as not UTF-8, never anything else;
 //! every term the tokenizer makes is one `text::fits` accepts in a vocabulary; and a model over the
 //! text's own terms scores it with a vector that is finite, non-negative, of norm 1, the same bits
 //! twice.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use tot_model::text::{MAX_TEXT, TAG, fits, terms};
+use tot_model::text::{MAX_TEXT, Version, fits, terms_of};
 use tot_model::{EvalError, Limits, Model as _, id_of, load};
 
 /// The most terms of the input that go into the model's vocabulary.
@@ -27,7 +27,14 @@ fn json(s: &str) -> String {
 }
 
 fuzz_target!(|input: &[u8]| {
-    let found = match terms(input) {
+    for version in Version::ALL {
+        check(*version, input);
+    }
+});
+
+fn check(version: Version, input: &[u8]) {
+    let tag = version.tag();
+    let found = match terms_of(version, input) {
         Ok(t) => t,
         Err(EvalError::NotUtf8 { .. }) => {
             assert!(input.len() > MAX_TEXT || std::str::from_utf8(input).is_err(), "refused UTF-8");
@@ -42,7 +49,7 @@ fuzz_target!(|input: &[u8]| {
     }
     let list = |v: &str| vec![v; names.len()].join(",");
     let text = format!(
-        r#"{{"format":2,"features":{},"input_precision":"f64","feature_names":[{}],"margin_threshold":0.0,"meta":{{"features":"{TAG}"}},"text":{{"idf":[{}]}},"model":{{"linear":{{"bias":0.0,"weights":[{}]}}}}}}"#,
+        r#"{{"format":2,"features":{},"input_precision":"f64","feature_names":[{}],"margin_threshold":0.0,"meta":{{"features":"{tag}"}},"text":{{"idf":[{}]}},"model":{{"linear":{{"bias":0.0,"weights":[{}]}}}}}}"#,
         names.len(),
         names.iter().map(|n| json(n)).collect::<Vec<_>>().join(","),
         list("1.5"),
@@ -61,4 +68,4 @@ fuzz_target!(|input: &[u8]| {
     let again = model.extract(input).expect("utf-8");
     assert!(x.values().iter().zip(again.values()).all(|(a, b)| a.to_bits() == b.to_bits()));
     assert!(model.decide(input).is_ok_and(|d| d.margin().is_finite()));
-});
+}

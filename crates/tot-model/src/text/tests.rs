@@ -24,7 +24,11 @@ fn loaded(text: &str) -> Result<LoadedModel, LoadError> {
 }
 
 pub(super) fn model(terms: &[&str], idf: &[f64], weights: &[f64]) -> TextModel {
-    fits(loaded(&text_model_json(terms, idf, weights, TAG, "f64")).expect("loads")).expect("fits")
+    model_of(Version::V1, terms, idf, weights)
+}
+
+pub(super) fn model_of(version: Version, terms: &[&str], idf: &[f64], weights: &[f64]) -> TextModel {
+    fits(loaded(&text_model_json(terms, idf, weights, version.tag(), "f64")).expect("loads")).expect("fits")
 }
 
 fn counts(text: &str) -> Vec<(String, u32)> {
@@ -303,4 +307,72 @@ fn the_spec_is_pinned() {
         assert!(list.is_sorted(), "{list:?}");
     }
     assert!(URL_STARTS.is_sorted());
+}
+
+fn has_v2(text: &str, term: &str) -> u32 {
+    terms_of(Version::V2, text.as_bytes()).expect("utf-8").counts().get(term).copied().unwrap_or(0)
+}
+
+/// What version 1 leaves apart, version 2 reads as one word: compatibility forms, any capital, and a
+/// letter with its mark apart or not.
+#[test]
+fn version_2_reads_compatibility_forms_and_capitals_as_the_plain_word() {
+    for (text, word) in [
+        ("ＦＲＥＥ", "w:free"),
+        ("\u{1d405}\u{1d42b}\u{1d41e}\u{1d41e}", "w:free"),
+        ("ⓕⓡⓔⓔ", "w:free"),
+        ("Été", "w:été"),
+        ("E\u{301}te\u{301}", "w:été"),
+        ("БЕСПЛАТНО", "w:бесплатно"),
+        ("Straße STRASSE", "w:strasse"),
+        ("ﬁx", "w:fix"),
+        ("e\u{200b}\u{301}", "w:é"),
+    ] {
+        assert!(has_v2(text, word) > 0, "{text}");
+        assert_eq!(has(text, word), u32::from(text.contains("STRASSE")), "version 1 is as it was: {text}");
+    }
+    assert_eq!(has_v2("Straße STRASSE", "w:strasse"), 2);
+}
+
+/// The rules after normalization see its result: a URL in fullwidth letters is a URL, and a
+/// compatibility form that holds a space separates words. A code fence is what Markdown reads as one.
+#[test]
+fn version_2_normalizes_before_urls_and_words_and_after_fences() {
+    let t = "ｈｔｔｐｓ：／／Ｗｗｗ．Shop．example／win";
+    assert_eq!((has_v2(t, URL_MARK), has_v2(t, "h:shop.example")), (1, 1));
+    assert_eq!(has(t, URL_MARK), 0);
+    assert_eq!((has_v2("a\u{a8}b", "w:a"), has_v2("a\u{a8}b", "w:\u{308}b")), (1, 1), "U+00A8 is a space and a mark");
+    assert_eq!((has_v2("｀｀｀", FENCE_MARK), has_v2("```\nＦree\n```", FENCE_MARK)), (0, 2));
+}
+
+#[test]
+fn a_version_2_model_reads_text_by_its_own_rules() {
+    let m = model_of(Version::V2, &["w:free"], &[1.0], &[2.0]);
+    assert_eq!(m.version(), Version::V2);
+    assert_eq!(m.evaluate("ＦＲＥＥ".as_bytes()).map(|d| d.margin), Ok(2.0));
+    let m = model(&["w:free"], &[1.0], &[2.0]);
+    assert_eq!(m.version(), Version::V1);
+    assert_eq!(m.evaluate("ＦＲＥＥ".as_bytes()).map(|d| d.margin), Err(EvalError::NoKnownTerms));
+}
+
+#[test]
+fn fits_refuses_a_term_version_2_cannot_give() {
+    let fit = |term: &str| fits(loaded(&text_model_json(&[term], &[1.0], &[1.0], TAG_V2, "f64")).expect("loads"));
+    for bad in ["w:Été", "w:ＦＲＥＥ", "w:e\u{301}", "c:ﬁx", "w:straße", "w:Free", "h:ｓhop.example"] {
+        assert!(matches!(fit(bad), Err(Unfit::Term { index: 0, .. })), "{bad:?}");
+    }
+    // An n-gram may start with the mark of the letter before it.
+    for good in ["w:été", "c:\u{308} a", "h:shop.example", "m:url", "m:code_fence"] {
+        assert!(fit(good).is_ok(), "{good:?}");
+    }
+}
+
+#[test]
+fn a_tag_names_its_version() {
+    for v in Version::ALL {
+        assert_eq!(Version::from_tag(v.tag()), Some(*v));
+    }
+    for other in ["", "tot-text-features-v2", "tot-text-features-v2+unicode-17.0"] {
+        assert_eq!(Version::from_tag(other), None, "{other}");
+    }
 }

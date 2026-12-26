@@ -16,6 +16,7 @@ const LANE_ROWS: &[&str] = &[
     "/w\tb3\t#4\t-\topus-lane\tmerged",
     "/w\tb4\t-\t\tclaude\tactive",
     "2026-11-02T10:00:00Z\tlane\tb5\t6\t.github/ci.yml,Cargo.toml\tsonnet\tdone",
+    "/w\tb5\t6\tCargo.toml\topus\tdone\t2026-11-02T10:00:00Z",
     "/w\tb6\tnone\tsrc/dup.rs,src/dup.rs\tsonnet-fix-pr3\tclosed",
     "/w\tb7\t9\tcrates/x/src/lib.rs\tlocal-opus\tpr-open",
     "/w\tb1\t1\tsrc/a.rs\tsonnet\tmerged",
@@ -70,7 +71,17 @@ fn every_row_written_reads_back_through_the_dataset_reader() {
         prop_assert_eq!(s.clean.checked_add(s.not_clean).and_then(|n| n.checked_add(s.unknown)), Some(s.rows));
         let lane_rows = |c: &Campaign| c.lanes.as_ref().map_or(0, |t| rows(&t.body).count());
         let lane_skips = built.skipped.iter().filter(|b| b.file.ends_with("lanes.tsv")).count();
-        prop_assert_eq!(lane_rows(&a).checked_add(lane_rows(&b)), s.rows.checked_add(lane_skips), "each lane row is written or skipped");
+        prop_assert_eq!(
+            lane_rows(&a).checked_add(lane_rows(&b)),
+            s.rows.checked_add(s.repeated).and_then(|n| n.checked_add(lane_skips)),
+            "each lane row is written, repeated by a later one or skipped"
+        );
+        let mut branches = BTreeSet::new();
+        let once = |c: &Campaign, seen: &mut BTreeSet<(String, String)>| {
+            let lanes = c.lanes.as_ref().map_or_else(Vec::new, |t| one_per_branch(parse_lanes(t, &mut Vec::new())).0);
+            lanes.into_iter().all(|l| seen.insert((c.repo.clone(), l.branch)))
+        };
+        prop_assert!(once(&a, &mut branches) && once(&b, &mut branches), "one lane per branch");
         // Writing the read-back examples again gives the same bytes: the output is canonical.
         let again: String = ds.examples().iter().map(|e| format!("{}\n", serde_json::to_string(e).expect("writes"))).collect();
         prop_assert_eq!(again, built.examples.clone());

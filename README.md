@@ -1,6 +1,7 @@
 # tot
 
-This or that: small, fast decision models in Rust that classify, score and detect. No LLMs.
+This or that: small, fast decision models in Rust that classify, score, detect and choose among given
+options. They never write free text.
 
 ## Status
 
@@ -13,16 +14,24 @@ parts. The plan is in the milestones and issues of this repository.
 
 tot is a runtime and an eval harness for small decision models. A model takes an input and answers
 a question with a label or a score: is this a secret, is this spam, is this request low quality.
-It runs on the CPU in Rust, with no Python at runtime.
+It runs on the CPU in Rust, with no Python at runtime. Training may use other tools until a Rust
+trainer covers it.
 
 Every decision can be explained: the features it saw, the score, and the threshold it was compared
-to. tot never generates text and never acts. It does not call or contain an LLM.
+to. A decision made with retrieval will also show the past decisions it used and their similarity.
+
+tot never writes free text as an answer and never acts. A small open language model may read the
+input, and only picks among given options or scores them
+([decision 0002](docs/decisions/0002-language-models.md)). None is built yet: every model tot has is
+linear or trees, and gives the same answer everywhere. A caller that wants no language model
+[names the kinds it allows](docs/model-format.md#asking-for-a-kind), and tot refuses any other.
 
 tot is the home of small decision models. Per the owner's decision in
 [#33](https://github.com/tinkworks/tot/issues/33), tot owns the secret-vs-not dataset and the small
 decision models trained on it: it ships each as a model file with its recipe (data, features,
-training settings) and its eval report. The first is the secret-or-not classifier, trained on
-tot's own dataset of fake secrets. Models for other uses are not covered by that decision.
+training settings) and its eval report. The first is the secret-or-not classifier, trained on made-up
+secrets and on harmless strings, made up and from public repositories. Models for other uses are not
+covered by that decision; the [decision models](docs/decision-models.md) are covered by decision 0002.
 
 erk uses the secret classifier: it loads the model file through tot's library and runs it, and does
 not retrain it. Host scanners call `tot_model::classify` ([docs/classifier-api.md](docs/classifier-api.md), runnable example `apps/tot/examples/classify.rs`). erk keeps its own end-to-end evals. Who sets thresholds is open
@@ -56,6 +65,9 @@ tot's own are ready.
 | `tot gate [dir]` | the eval regression gate: re-evaluate every model with a baseline and fail when a metric is worse than its baseline by more than its tolerance, or the threshold or dataset changed without a new baseline ([docs/evals.md](docs/evals.md#the-regression-gate)) |
 | `tot lanes --campaign <dir> --out <dir>` | a dataset of lane outcomes from orchestrate's lane and review records, made locally: one record per lane, labeled whether a lane on the cheaper model merged with no fix-first round ([docs/datasets.md](docs/datasets.md#lane-records)) |
 | `tot plan <policy> --level <level> --budget-ns <n>` | which checks to run for a trust level and a cost budget, with the reason for each; required checks are never skipped and an overrun is said ([docs/policy.md](docs/policy.md)) |
+| `tot score <model> [inputs]` | a model's decision on each input with the reasons for it, one JSON object per line in and out, for programs in any language ([docs/explanations.md](docs/explanations.md#tot-score)) |
+| `tot train <recipe> <dataset> --out <file>` | train a linear model over string, text or record features, or a tree model over string or record features, by a recipe file; the same recipe and dataset give the same model on every platform ([docs/training.md](docs/training.md)) |
+| `tot holdout <dataset> --by <column> --recipe <recipe>` | train by recipes on the older examples of a dataset and compare their answers on the newest, with a baseline ([docs/evals.md](docs/evals.md#the-time-split)) |
 
 ## Develop
 

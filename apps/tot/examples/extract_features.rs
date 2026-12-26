@@ -12,6 +12,9 @@
 //! docs/datasets.md). A row holds the example's id, label and `meta.source`, the dataset id and the
 //! feature values, never its `input` or context.
 //!
+//! `--features TAG` gives the features of an older version that a model may still read, such as
+//! `tot-string-features-v2`.
+//!
 //! ```bash
 //! cargo run -q -p tot --example extract_features -- --allow-real <dir outside the repository> > <file outside it>
 //! ```
@@ -20,7 +23,7 @@ use std::path::PathBuf;
 
 use anyhow::bail;
 use tot_core::dataset::{Limits, load, load_real};
-use tot_model::features::{Context, extract};
+use tot_model::features::{Context, TAG, extract, names_of};
 
 fn context(meta: &std::collections::BTreeMap<String, String>) -> Context<'_> {
     let get = |key: &str| meta.get(key).map_or(&[][..], |v| v.as_bytes());
@@ -30,28 +33,36 @@ fn context(meta: &std::collections::BTreeMap<String, String>) -> Context<'_> {
 fn main() -> anyhow::Result<()> {
     let mut allow_real = false;
     let mut dirs = Vec::new();
-    for arg in std::env::args().skip(1) {
+    let mut tag = TAG.to_owned();
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
         match arg.as_str() {
             "--allow-real" => allow_real = true,
-            flag if flag.starts_with("--") => bail!("unknown flag {flag}; usage: extract_features [--allow-real] [DATASET]"),
+            "--features" => tag = args.next().unwrap_or_default(),
+            flag if flag.starts_with("--") => {
+                bail!("unknown flag {flag}; usage: extract_features [--allow-real] [--features TAG] [DATASET]")
+            }
             _ => dirs.push(arg),
         }
     }
     if dirs.len() > 1 {
-        bail!("one dataset at a time; usage: extract_features [--allow-real] [DATASET]");
+        bail!("one dataset at a time; usage: extract_features [--allow-real] [--features TAG] [DATASET]");
     }
+    let Some(names) = names_of(&tag) else {
+        bail!("no version of the string features is called {tag:?}; usage: extract_features [--allow-real] [--features TAG] [DATASET]")
+    };
     let dir = PathBuf::from(dirs.pop().unwrap_or_else(|| "datasets/secret-vs-not".to_owned()));
     let ds = if allow_real { load_real(&dir, None, &Limits::default())? } else { load(&dir, None, &Limits::default())? };
     for ex in ds.examples() {
         let features = extract(ex.input.as_deref().unwrap_or_default().as_bytes(), &context(&ex.meta));
         let named: Vec<serde_json::Value> =
-            features.iter().map(|(name, value)| serde_json::json!({"name": name, "value": value})).collect();
+            features.iter().take(names.len()).map(|(name, value)| serde_json::json!({"name": name, "value": value})).collect();
         let row = serde_json::json!({
             "id": ex.id,
             "label": ex.label,
             "source": ex.meta.get("source"),
             "dataset": ds.id(),
-            "feature_tag": tot_model::features::TAG,
+            "feature_tag": tag,
             "features": named,
         });
         println!("{}", serde_json::to_string(&row)?);

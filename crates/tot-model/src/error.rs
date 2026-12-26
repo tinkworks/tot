@@ -1,6 +1,7 @@
 //! Why a model file was refused, and why an input could not be evaluated.
 
 use crate::file::{FORMAT, TEXT_FORMAT};
+use crate::model::Kind;
 
 /// Why a model file was refused. Loading returns one of these for any input; it never panics.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -28,6 +29,23 @@ pub enum LoadError {
     /// A pin that is not `sha256:` and 64 lowercase hex digits.
     #[error("model id {0:?} is not `sha256:` and 64 lowercase hex digits")]
     BadId(String),
+}
+
+/// A model is of another kind than the caller allows
+/// ([`LoadedModel::require_kind`](crate::LoadedModel::require_kind)).
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("the model is of kind {found}, and {}", only(allowed))]
+pub struct OtherKind {
+    pub found: Kind,
+    pub allowed: Vec<Kind>,
+}
+
+fn only(allowed: &[Kind]) -> String {
+    if allowed.is_empty() {
+        return "no kind is allowed".to_owned();
+    }
+    let names: Vec<String> = allowed.iter().map(Kind::to_string).collect();
+    format!("only {} is allowed", names.join(" or "))
 }
 
 /// Why an input could not be decided: the error type of [`Model`](crate::Model). Evaluation

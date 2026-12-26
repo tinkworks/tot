@@ -1,0 +1,88 @@
+{
+  "format": 1,
+  "name": "decisions-example",
+  "version": "1.0.0",
+  "description": "Synthetic questions from a coding assistant to its owner: did the owner take the recommended option? An example of the schema for docs, tests and evals; the answers follow a planted rule.",
+  "labels": [
+    "other",
+    "recommended"
+  ],
+  "provenance": {
+    "source": "tools/datasets/gen_decisions_example.py (no real question, repository or answer)",
+    "synthetic": true,
+    "license": "CC0-1.0",
+    "labeled_by": "generator",
+    "created": "2026-12-25"
+  },
+  "schema": {
+    "name": "decision",
+    "version": 1,
+    "fields": [
+      {
+        "name": "kind",
+        "type": "category",
+        "values": [
+          "merge",
+          "design",
+          "release",
+          "order",
+          "tests",
+          "scope",
+          "process",
+          "privacy",
+          "money",
+          "naming",
+          "other"
+        ],
+        "encoding": "one_hot",
+        "default": "other"
+      },
+      {
+        "name": "options",
+        "type": "number",
+        "default": 2.0
+      },
+      {
+        "name": "recommended",
+        "type": "category",
+        "values": [
+          "none",
+          "first",
+          "later"
+        ],
+        "encoding": "one_hot",
+        "default": "none"
+      },
+      {
+        "name": "position",
+        "type": "number",
+        "default": 0.0
+      },
+      {
+        "name": "text_bytes",
+        "type": "number",
+        "default": 0.0
+      },
+      {
+        "name": "hour",
+        "type": "number",
+        "default": 12.0
+      },
+      {
+        "name": "owner_only",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "name": "taken_rate",
+        "type": "number",
+        "default": 0.5
+      }
+    ]
+  },
+  "examples": {
+    "file": "examples.jsonl",
+    "count": 400,
+    "id": "sha256:44f247f948218781d1e35f34b5c9d6c4da5ad96e0511b11ca8c1d6d5fcfbb827"
+  }
+}

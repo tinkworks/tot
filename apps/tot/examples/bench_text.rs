@@ -5,6 +5,7 @@
 //! cargo build --release --locked -p tot --example bench_text
 //! target/release/examples/bench_text            # vocabulary of 20,000 terms
 //! target/release/examples/bench_text 32768      # the loader's largest
+//! target/release/examples/bench_text 20000 tot-text-features-v2+unicode-16.0   # another version
 //! ```
 //!
 //! No model is trained or shipped: the texts are made up from a fixed word list with a fixed
@@ -24,7 +25,8 @@ use std::collections::BTreeMap;
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
-use tot_model::text::{TAG, TextModel, fits, terms};
+use anyhow::Context as _;
+use tot_model::text::{TAG, TextModel, Version, fits, terms_of};
 use tot_model::{Limits, Model as _, id_of, load};
 
 const WORDS: &[&str] = &[
@@ -52,12 +54,12 @@ fn body(seed: &mut u64, len: usize) -> String {
     out
 }
 
-fn model(vocabulary: usize) -> anyhow::Result<TextModel> {
+fn model(vocabulary: usize, version: Version) -> anyhow::Result<TextModel> {
     let mut seed = 7_u64;
     let docs: Vec<String> = (0..400).map(|_| body(&mut seed, 2048)).collect();
     let mut df: BTreeMap<String, u32> = BTreeMap::new();
     for d in &docs {
-        for t in terms(d.as_bytes())?.counts().keys() {
+        for t in terms_of(version, d.as_bytes())?.counts().keys() {
             *df.entry(t.clone()).or_default() += 1;
         }
     }
@@ -73,8 +75,9 @@ fn model(vocabulary: usize) -> anyhow::Result<TextModel> {
     let idf: Vec<String> = vocab.iter().map(|(_, d)| format!("{:?}", ((1.0 + n) / (1.0 + f64::from(*d))).ln() + 1.0)).collect();
     let weights: Vec<String> = (0..vocabulary).map(|i| format!("{:?}", ((i % 13) as f64 - 6.0) / 10.0)).collect();
     let text = format!(
-        r#"{{"format":2,"features":{vocabulary},"input_precision":"f64","feature_names":[{}],"margin_threshold":0.0,"meta":{{"features":"{TAG}"}},"text":{{"idf":[{}]}},"model":{{"linear":{{"bias":0.0,"weights":[{}]}}}}}}"#,
+        r#"{{"format":2,"features":{vocabulary},"input_precision":"f64","feature_names":[{}],"margin_threshold":0.0,"meta":{{"features":"{}"}},"text":{{"idf":[{}]}},"model":{{"linear":{{"bias":0.0,"weights":[{}]}}}}}}"#,
         names.join(","),
+        version.tag(),
         idf.join(","),
         weights.join(",")
     );
@@ -84,7 +87,9 @@ fn model(vocabulary: usize) -> anyhow::Result<TextModel> {
 
 fn main() -> anyhow::Result<()> {
     let vocabulary: usize = std::env::args().nth(1).map_or(Ok(20_000), |a| a.parse())?;
-    let m = model(vocabulary)?;
+    let tag = std::env::args().nth(2).unwrap_or_else(|| TAG.to_owned());
+    let version = Version::from_tag(&tag).with_context(|| format!("{tag:?} is not a version of the text features"))?;
+    let m = model(vocabulary, version)?;
     let mut seed = 99_u64;
     let bodies: Vec<Vec<u8>> = (0..64)
         .map(|_| {
@@ -114,7 +119,7 @@ fn main() -> anyhow::Result<()> {
     let mean_len = bodies.iter().map(Vec::len).sum::<usize>() / bodies.len();
     let matched = bodies.iter().map(|b| m.extract(b).map(|x| x.matched())).sum::<Result<usize, _>>()? / bodies.len();
     println!(
-        "{{\"vocabulary\":{vocabulary},\"body_bytes\":{mean_len},\"matched_terms\":{matched},\"p50_ns\":{},\"p99_ns\":{},\"timed\":{timed}}}",
+        "{{\"features\":\"{tag}\",\"vocabulary\":{vocabulary},\"body_bytes\":{mean_len},\"matched_terms\":{matched},\"p50_ns\":{},\"p99_ns\":{},\"timed\":{timed}}}",
         pct(0.50),
         pct(0.99)
     );

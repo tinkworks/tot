@@ -108,35 +108,62 @@ non-hermetic build, and whether small nets are needed at all.
 
 ## The secret classifier
 
-`models/secret.json` (id `sha256:5c3eb4ea…`, docs/recipes/secret.md) on the 800-example
+`models/secret.json` (id `sha256:3438e87f…`, docs/recipes/secret.md) on the 800-example
 `datasets/secret-vs-not` version 1.1.0: `bench/secret/run.py` builds the release
 `bench_secret` example and runs five warm rounds (per-decision latency measured on each call,
 throughput over the same 20,000 decisions, peak RSS under `/usr/bin/time -l`), five rounds
 through the host-facing `Classifier::classify(candidate, context)` API
 (docs/classifier-api.md), and five cold starts (the whole process: launch, load the model, one
 decision, print, exit). The S1 warm per-decision path is `StringModel::decide` on a prepared
-`Candidate`: feature extraction plus the linear model decision; S3 adds the erk-seam context
-mapping and candidate copy. Values are medians over 5 runs, with the range; load is the
-1-minute load average during the rounds. On a shared machine (load 4.8–6.6 here, run alone) latency
-numbers are upper-leaning. Version 1.1.0 of the dataset added values of 256 bytes to 4 KiB
-(#108), and extraction costs about 8 ns a byte, so p99 and throughput over the dataset moved from
-5.54 µs and 402 k/s (2026-12-16, version 1.0.0) to the values below; a decision on a value of a
-given length costs what it did.
+`Candidate`: feature extraction plus the model's decision; S3 adds the erk-seam context
+mapping. Values are medians over 5 runs, with the range; load is the
+1-minute load average during the rounds. On a shared machine (load 108 to 172, the
+cores all busy) latency numbers are upper-leaning, the cold start and the throughput most.
+
+Since 2026-12-25 the model is 100 trees. The linear model before it, in turn with trees of the same number and depth on the same
+build, three rounds at load about 54: p50 1.42 µs and 5.00 µs, p99 14 µs and 19 µs
+(medians), so the trees cost about 3.6 µs a decision, with the path each one took.
+
+Version 3 of the features (2026-12-26) reads the value's words and parts in one more pass. Version 2's model and build in
+turn with version 3's, five rounds at load about 40: p50 5.17 µs and 5.29 µs, p99 19 µs and 29 µs (medians). The p99 is
+of values up to 4 KiB; erk's are at most 512 bytes.
+
+Version 4 (2026-12-26) cuts the letters of the value into tokens. Version 3's model and build in turn with version 4's, five
+rounds, load 45 at the end: p50 5.25 µs and 5.88 µs, p99 27 µs and 30 µs (medians). Values of 512 letters, the slowest there are for it:
+p50 7.0 µs and 14.6 µs, p99 19 µs and 41 µs. The first 256 bytes are cut: with 512 that p99 was 122 µs, at load 60.
+
+The same day, before that, the features began to read the value once for every count and to look a word up
+in one table. Old and new builds of the S3 path with the linear model in turn, five rounds at load 22: p50
+3.71 µs and 1.42 µs, p99 82 µs and 12 µs, 66 k/s and 381 k/s (medians). The long values gain most, which are
+the p99 and most of the throughput: version 1.1.0 of the dataset added values of 256 bytes to 4 KiB (#108).
 
 | Row | Measure | Value | p99 | 1 row a call | Peak RSS | Runs (range) | Load | Date | Machine | Command |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| S1 | `secret.json`: p50 latency of one decision (features + linear model, warm) | 3.17 µs | 76 µs | 94 k/s (92 k/s–94 k/s) | 6.3 MiB | 5 (3.17 µs–3.21 µs) | 4.8–6.6 | 2026-12-21 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
-| S2 | `secret.json`: cold start (process launch, model load, one decision) | 2.66 ms | — | — | 2.0 MiB | 5 (2.42 ms–2.74 ms) | 4.8–6.6 | 2026-12-21 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
-| S3 | `secret.json`: p50 latency of `classify(candidate, context)` (erk seam: context map + features + linear model, warm) | 3.46 µs | 77 µs | 92 k/s (91 k/s–93 k/s) | 6.6 MiB | 5 (3.42 µs–3.54 µs) | 4.8–6.4 | 2026-12-21 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
+| S1 | `secret.json`: p50 latency of one decision (features + trees, warm) | 5.96 µs | 32 µs | 65 k/s (31 k/s–85 k/s) | 6.9 MiB | 5 (5.92 µs–6.21 µs) | 128.1–171.5 | 2026-12-26 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
+| S2 | `secret.json`: cold start (process launch, model load, one decision) | 13.53 ms | — | — | 2.7 MiB | 5 (7.87 ms–33.34 ms) | 108.0–151.6 | 2026-12-26 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
+| S3 | `secret.json`: p50 latency of `classify(candidate, context)` (erk seam: context map + features + trees, warm) | 6.62 µs | 33 µs | 61 k/s (41 k/s–94 k/s) | 6.9 MiB | 5 (6.17 µs–6.88 µs) | 114.3–157.9 | 2026-12-26 | `m3max-shared` | `python3 -I bench/secret/run.py 5` |
 
-A regression in S1 fails CI: `secret_model_decision_latency_stays_within_the_published_tolerance`
-in `apps/tot/tests/e2e.rs` measures 20,000 warm decisions in the unoptimized test profile and
-requires p50 under 250 µs and throughput at least 1.5 k/s (4 k/s until the dataset's long values,
-#108). That is deliberately loose against the published release row S1 (about 6x to 7x the local
-debug measurement of 41 µs and 10 k/s, and 60x to 80x the release number) so
-shared CI runners do not flake, while a 10x regression still fails; the tolerance is stated in
-the test. S3 is the same decision path plus the library-adapter mapping and is reported for
-#12; it is expected to stay in the low-microsecond range with S1.
+### What catches a slowdown
+
+Two checks, one coarse and one fine:
+
+- **A slowdown of about 6x or more fails CI.**
+  `secret_model_decision_latency_stays_within_the_published_tolerance` in `apps/tot/tests/e2e.rs`
+  measures 20,000 warm decisions in the unoptimized test profile and requires p50 under 250 µs and
+  throughput at least 3 k/s. That is about 6x the local debug measurement of 42 µs and 18 k/s, and
+  about 50x the release row S1, so shared CI runners do not flake. It compares with fixed numbers,
+  not with main, so a smaller slowdown passes.
+- **A smaller one is reported, and fails nothing.** On a pull request, `scripts/ci/secret-speed.sh`
+  (a step of the `eval` job) builds the release `bench_secret` of the merge and of main and runs each
+  eight times, in turn on one runner. `perf-report compare` then says for the p50, the p99, the
+  throughput and the allocations per decision whether the change is FASTER, SLOWER, no real
+  difference or can't tell. It names a difference of 2% or more that is also larger than main's own
+  noise, and says CAN'T TELL when the noise could hide one of more than 5%. Allocations are a count over one pass of the
+  dataset: they don't move with the machine. The answer is in the run's summary, with the machine and
+  the date. Run it by hand with `scripts/ci/secret-speed.sh origin/main`.
+
+S3 is the same decision path as S1 plus the library-adapter mapping and is reported for #12; it is
+expected to stay in the low-microsecond range with S1. Neither check runs it.
 
 ## Text features
 
@@ -145,14 +172,29 @@ One decision of a text model ([features.md](features.md#text)) on a made-up body
 and the linear model with its explanation, warm. `bench_text` builds a vocabulary of the most
 common terms over 400 made-up bodies (fixed seed; no model is trained or shipped), padded to the
 size asked for; a body matches 1,829 of its terms. Each run times 5,000 decisions after a 300 ms
-warm-up; values are medians over 5 runs, with the range of their p50s. The time is mostly the hash
+warm-up; values are medians over 5 runs, with the range of their p50s. The time is mostly the
 lookup of each of the body's about 6,500 n-grams and words, so it grows with the body's length, and
-the vocabulary's size adds the dense pass over every feature.
+the vocabulary's size adds the dense pass over every feature. On the same machine, in turn with
+these runs, the version before (a `HashMap` keyed by each term's text) took 199 µs, p99 280 µs, for X1
+and 221 µs, p99 308 µs, for X2.
 
 | Row | Measure | Value | p99 | Runs (range) | Load | Date | Machine | Command |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| X1 | p50 latency of one decision, 2 KiB body, vocabulary of 20,000 terms | 522 µs | 590 µs | 5 (515 µs–525 µs) | 1.5–1.7 | 2026-12-22 | `hive-vm` | `cargo build --release --locked -p tot --example bench_text && target/release/examples/bench_text` |
-| X2 | p50 latency of one decision, 2 KiB body, vocabulary of 32,768 terms (the loader's largest) | 616 µs | 740 µs | 5 (609 µs–635 µs) | 1.1 | 2026-12-22 | `hive-vm` | as X1, `bench_text 32768` |
+| X1 | p50 latency of one decision, 2 KiB body, vocabulary of 20,000 terms | 103 µs | 149 µs | 5 (100 µs–103 µs) | 24–32 | 2026-12-25 | `m3max-shared` | `cargo build --release --locked -p tot --example bench_text && target/release/examples/bench_text` |
+| X2 | p50 latency of one decision, 2 KiB body, vocabulary of 32,768 terms (the loader's largest) | 129 µs | 193 µs | 5 (128 µs–131 µs) | 24–32 | 2026-12-25 | `m3max-shared` | as X1, `bench_text 32768` |
+| X3 | As X1 in version 2 of the features (NFKC and case folding); X1 in turn with it on this machine took 170 µs (168 µs–170 µs) | 248 µs | 383 µs | 5 (245 µs–255 µs) | 1.7–2.1 | 2026-12-25 | `cloud-vm-4-16g` | as X1, `bench_text 20000 tot-text-features-v2+unicode-16.0` |
+
+## Training
+
+`tot train` ([training.md](training.md)) from start to exit: reading the dataset, the features, the fit,
+and checking and writing the model. T1 fits 54 features on 800 examples in 1,068 steps, T2 16,484 on 400
+in 189, and T3 100 trees of depth 3 on the examples of T1. Values are medians over 5 runs, after one that isn't counted.
+
+| Row | Measure | Value | Runs (range) | Load | Date | Machine | Command |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T1 | `tot train` on string features, wall time | 137 ms | 5 (113 ms–152 ms) | 21–22 | 2026-12-25 | `m3max-shared` | `cargo build --release --locked -p tot && time target/release/tot train models/recipes/secret.json datasets/secret-vs-not --out /tmp/model.json` |
+| T2 | `tot train` on text features, wall time | 240 ms | 5 (235 ms–251 ms) | 21–22 | 2026-12-25 | `m3max-shared` | as T1, `models/recipes/text.example.json datasets/moderation` |
+| T3 | `tot train` of trees on string features, wall time | 67 ms | 5 (66 ms–73 ms) | 49 | 2026-12-25 | `m3max-shared` | as T1, `models/recipes/secret-trees.json datasets/secret-vs-not` |
 
 ## What a check costs
 
@@ -166,8 +208,8 @@ five rounds, median of each round's p50. The VM is a shared cloud machine, not a
 | K1 | `secret.json`: p50 latency of one decision (features + linear model, warm) | 7.54 µs | 21.7 µs | 115 k/s (113 k/s–119 k/s) | 5 (7.48 µs–7.79 µs) | 2026-12-20 | `hive-vm` | `cargo build --release -p tot --example bench_secret`, then `target/release/examples/bench_secret models/secret.json datasets/secret-vs-not` five times |
 | K2 | `secret.json`: p50 latency of `classify(candidate, context)` (the host seam, warm); the `cost_ns` of `secret` in `models/policy.example.json` | 7.28 µs | 23.5 µs | 125 k/s (122 k/s–128 k/s) | 5 (6.94 µs–7.34 µs) | 2026-12-20 | `hive-vm` | as K1, with `--classify` |
 
-K1 and K2 are about three times S1 and S3: a different machine (a 2.2 GHz Xeon against an M3 Max),
-not a regression. A policy carries the cost of the machine it will run on; these are this VM's.
+K1 and K2 are from a different machine (a 2.2 GHz Xeon against an M3 Max) and from before the changes of
+2026-12-25 above, with the linear model, so they don't compare with S1 and S3. A policy carries the cost of the machine it will run on; these are this VM's.
 The moderation and trust models do not exist yet, so they have no row
 ([benchmarks-pending.md](benchmarks-pending.md)).
 ## Property and model tests
@@ -236,6 +278,7 @@ named, at seed 20261220.
 | D17 | The trace keeps a path's `..`: `parse_never_panics_and_keeps_only_repository_paths` (before its generator started in a test's read: not found in 10,000) | 3,000 | 5 seeds (3–3,000) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D17 "1 2 3 4 5"` |
 | D18 | The reads scan keeps a `..` that climbs out: `scan_never_panics_and_stays_inside` (before its generator started in a read: 10,000) | 300 | 5 seeds (3–300) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D18 "1 2 3 4 5"` |
 | D19 | `terms` and `extract` read one byte past the text cap: `text::props::bytes_past_the_cap_are_not_read` | 3 | 5 seeds (3–3) | 2026-12-25 | `cloud-vm-4-16g` | `scripts/ci/props-bugs.sh cases D19 "1 2 3 4 5"` |
+| D20 | An n-gram's key holds the bytes after it too: `text::props::assembled_texts_give_valid_terms_and_unit_vectors` | 3 | 5 seeds (3–3) | 2026-12-25 | `m3max-shared` | `scripts/ci/props-bugs.sh cases D20 "1 2 3 4 5"` |
 
 A step is the first at which the test failed, so a "3" is three cases or fewer. A `.cover()` test
 (the circuit breaker's) failed at 3 cases on seed 3 for lack of coverage, with no bug in the code;

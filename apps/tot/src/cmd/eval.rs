@@ -24,7 +24,7 @@ use tot_model::Model as _;
 use tot_model::features::{self, Candidate, Context, StringModel};
 use tot_model::metrics::file::{self as report_file, BASELINE_FILE, FileError, REPORT_FILE, ReportFile};
 use tot_model::metrics::{self, Config, Costs, Report, Row};
-use tot_model::record::RecordModel;
+use tot_model::record::{Record, RecordModel, Schema};
 use tot_model::text::{self, TextModel};
 
 /// The `meta` keys read as the candidate's context, in `Context` field order.
@@ -102,7 +102,7 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     if !ds.manifest().provenance.synthetic {
         refuse_for_real(&a)?;
     }
-    let model = load_model(&a.model, &ds)?;
+    let model = load_model(&a.model, ds.manifest().schema.as_ref())?;
     let threshold = a.threshold.unwrap_or_else(|| model.model().margin_threshold());
     let mut config = Config::new(model.model().id().as_str(), ds.id(), a.positive, threshold).with_slices(a.slices);
     if let (Some(fp), Some(fn_)) = (a.fp_cost, a.fn_cost) {
@@ -126,13 +126,19 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Refuses to slice a dataset that is not synthetic by a context key.
+pub(crate) fn refuse_context_slices(slices: &[String]) -> anyhow::Result<()> {
+    if let Some(key) = slices.iter().find(|s| CONTEXT_KEYS.contains(&s.as_str())) {
+        bail!("--slice {key}: a context key's values are the examples' text, which is not printed for a dataset that is not synthetic");
+    }
+    Ok(())
+}
+
 /// What `--allow-real` doesn't allow with a dataset that is not synthetic: a context key's values
 /// are an example's text, and a saved report, written next to the model, would name data from
 /// outside the repository in a file inside one.
 fn refuse_for_real(a: &Args) -> anyhow::Result<()> {
-    if let Some(key) = a.slices.iter().find(|s| CONTEXT_KEYS.contains(&s.as_str())) {
-        bail!("--slice {key}: a context key's values are the examples' text, which is not printed for a dataset that is not synthetic");
-    }
+    refuse_context_slices(&a.slices)?;
     if a.save || a.accept {
         bail!("--save and --accept are refused for a dataset that is not synthetic: write the report with --out, outside the repository");
     }
@@ -328,39 +334,55 @@ impl Fitted {
         }
     }
 
+    /// The decision on `input`, with the context keys of `meta` for a string model, or on `record` for a
+    /// record model.
+    pub(crate) fn decide(
+        &self,
+        input: &str,
+        meta: &BTreeMap<String, String>,
+        record: Option<&Record>,
+    ) -> Result<tot_model::Decision, tot_model::EvalError> {
+        match self {
+            Fitted::String(m) => m.decide(&Candidate::new(input.as_bytes(), &context(meta))),
+            Fitted::Text(m) => m.decide(input.as_bytes()),
+            Fitted::Record(m) => m.decide(record.unwrap_or(&Record::new())),
+        }
+    }
+
     /// The margin for one example: its `input`, with its context for a string model, or its
     /// `record`. A text that a text model refuses is an error: it has no margin to report.
-    fn margin(&self, ex: &dataset::Example) -> anyhow::Result<f64> {
-        let decision = match self {
-            Fitted::String(m) => m.decide(&Candidate::new(ex.input.as_deref().unwrap_or_default().as_bytes(), &context(&ex.meta))),
-            Fitted::Text(m) => m.decide(ex.input.as_deref().unwrap_or_default().as_bytes()),
-            Fitted::Record(m) => m.decide(ex.record.as_ref().unwrap_or(&tot_model::record::Record::new())),
-        };
-        Ok(decision?.margin())
+    pub(crate) fn margin(&self, ex: &dataset::Example) -> anyhow::Result<f64> {
+        Ok(self.decide(ex.input.as_deref().unwrap_or_default(), &ex.meta, ex.record.as_ref())?.margin())
     }
 }
 
 /// Reads `path` (at most one byte past the format's size limit), pins it to its own id and checks
-/// that it reads what `ds` holds: tot's string features, or its text features if the model's `meta`
-/// names them, or the dataset's record schema.
-pub(crate) fn load_model(path: &Path, ds: &dataset::Dataset) -> anyhow::Result<Fitted> {
+/// what it reads: records of `schema` if there is one, or else tot's string features, or its text
+/// features if the model's `meta` names them.
+pub(crate) fn load_model(path: &Path, schema: Option<&Schema>) -> anyhow::Result<Fitted> {
     let limits = tot_model::Limits::default();
     let file = std::fs::File::open(path).with_context(|| format!("model {}", path.display()))?;
     let cap = u64::try_from(limits.max_bytes).unwrap_or(u64::MAX).saturating_add(1);
     let mut bytes = Vec::new();
     file.take(cap).read_to_end(&mut bytes).with_context(|| format!("model {}", path.display()))?;
-    let id = tot_model::id_of(&bytes, &limits).with_context(|| format!("model {}", path.display()))?;
-    let loaded = tot_model::load(&bytes, &id, &limits).with_context(|| format!("model {}", path.display()))?;
-    match &ds.manifest().schema {
-        None if loaded.meta().get(text::META_KEY).is_some_and(|t| t == text::TAG) => text::fits(loaded)
-            .map(Fitted::Text)
-            .with_context(|| format!("model {} does not read tot's text features ({})", path.display(), text::TAG)),
+    model_from(&bytes, &format!("model {}", path.display()), schema)
+}
+
+/// The model in `bytes`, called `name` in errors, pinned and checked as [`load_model`] does.
+pub(crate) fn model_from(bytes: &[u8], name: &str, schema: Option<&Schema>) -> anyhow::Result<Fitted> {
+    let limits = tot_model::Limits::default();
+    let id = tot_model::id_of(bytes, &limits).with_context(|| name.to_owned())?;
+    let loaded = tot_model::load(bytes, &id, &limits).with_context(|| name.to_owned())?;
+    match schema {
+        None if loaded.meta().get(text::META_KEY).is_some_and(|t| text::Version::from_tag(t).is_some()) => {
+            text::fits(loaded).map(Fitted::Text).with_context(|| format!("{name} does not read tot's text features"))
+        }
         None => features::fits(loaded)
             .map(Fitted::String)
-            .with_context(|| format!("model {} does not read tot's string features ({})", path.display(), features::TAG)),
+            .with_context(|| format!("{name} does not read tot's string features ({})", features::TAG)),
         Some(schema) => tot_model::record::fits(loaded, schema)
             .map(Fitted::Record)
-            .with_context(|| format!("model {} does not read the dataset's records ({})", path.display(), schema.tag())),
+            .with_context(|| format!("{name} does not read the dataset's records ({})", schema.tag())),
     }
 }
 
@@ -381,14 +403,19 @@ pub(crate) fn load_dataset(path: &Path, allow_real: bool) -> anyhow::Result<data
 }
 
 /// The candidate's context from an example's `meta`: each reserved key, empty when missing.
-fn context(meta: &BTreeMap<String, String>) -> Context<'_> {
+pub(crate) fn context(meta: &BTreeMap<String, String>) -> Context<'_> {
     let get = |key: &str| meta.get(key).map_or(&[][..], |v| v.as_bytes());
     Context::new().name(get(CONTEXT_KEYS[0])).prefix(get(CONTEXT_KEYS[1])).path(get(CONTEXT_KEYS[2])).surrounding(get(CONTEXT_KEYS[3]))
 }
 
+/// What an error calls the example on `line`: its id or, in a dataset that is not synthetic, its line,
+/// as an id there may hold what the example does.
+pub(crate) fn name_of(ds: &dataset::Dataset, line: usize, ex: &dataset::Example) -> String {
+    if ds.manifest().provenance.synthetic { format!("example {:?}", ex.id) } else { format!("dataset line {line}") }
+}
+
 /// Scores every example and reports the metrics. Refuses a positive label the dataset does not
-/// have. An example that can't be scored is named by its id or, in a dataset that is not synthetic,
-/// by its line: an id there may hold what the example does.
+/// have. An example that can't be scored is named ([`name_of`]).
 pub(crate) fn evaluate(model: &Fitted, ds: &dataset::Dataset, config: &Config) -> anyhow::Result<Report> {
     let labels = &ds.manifest().labels;
     if !labels.contains(&config.positive) {
@@ -397,10 +424,7 @@ pub(crate) fn evaluate(model: &Fitted, ds: &dataset::Dataset, config: &Config) -
     let mut margins = Vec::with_capacity(ds.examples().len());
     // An example's line is its position: a loaded dataset has one example per line, none blank.
     for (line, ex) in (1_usize..).zip(ds.examples()) {
-        let margin = model.margin(ex).with_context(|| {
-            if ds.manifest().provenance.synthetic { format!("example {:?}", ex.id) } else { format!("dataset line {line}") }
-        });
-        margins.push(margin?);
+        margins.push(model.margin(ex).with_context(|| name_of(ds, line, ex))?);
     }
     let rows: Vec<Row<'_>> = ds.examples().iter().zip(&margins).map(|(ex, m)| Row::new(*m, &ex.label, &ex.meta)).collect();
     Ok(metrics::report(&rows, config)?)

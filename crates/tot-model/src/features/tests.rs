@@ -18,7 +18,7 @@ fn on(x: &Features, start: &str) -> Vec<&'static str> {
 }
 
 /// The SHA-256 of [`spec`].
-const SPEC_SHA256: &str = "27a0fb40b1510ea9efcefed35f3d1b5a07c5eb16f5ec35f9ff1168385a516284";
+const SPEC_SHA256: &str = "5e6490e525a64ab007b32af42cba436afa02e61c6dcc467c9e8be13926717aaa";
 
 /// The word, file and prefix lists, by name.
 fn lists() -> [(&'static str, &'static [&'static str]); 21] {
@@ -56,6 +56,9 @@ fn spec() -> String {
     for n in NAMES {
         out.push_str(&format!("name {n}\n"));
     }
+    for (tag, count) in TAGS {
+        out.push_str(&format!("reads {tag} {count}\n"));
+    }
     for (k, v) in [
         ("max_value", MAX_VALUE),
         ("max_name", MAX_NAME),
@@ -68,6 +71,11 @@ fn spec() -> String {
         ("base64_symbols", BASE64_SYMBOLS),
         ("base64_max_pad", BASE64_MAX_PAD),
         ("jwt_min_payload", JWT_MIN_PAYLOAD),
+        ("word_min", WORD_MIN),
+        ("word_max_consonants", WORD_MAX_CONSONANTS),
+        ("max_tokenized", MAX_TOKENIZED),
+        ("max_letter_run", MAX_LETTER_RUN),
+        ("max_token", letters::MAX_TOKEN),
     ] {
         out.push_str(&format!("{k} {v}\n"));
     }
@@ -76,8 +84,12 @@ fn spec() -> String {
             out.push_str(&format!("{k} {e:?}\n"));
         }
     }
+    out.push_str(&format!("letter_tokens {}\n", sha256(letters::LIST)));
     for (p, least) in SHAPED_PREFIXES {
         out.push_str(&format!("shaped_prefix {p:?} {least}\n"));
+    }
+    for (name, size) in DIGESTS {
+        out.push_str(&format!("digest {name:?} {size}\n"));
     }
     for (k, bytes) in [
         ("base64_extra", BASE64_EXTRA),
@@ -89,22 +101,30 @@ fn spec() -> String {
         ("pem_begin", PEM_BEGIN),
         ("pem_end", PEM_END),
         ("pem_private", PEM_PRIVATE),
+        ("diff_marks", DIFF_MARKS),
+        ("word_vowels", WORD_VOWELS),
+        ("separators", SEPARATORS),
+        ("part_ends", PART_ENDS),
+        ("digest_joints", DIGEST_JOINTS),
+        ("digest_gap", DIGEST_GAP),
+        ("url_start", URL_START),
+        ("url_ends", URL_ENDS),
     ] {
         out.push_str(&format!("{k} \"{}\"\n", bytes.escape_ascii()));
     }
     out
 }
 
-/// The SHA-256 of [`spec`], as hex.
-fn spec_sha256() -> String {
-    digest::digest(&digest::SHA256, spec().as_bytes()).as_ref().iter().map(|b| format!("{b:02x}")).collect()
+/// The SHA-256 of `text`, as hex.
+fn sha256(text: &str) -> String {
+    digest::digest(&digest::SHA256, text.as_bytes()).as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// A model trained on these features reads each value with the meaning the lists, caps,
 /// alphabets and thresholds gave it, so changing any of them, not only a name, is a new version.
 #[test]
 fn the_spec_is_pinned() {
-    let got = spec_sha256();
+    let got = sha256(&spec());
     assert_eq!(
         got,
         SPEC_SHA256,
@@ -119,7 +139,7 @@ fn the_spec_is_pinned() {
 #[test]
 #[ignore = "prints SPEC_SHA256 for a deliberate change; see the_spec_is_pinned"]
 fn print_the_spec_sha256() {
-    println!("{}", spec_sha256());
+    println!("{}", sha256(&spec()));
 }
 
 #[test]
@@ -348,6 +368,12 @@ fn names_split_into_words() {
         ("token_count", [1.0, 0.0, 0.0, 0.0]),
         ("token_limit", [1.0, 0.0, 0.0, 0.0]),
         ("token_ttl_seconds", [1.0, 0.0, 0.0, 0.0]),
+        // The neighbor is compared without its trailing digits.
+        ("max2_tokens", [1.0, 0.0, 0.0, 0.0]),
+        ("token_ttl2", [1.0, 0.0, 0.0, 0.0]),
+        // The longest word that a run-together secret starts with, and the longest it ends with.
+        ("authorizationtoken", [1.0, 1.0, 0.0, 0.0]),
+        ("apiauthorization", [1.0, 1.0, 0.0, 0.0]),
         // The exclusion is the exact neighboring word, not a word starting with it.
         ("maximum_token", [1.0, 1.0, 0.0, 0.0]),
         ("api_token", [1.0, 1.0, 0.0, 0.0]),
@@ -569,6 +595,143 @@ fn fits_needs_the_names_in_order_and_the_tag() {
         "names out of order"
     );
     assert_eq!(fits(load(body(&NAMES[1..], &tagged))), Err(Unfit::Count { expected: NAMES.len(), got: NAMES.len() - 1 }), "one short");
+
+    // A model of an older version reads the start of the vector, and nothing after it.
+    for (old, count) in [("tot-string-features-v2", 54), ("tot-string-features-v3", 60)] {
+        let tagged = format!(r#""meta":{{"{META_KEY}":"{old}"}},"#);
+        let names = names_of(old).expect("still read");
+        let m = fits(load(body(names, &tagged))).expect("fits");
+        assert_eq!((m.model().features(), m.margin(&extract(b"value", &ctx))), (count, Ok(0.0)));
+        assert_eq!(fits(load(body(NAMES, &tagged))), Err(Unfit::Count { expected: count, got: NAMES.len() }), "version 4's names");
+    }
+    assert_eq!((names_of(TAG), names_of("tot-string-features-v1")), (Some(NAMES), None));
+}
+
+#[test]
+fn words_and_parts_of_a_value() {
+    for (value, want) in [
+        ("", [0.0, 0.0, 0.0, 0.0]),
+        ("src/main_test.rs", [8.0 / 16.0, 4.0, 4.0 / 16.0, 3.0 / 16.0]),
+        // The mark of a diff's line is not part of the value.
+        ("-src/main_test.rs", [8.0 / 16.0, 4.0, 4.0 / 16.0, 3.0 / 16.0]),
+        ("fooBarBaz", [1.0, 3.0, 1.0, 0.0]),
+        // Too short, no vowel, five consonants in a row, and cut by a digit.
+        ("ab.xkcd.abcdfgh.to2go", [0.0, 0.0, 7.0 / 21.0, 3.0 / 21.0]),
+        // Four consonants in a row are a word's.
+        ("length", [1.0, 6.0, 1.0, 0.0]),
+    ] {
+        let x = f(value.as_bytes(), &Context::new());
+        let got = ["value_word_ratio", "value_word_longest", "value_part_longest_ratio", "value_separator_ratio"].map(|n| get(&x, n));
+        assert_eq!(got, want, "{value:?}");
+    }
+}
+
+#[test]
+fn letters_of_words_make_few_tokens() {
+    for (value, letters, tokens) in [
+        ("", 0, 0),
+        ("0123-456", 0, 0),
+        ("the", 3, 1),
+        // The mark of a diff's line and the digits are no letters, and a token ends at them.
+        ("+the7the", 6, 2),
+        ("th3e", 3, 2),
+        // `get`, `Element` in two, `N`, `ame`: nothing cuts at a case change, but few tokens go over one.
+        ("getElementName", 14, 5),
+        // `G`, `ET`, `E`, `LE`, `ME`, `NT`, `N`, `A`, `ME`.
+        ("GETELEMENTNAME", 14, 9),
+        ("qXzKwVjJ", 8, 8),
+        // A run is cut at 32 letters, in the middle of a word here.
+        (&["the"; 11].concat(), 33, 12),
+    ] {
+        let got = get(&f(value.as_bytes(), &Context::new()), "value_letters_per_token");
+        assert_eq!(got, ratio(letters, tokens), "{value:?}");
+    }
+    // Letters past the cap aren't read.
+    let long = ["the "; MAX_TOKENIZED / 4].concat() + "qXzKwVjJ";
+    assert_eq!(get(&f(long.as_bytes(), &Context::new()), "value_letters_per_token"), 3.0);
+}
+
+/// Names and words make fewer tokens than any of 2,000 random strings of their lengths does.
+#[test]
+fn random_letters_make_more_tokens_than_words() {
+    let per_token = |v: &[u8]| get(&f(v, &Context::new()), "value_letters_per_token");
+    let words = ["max_connections_per_host", "org.example.internal.ConfigLoader", "requestTimeoutMilliseconds"];
+    let least = words.iter().map(|w| per_token(w.as_bytes())).fold(f64::INFINITY, f64::min);
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes: Vec<u8> = (0..1500u32)
+        .flat_map(|i| digest::digest(&digest::SHA512, &i.to_le_bytes()).as_ref().to_vec())
+        .map(|b| alphabet[usize::from(b & 63)])
+        .collect();
+    let short = bytes.as_chunks::<24>().0.iter().take(2000).map(|v| per_token(v));
+    let long = bytes.as_chunks::<33>().0.iter().take(2000).map(|v| per_token(v));
+    let most = short.chain(long).fold(0.0, f64::max);
+    assert!(most < least, "{most} is not under {least}");
+}
+
+#[test]
+fn a_url_may_hold_a_password() {
+    for (prefix, value, want) in [
+        ("", "postgres://user:pw@host/db", 1.0),
+        ("", "+redis://:pw@host", 1.0),
+        ("", "url=https://user:p@w@host?x", 1.0),
+        ("", "https://host/a:b@c", 0.0),
+        ("", "https://host:80/x@y", 0.0),
+        ("", "https://user@host", 0.0),
+        ("", "https://user:@host", 0.0),
+        ("", "git@host:user/repo", 0.0),
+        ("", "://", 0.0),
+        ("", "", 0.0),
+        // The value is the password.
+        ("url: postgres://user:", "pw", 1.0),
+        ("see https://host/ and redis://:", "8pw", 1.0),
+        ("url: postgres://user:", "p/w", 1.0),
+        ("http://localhost:", "8080/some/path", 0.0),
+        ("http://localhost:", "8080", 0.0),
+        ("http://localhost:", "", 0.0),
+        ("http://host/a:", "pw", 0.0),
+        ("https://user:pw@host:", "pw", 0.0),
+        ("http://host: ", "pw", 0.0),
+        ("key: ", "pw", 0.0),
+    ] {
+        assert_eq!(
+            get(&f(value.as_bytes(), &Context::new().prefix(prefix.as_bytes())), "value_url_password"),
+            want,
+            "{prefix:?} {value:?}"
+        );
+    }
+}
+
+#[test]
+fn a_digest_is_named_and_as_long_as_its_name_says() {
+    let named = |prefix: &str, value: &str| get(&f(value.as_bytes(), &Context::new().prefix(prefix.as_bytes())), "value_named_digest");
+    let (hex, padded, bare) = ("0f".repeat(32), format!("{}=", "aB3".repeat(14) + "x"), "aB3".repeat(14) + "x");
+    for (prefix, value) in [
+        ("sha256: ", hex.clone()),
+        ("  \"sha256\": \"", padded.clone()),
+        ("x-SHA-256=", bare.clone()),
+        ("", format!("sha256-{padded}")),
+        ("", format!("+sha256:{hex}")),
+        ("example.org/m v1.0.0 ", format!("h1:{padded}")),
+        ("md5(x) = md5:", "0f".repeat(16)),
+        ("\"sha512\": \"", "aB3/".repeat(21) + "ab=="),
+    ] {
+        assert_eq!(named(prefix, &value), 1.0, "{prefix:?} {}", value.len());
+    }
+    for (prefix, value) in [
+        ("", hex.clone()),
+        ("token: ", hex.clone()),
+        ("sha512: ", hex.clone()),
+        ("mysha256: ", hex.clone()),
+        ("sha256", hex.clone()),
+        ("sha256: ", format!("{hex}0")),
+        ("sha256: ", "aB3_".repeat(9)),
+        ("sha256: ", padded.replace('=', "==")),
+        ("sha256: ", format!("{}!", &bare[1..])),
+        ("", format!("sha256{hex}")),
+        ("sha256: ", String::new()),
+    ] {
+        assert_eq!(named(prefix, &value), 0.0, "{prefix:?} {}", value.len());
+    }
 }
 
 /// A candidate keeps only what is read, and gives the same features as the input it came from.

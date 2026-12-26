@@ -242,9 +242,9 @@ a kind has at least 500 labeled decisions and its own model beats the general on
 
 The owner decided that the gate and the chooser both live in tot. The gate fits tot as it is: record
 features, a linear or tree model, a calibrated threshold, the eval and the CI gate. The chooser does
-not, so tot changes. A decision record (`docs/decisions/0002`) comes first, and these follow it:
+not, so tot changes. [Decision 0002](decisions/0002-language-models.md) records it, and these follow it:
 
-| Where | Today | After |
+| Where | Before | After |
 |---|---|---|
 | `README.md`, first line | "No LLMs" | small models that decide; a language model may read the input, and only picks among given options or scores them |
 | `AGENTS.md`, "Never an LLM; never generates text or acts" | no language model at all | a small open language model is allowed to choose or score. tot still never writes free text as an answer and never acts |
@@ -261,7 +261,8 @@ not, so tot changes. A decision record (`docs/decisions/0002`) comes first, and 
 | Dependencies | no model runtime | candle or burn, chosen by measurement, under the existing rules: one version of every crate, TLS on `ring` |
 
 The models tot already ships don't change: they stay linear or tree models with exact explanations.
-A caller that needs "no language model" asks for a model kind, and tot refuses any other.
+A caller that needs "no language model" names the kinds it allows, and tot refuses any other
+([model-format.md](model-format.md#asking-for-a-kind)).
 
 ## 4. Delegation stages
 
@@ -350,7 +351,7 @@ one on the decision dataset.
 | Tokenizers | `tokenizers` | mature; the reference implementation is Rust | none | use |
 | Embeddings | `candle` (text encoders in its examples), `burn`, `ort` and `fastembed` (wrap C++) | `candle` and `burn` active, below 1.0 | no small library that pins a model by hash and says how results differ across CPUs | use `candle`; build the pinning in tot |
 | Vector search | `hnsw_rs`, `instant-distance` (pure Rust); `usearch` (C++ with bindings); `lance` | usable | at a few thousand decisions an exact scan is enough; no index is needed yet | exact search in tot first; an index when a measured exact scan is too slow |
-| Classic training: linear, trees, boosted trees | `linfa`, `smartcore`; `gbdt`, `perpetual`; `xgboost` and `lightgbm` bindings (C++) | `linfa` and `smartcore` usable, below 1.0; pure-Rust boosting less proven than XGBoost | tot trains in Python today and exports; no Rust trainer writes tot's format | build: `tot train` on `linfa` and a Rust booster, with parity tests against the Python export |
+| Classic training: linear, trees, boosted trees | `linfa`, `smartcore`; `gbdt`, `perpetual`; `xgboost` and `lightgbm` bindings (C++) | `linfa` and `smartcore` usable, below 1.0; pure-Rust boosting less proven than XGBoost | closed 2026-12-25: `tot train` trains linear and boosted-tree models into tot's format ([training.md](training.md)) | use `tot train`, which has its own solvers ([why](training.md#why-its-own-trainers)) |
 | Neural training, LoRA, DPO | `candle` and `burn`: automatic differentiation, optimizers; `burn` has a training loop | active, below 1.0 | no maintained LoRA or QLoRA trainer for current models, no 4-bit training, no DPO trainer, no chat-template handling | build a trainer; contribute the adapter layers upstream where the project takes them |
 | Evaluation and calibration | tot's `eval` and `gate`; `linfa` metrics | tot's is in use | calibration (reliability table, isotonic or Platt), coverage at a confidence, time splits | build in tot |
 | Experiment tracking | none native to Rust; clients for MLflow exist | thin | a local, append-only record of each run: dataset version, parameters, code revision, metrics, model hash | build, small |

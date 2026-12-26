@@ -535,6 +535,17 @@ pub fn load_real(dir: &Path, pin: Option<&str>, limits: &Limits) -> Result<Datas
     }
 }
 
+/// Refuses `dir` if it, or a directory above where it resolves to, is a git work tree or a jj
+/// workspace, as [`load_real`] refuses a dataset there: for what is made from one that is not
+/// synthetic.
+pub fn check_outside_repositories(dir: &Path) -> Result<(), Error> {
+    let real = std::fs::canonicalize(dir).map_err(|e| Error::Undecided(format!("{}: {e}", dir.display())))?;
+    match repository_around(&real)? {
+        Some(tree) => Err(Error::RealInRepository(tree.display().to_string())),
+        None => Ok(()),
+    }
+}
+
 /// What marks the root of a repository's files: `.git` (a directory, or the file of a linked work
 /// tree or submodule) and `.jj` (a jj workspace, which may have no `.git`).
 const REPOSITORY_ENTRIES: &[&str] = &[".git", ".jj"];

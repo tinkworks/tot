@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "features": "tot-record:decision/v1",
+  "positive": "recommended",
+  "linear": {"l2": 0.01}
+}

@@ -11,7 +11,7 @@ use std::io::Read as _;
 use std::path::Path;
 
 use crate::decision::{Decision, Explanation, Model, Step, TreePath};
-use crate::error::{EvalError, LoadError};
+use crate::error::{EvalError, LoadError, OtherKind};
 use crate::file::{self, Body, File, Limits, Node, Precision, Side};
 use crate::id::{self, ModelId};
 
@@ -29,11 +29,22 @@ pub struct LoadedModel {
     file: File,
 }
 
-/// Which kind of model a file holds.
+/// Which kind of model a file holds. Neither is a language model. A caller that needs a kind asks for
+/// it with [`LoadedModel::require_kind`], and is refused any other, also one added later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Linear,
     Trees,
+}
+
+impl std::fmt::Display for Kind {
+    /// The name the file has for it: `linear` or `trees`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Kind::Linear => "linear",
+            Kind::Trees => "trees",
+        })
+    }
 }
 
 /// Checks `bytes` as a model file and returns its id, without making a model. This is how a new
@@ -75,6 +86,12 @@ impl LoadedModel {
             Body::Linear(_) => Kind::Linear,
             Body::Trees(_) => Kind::Trees,
         }
+    }
+
+    /// Refuses a model that is none of the `allowed` kinds; an empty list allows none.
+    pub fn require_kind(&self, allowed: &[Kind]) -> Result<(), OtherKind> {
+        let found = self.kind();
+        if allowed.contains(&found) { Ok(()) } else { Err(OtherKind { found, allowed: allowed.to_vec() }) }
     }
 
     /// How many values an input holds.
@@ -161,8 +178,7 @@ impl LoadedModel {
         Decision::new(explanation, self.file.margin_threshold)
     }
 
-    /// The file's body, for tests that check an explanation against the trees it walked.
-    #[cfg(test)]
+    /// The file's body.
     pub(crate) fn body(&self) -> &Body {
         &self.file.model
     }
@@ -173,6 +189,10 @@ impl LoadedModel {
         }
         let linear = matches!(self.file.model, Body::Linear(_));
         let precision = self.file.input_precision;
+        // Nearly always all are finite, which this says without a branch for each.
+        if x.iter().fold(true, |finite, v| finite & precision.read(*v).is_finite()) {
+            return Ok(());
+        }
         for (feature, v) in x.iter().enumerate() {
             // Checked as read: under f32, a finite value past f32::MAX + half an ulp reads as an
             // infinity, which XGBoost refuses when it builds a DMatrix.
@@ -424,6 +444,18 @@ mod tests {
         assert!(linear("0.0", "1.0", "1.5").evaluate(&[1.5]).expect("evaluate").positive);
         assert_eq!(m.kind(), Kind::Linear);
         assert_eq!(m.feature_name(0), None);
+    }
+
+    #[test]
+    fn a_kind_that_was_not_asked_for_is_refused() {
+        let (l, t) = (linear("0.0", "1.0", "0.0"), pinned(TREES));
+        assert_eq!(l.require_kind(&[Kind::Linear]), Ok(()));
+        assert_eq!(t.require_kind(&[Kind::Linear, Kind::Trees]), Ok(()));
+        let refused = t.require_kind(&[Kind::Linear]).expect_err("trees");
+        assert_eq!(refused, OtherKind { found: Kind::Trees, allowed: vec![Kind::Linear] });
+        assert_eq!(refused.to_string(), "the model is of kind trees, and only linear is allowed");
+        let refused = l.require_kind(&[]).expect_err("nothing is allowed");
+        assert_eq!(refused.to_string(), "the model is of kind linear, and no kind is allowed");
     }
 
     #[test]

@@ -169,7 +169,7 @@ It reads, per campaign directory (its name gives the repository, `__` read as `/
 
 | File | Rows | What is used |
 | --- | --- | --- |
-| `lanes.tsv` | `worktree branch issues files agent status`, or the same with an ISO time first | one lane per row |
+| `lanes.tsv` | `worktree branch issues files agent status`, or the same with an ISO time first or last | one lane per branch |
 | `reviews.tsv` | `iso pr verdict head note [session]` | each pull request's review history |
 | `--prs` file | `repo branch pr merged\|closed\|open`, made locally | which pull request a lane's branch opened |
 
@@ -179,6 +179,10 @@ file. Why: `tot eval --positive merged_clean` counts every other label as negati
 lane in `examples.jsonl` would be scored, and trained on, as a lane that needed a fix round. The
 manifest's `labels` are `merged_clean` and `not_clean` only, so the reader refuses a row labeled
 `unknown`. The summary line counts all three.
+
+A branch with several rows (launched again) is one lane: its last row stands, and the summary
+counts the others. If its rows disagree on the model, the lane is `unknown`. Rows with `-` for the
+branch are each their own lane.
 
 Blank lines and lines starting with `#` are skipped. Any other row that doesn't parse (a column
 count, an issue list that isn't numbers, a verdict outside `ship`, `fix-first`, `rethink`,
@@ -206,7 +210,9 @@ call `gh`.
   `not_clean` if it had one, `unknown` if it has no review row. A fix round is a head whose latest
   verdict is `fix-first` or `rethink` (a `ship` on the same head after a `fix-first` reverses it;
   a row repeated exactly counts once), a `fix-first` or `rethink` with no head (`-`: nothing ties
-  a later `ship` to it, so it stands) or any `fixing`, `repairing` or `repaired` row.
+  a later `ship` to it, so it stands) or any `fixing`, `repairing` or `repaired` row. A short head
+  is the longer one it starts, when it fits only one commit of the pull request; one that fits two
+  counts as no head.
 - A pull request closed unmerged, or a lane `abandoned` or `closed`, is `not_clean`; an open one,
   an unfinished lane, and a `merged` or `done` lane with no pull request in the `--prs` map are
   `unknown`. `lanes.tsv` doesn't name the pull request, so without the map no merged lane is
@@ -302,6 +308,11 @@ input, and `fuzz/fuzz_targets/dataset_parse.rs`, `record_parse.rs` and `record_f
   and request bodies in 20 families, `ordinary` or `unwanted`
   ([#16](https://github.com/tinkworks/tot/issues/16)), with a datasheet. It is for evals, not
   training. Its generator is `tools/datasets/gen_moderation.py`.
+- [`datasets/decisions-example/`](../datasets/decisions-example/DATASHEET.md), version 1.0.0: 400
+  made-up questions of a coding assistant, `recommended` if the owner took the recommended option and
+  `other` if not ([#144](https://github.com/tinkworks/tot/issues/144)), as records with their text. It
+  has the schema of the private decisions dataset and none of its content. Its generator is
+  `tools/datasets/gen_decisions_example.py`.
 
 ### Datasets built locally
 
@@ -347,10 +358,10 @@ neither is an ordinary copy inside a repository. A work tree that has no `.git` 
 (`git --work-tree`, `core.worktree`) is not found either: its files carry no mark. Keep a real dataset
 out of any directory a repository works on. `load` looks at neither links nor repositories.
 
-- [`secret-real-text`](../datasets/secret-real-text/DATASHEET.md), version 2.0.0: the strings
+- [`secret-real-text`](../datasets/secret-real-text/DATASHEET.md), version 3.0.0: the strings
   erk's entropy detector flags in the owner's public repositories (tinkworks/spectra,
-  auto-mobile-oss/simee and those of the account `kaeawc`, at pinned commits), labeled
-  `not_secret`, and synthetic secrets planted in the same documents, labeled `secret`
+  auto-mobile-oss/simee and those of the account `kaeawc`) and in others' under MIT or Apache-2.0,
+  all at pinned commits, labeled `not_secret`, and synthetic secrets planted in the same documents, labeled `secret`
   ([#125](https://github.com/tinkworks/tot/issues/125), [#169](https://github.com/tinkworks/tot/issues/169)).
   `tools/datasets/gen_secret_real_text.py` builds it outside the repository and refuses to write
   inside it. Its sources are a list, `datasets/secret-real-text/sources.tsv` (repository, commit,
@@ -366,6 +377,12 @@ keeps its datasets in its own repository or storage, in this same format, and lo
 same `load` and its own pins. Nothing in this repository refers to them, and nothing about them
 (labels, counts, ids) is logged by tot beyond what the caller logs. The hosted mek's anti-abuse
 weights, thresholds and training data never enter this repository (AGENTS.md).
+
+The owner's decisions are such data. The datasets built from their session logs, for the
+[decision models](decision-models.md), and the weights trained on them stay on the owner's machine
+([decision 0002](decisions/0002-language-models.md)). That a language model may now read a question's
+text changes nothing here: this repository gets the code, the schema and synthetic examples, their
+text included.
 
 ## Rules for datasets committed here
 

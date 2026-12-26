@@ -441,6 +441,20 @@ fn agents_md_keeps_its_sections_and_size_budget() {
     assert!(!agents.contains("Push directly to `main`"), "branch and PR, never push to main");
 }
 
+/// The one-unit commands AGENTS.md gives: each `--ignore` is our word that a path can't affect a
+/// crate, so the list never covers `datasets/` or `models/`, which tests evaluate.
+#[test]
+fn agents_md_one_unit_commands_ignore_only_prose() {
+    let agents = repo_file("AGENTS.md");
+    assert!(agents.contains("`one-unit test <crate>::<target> <test> --range <green>..<red>`"), "the red-main command");
+    let command = agents
+        .split('`')
+        .find(|code| code.starts_with("one-unit affected origin/main"))
+        .expect("AGENTS.md gives the `one-unit affected` command");
+    let ignored: Vec<&str> = command.split(" --ignore ").skip(1).map(str::trim).collect();
+    assert_eq!(ignored, ["docs", "CHANGELOG.md", "changelog.d"], "only prose is ignored: {command}");
+}
+
 /// `text`'s length in bytes with the names init.py gave this copy (`.template.toml`'s `name` and
 /// `bin`) counted as the template's `tot`; the plain length in the template itself.
 fn len_as_template(text: &str) -> usize {
@@ -633,7 +647,7 @@ fn eval_refuses_bad_input() {
 
     let out = tot_eval(&["crates/tot-model/tests/golden/toy.json", eval_fixture(), "--positive", "secret"]);
     assert_eq!(out.status.code(), Some(1), "{}", err(&out));
-    assert!(err(&out).contains("does not read tot's string features (tot-string-features-v2)"), "{}", err(&out));
+    assert!(err(&out).contains("does not read tot's string features (tot-string-features-v4)"), "{}", err(&out));
     assert!(err(&out).contains("the model takes 3 features; this feature set has"), "{}", err(&out));
 
     let tmp = tot_testkit::Scratch::new("e2e-eval-refuses");
@@ -1281,6 +1295,40 @@ fn gate_output(out: &std::process::Output) -> String {
     format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
 }
 
+/// Copies the files of `from` to `to`, directories included, each as a file of its own: under Bazel
+/// they are symlinks, which the gate doesn't follow.
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).expect("mkdir");
+    for entry in std::fs::read_dir(from).unwrap_or_else(|e| panic!("{}: {e}", from.display())) {
+        let path = entry.expect("entry").path();
+        let copy = to.join(path.file_name().expect("a name"));
+        if path.is_dir() {
+            copy_tree(&path, &copy);
+        } else {
+            std::fs::copy(&path, &copy).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        }
+    }
+}
+
+/// Every committed model with a baseline passes the gate, as CI's `eval` job asks of `tot gate .`,
+/// so that whoever runs only the tests (mek/pull-request.js) runs the gate too. On a copy of the two
+/// directories the gate needs: the checkout also has the build's output and other tests' files.
+#[test]
+fn gate_passes_the_committed_models() {
+    let tmp = tot_testkit::Scratch::new("e2e-gate-committed");
+    for dir in ["models", "datasets"] {
+        copy_tree(&repo_root().join(dir), &tmp.join(dir));
+    }
+    let out = tot_gate(tmp.path());
+    let text = gate_output(&out);
+    assert!(out.status.success(), "{text}");
+    for model in ["secret.json", "moderation.example.json"] {
+        // One component at a time: on Windows a joined `models/x` would keep its `/`, and the gate prints `\`.
+        let path = tmp.join("models").join(model);
+        assert!(text.contains(&format!("ok   {}\n", path.display())), "{model} was gated: {text}");
+    }
+}
+
 /// A dataset that is not synthetic is refused, outside every work tree too, where `tot eval
 /// --allow-real` would read it.
 #[test]
@@ -1610,6 +1658,56 @@ fn secret_model_eval_reproduces_the_baseline() {
     assert_eq!(printed, baseline["report"], "tot eval reproduces the committed baseline report");
 }
 
+/// `models/secret.json` is trained in part on real text, which is never committed: the file holds names
+/// of features and numbers, and no other string. The recipe's page names the model and the data.
+#[test]
+fn the_secret_model_holds_no_text_of_its_data() {
+    fn strings<'a>(v: &'a Value, out: &mut std::collections::BTreeSet<&'a str>) {
+        match v {
+            Value::String(s) => _ = out.insert(s),
+            Value::Array(items) => items.iter().for_each(|v| strings(v, out)),
+            Value::Object(map) => map.iter().for_each(|(k, v)| {
+                out.insert(k);
+                strings(v, out);
+            }),
+            _ => {}
+        }
+    }
+    const FORMAT: &[&str] = &[
+        "base_score",
+        "f64",
+        "feature",
+        "feature_names",
+        "features",
+        "format",
+        "input_precision",
+        "leaf",
+        "left",
+        "margin_threshold",
+        "meta",
+        "missing",
+        "model",
+        "nodes",
+        "right",
+        "split",
+        "threshold",
+        "trees",
+    ];
+    let text = repo_file("models/secret.json");
+    let id = tot_model::id_of(text.as_bytes(), &tot_model::Limits::default()).expect("id");
+    let mut model: Value = serde_json::from_str(&text).expect("json");
+    let (meta, names) = (model["meta"].take(), model["feature_names"].take());
+    assert_eq!(names, serde_json::json!(tot_model::features::NAMES.to_vec()));
+    let mut found = std::collections::BTreeSet::new();
+    strings(&model, &mut found);
+    assert!(found.iter().all(|s| FORMAT.contains(s)), "{found:?}");
+    let dataset = meta["dataset"].as_str().expect("dataset");
+    let recipe = "tot train: boosted trees for \"secret\", 100 rounds, depth 3, learning rate 0.25, L2 1, least weight 1";
+    assert_eq!(meta, serde_json::json!({"dataset": dataset, "features": tot_model::features::TAG, "recipe": recipe}));
+    let page = repo_file("docs/recipes/secret.md");
+    assert!(page.contains(id.as_str()) && page.contains(dataset), "docs/recipes/secret.md names {} and {dataset}", id.as_str());
+}
+
 /// The committed moderation dataset (#16) loads against its own pin, is synthetic, has 20 examples
 /// in each family, each family in one group and under one label, names only hosts nobody can
 /// register, and has a datasheet that names its id and every family.
@@ -1718,12 +1816,12 @@ fn eval_refuses_a_text_the_model_cannot_read() {
     assert!(stderr.contains("example \"odd\"") && stderr.contains("no term of the model's vocabulary"), "{stderr}");
 }
 
-/// The published secret-model numbers (docs/benchmarks.md S1: p50 3.17 µs, 94 k/s on
+/// The published secret-model numbers (docs/benchmarks.md S1: p50 about 5 µs, 100 k/s on
 /// m3max-shared) must not silently rot by an order of magnitude. This test runs in the
-/// unoptimized test profile (local debug p50 about 41 µs and 10 k/s, 2026-12-21, the debug
+/// unoptimized test profile (local debug p50 about 42 µs and 18 k/s, 2026-12-25, the debug
 /// `bench_secret` example), and CI runners are shared and slower than m3max-shared, so the
-/// tolerance is deliberately loose: p50 under 250 µs (about 6x the local debug measurement, ~80x
-/// the release row) and at least 1.5 k decisions/s (about 7x below local debug, ~60x below
+/// tolerance is deliberately loose: p50 under 250 µs (about 6x the local debug measurement, 50x
+/// the release row) and at least 3 k decisions/s (about 6x below local debug, ~50x below
 /// release) over 20,000 warm decisions on the committed model and dataset. The dataset's values
 /// of up to 4 KiB (#108) set the throughput. Shared-runner noise does not flake while a 10x
 /// regression still fails.
@@ -1758,13 +1856,16 @@ fn secret_model_decision_latency_stays_within_the_published_tolerance() {
     }
     ns.sort_unstable();
     let p50 = ns[ns.len() / 2];
-    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is 3.17 µs)");
+    assert!(p50 < 250_000, "p50 decision latency {p50} ns is over the 250 µs debug-profile tolerance (published release S1 is about 6 µs)");
     let t = std::time::Instant::now();
     for i in 0..20_000 {
         let _ = std::hint::black_box(model.decide(std::hint::black_box(&candidates[i % candidates.len()])).expect("decision"));
     }
     let per_sec = 20_000.0 / t.elapsed().as_secs_f64();
-    assert!(per_sec >= 1_500.0, "throughput {per_sec:.0}/s is under the 1.5k/s debug-profile tolerance (published release S1 is 94 k/s)");
+    assert!(
+        per_sec >= 3_000.0,
+        "throughput {per_sec:.0}/s is under the 3k/s debug-profile tolerance (published release S1 is about 65 k/s)"
+    );
 }
 
 /// The library classify seam erk#27 agreed to: an entropy candidate with bounded context gets a
@@ -1897,8 +1998,10 @@ fn short_tokens_in_neutral_quoted_literals_score_above_erks_threshold() {
 /// candidate before the value, text after it, the value kinds tried in it). `-p` belongs to the
 /// candidate: erk reads `-p<password>` as one word.
 const ERK_SHAPES: &[(&str, &str, &str, &str, &[ShapeValue])] = {
-    use ShapeValue::{Alnum, AlnumLong, Hex, Symbols};
-    const ALL: &[ShapeValue] = &[Symbols, Alnum, AlnumLong, Hex];
+    use ShapeValue::{Alnum, AlnumLong, Hex, KeyLine, KeyStart, Longest, Symbols};
+    const ALL: &[ShapeValue] = &[Symbols, Alnum, AlnumLong, Longest, Hex];
+    // Without hex: alone on a line it reads as a digest, and both models suppress about nine in ten.
+    const DIFF: &[ShapeValue] = &[Symbols, Alnum, AlnumLong, Longest, KeyLine, KeyStart];
     &[
         ("prose `pw <v>`", "pw ", "", "", ALL),
         ("prose `log in with <v> …`", "log in with ", "", " for the staging box", ALL),
@@ -1927,18 +2030,34 @@ const ERK_SHAPES: &[(&str, &str, &str, &str, &[ShapeValue])] = {
         ("js `const password = \"<v>\"`", "const password = \"", "", "\";", ALL),
         ("js `fetch(…, { body: \"<v>\" })`", "  fetch(url, { body: \"", "", "\" });", ALL),
         ("bare `<v>`", "", "", "", ALL),
+        ("diff `+<v>`", "@@ -1,3 +1,3 @@\n", "+", "\n", DIFF),
+        ("diff `-<v>`", "@@ -1,3 +1,3 @@\n", "-", "\n", DIFF),
     ]
 };
 
 /// What a value of an [`ERK_SHAPES`] line is: a password with symbols (14 to 24 bytes, two or more
 /// of `!#$%&*?@^~`, as erk's own examples), a random alphanumeric token, short (20 to 24 bytes, erk's
-/// base64 minimum is 20) or long (32 to 64), or lower-case hex (32 to 64, erk's hex minimum is 32).
+/// base64 minimum is 20) or long (32 to 64), lower-case hex (32 to 64, erk's hex minimum is 32),
+/// base64 longer than any other kind (65 to 512, erk's maximum), or a line of a private key: a full one
+/// of its body, as PEM (64), `ssh-keygen` (70) and MIME (76) wrap it, or the first of a PKCS#8 Ed25519
+/// or SEC1 P-256 key, which starts with fixed bytes. A certificate's lines look like a key's: in a diff
+/// that shows no header, both must be kept.
 #[derive(Clone, Copy, Debug)]
 enum ShapeValue {
     Symbols,
     Alnum,
     AlnumLong,
     Hex,
+    Longest,
+    KeyLine,
+    KeyStart,
+}
+
+impl ShapeValue {
+    /// The model before #108 is no measure for these: it suppresses most of the longest.
+    const fn never_suppressed(self) -> bool {
+        matches!(self, Self::Longest | Self::KeyLine | Self::KeyStart)
+    }
 }
 
 /// erk's examples of passwords its entropy detector redacts, in the lines erk shows them in
@@ -1956,7 +2075,8 @@ const SHAPE_TOLERANCE: usize = 3;
 /// No line shape erk scans loses secrets to the classifier (#111): for each of [`ERK_SHAPES`] and
 /// each kind of value, 100 values drawn here from a fixed counter are scored with the context erk
 /// passes, and the committed model may suppress (score below erk's 0.10) at most
-/// [`SHAPE_TOLERANCE`] more of them than the model before #108 (`tests/models/secret-1.0.0.json`,
+/// [`SHAPE_TOLERANCE`] more of them (of the longest values and the lines of a key, that many in all)
+/// than the model before #108 (`tests/models/secret-1.0.0.json`,
 /// `sha256:a9045641…`, committed as the reference). Each fix pass of #111 moved a regression to a
 /// context nothing measured (quoted tokens, then plain-text passwords at about half suppressed);
 /// this covers the contexts erk exists for. erk's own example passwords must score 0.10 or more.
@@ -1968,6 +2088,7 @@ fn secret_model_suppresses_no_erk_shape_more_than_the_model_before_108() {
     const ALNUM: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     const SYMBOLS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&*?@^~";
     const HEX: &[u8] = b"0123456789abcdef";
+    const BASE64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     const PER_SHAPE: usize = 100;
     let load = |path: &str| {
         let bytes = std::fs::read(repo_root().join(path)).expect("model");
@@ -1991,8 +2112,16 @@ fn secret_model_suppresses_no_erk_shape_more_than_the_model_before_108() {
             ShapeValue::Alnum => (ALNUM, 20 + next(5)),
             ShapeValue::AlnumLong => (ALNUM, 32 + next(33)),
             ShapeValue::Hex => (HEX, 32 + next(33)),
+            ShapeValue::Longest => (BASE64, 65 + next(448)),
+            ShapeValue::KeyLine => (BASE64, [64, 70, 76][next(3)]),
+            ShapeValue::KeyStart => (BASE64, 64),
         };
-        let v: String = (0..len).map(|_| char::from(alphabet[next(alphabet.len())])).collect();
+        let mut v: String = (0..len).map(|_| char::from(alphabet[next(alphabet.len())])).collect();
+        if matches!(kind, ShapeValue::KeyStart) {
+            // The DER before the 32 private bytes.
+            let start = ["MC4CAQAwBQYDK2VwBCIEI", "MHcCAQEEI"][next(2)];
+            v.replace_range(..start.len(), start);
+        }
         let has = |f: fn(&u8) -> bool| v.as_bytes().iter().any(f);
         let ok = match kind {
             ShapeValue::Symbols => {
@@ -2001,7 +2130,7 @@ fn secret_model_suppresses_no_erk_shape_more_than_the_model_before_108() {
                     && has(u8::is_ascii_lowercase)
                     && has(u8::is_ascii_uppercase)
             }
-            ShapeValue::Alnum | ShapeValue::AlnumLong => {
+            ShapeValue::Alnum | ShapeValue::AlnumLong | ShapeValue::Longest | ShapeValue::KeyLine | ShapeValue::KeyStart => {
                 has(u8::is_ascii_digit) && has(u8::is_ascii_lowercase) && has(u8::is_ascii_uppercase)
             }
             ShapeValue::Hex => has(u8::is_ascii_digit) && has(u8::is_ascii_lowercase),
@@ -2024,7 +2153,7 @@ fn secret_model_suppresses_no_erk_shape_more_than_the_model_before_108() {
             let row = format!("{name} | {kind:?} | {was} | {is}");
             table.push_str(&row);
             table.push('\n');
-            if is > was + SHAPE_TOLERANCE {
+            if is > SHAPE_TOLERANCE + if kind.never_suppressed() { 0 } else { was } {
                 worse.push(row);
             }
         }
@@ -2337,6 +2466,653 @@ fn leak_check_fails_a_run_that_leaves_a_dir_or_a_process() {
     assert!(err.contains("sleep 600"), "{err}");
 }
 
+// `tot train` (docs/training.md): models trained by recipes from committed and made-up datasets.
+
+/// `tot train` on the recipe `json`, written to a file in `tmp`, and `dataset`, into `out`.
+fn tot_train(tmp: &tot_testkit::Scratch, json: &Value, dataset: &str, out: &std::path::Path, more: &[&str]) -> std::process::Output {
+    let recipe = tmp.join("recipe.json");
+    std::fs::write(&recipe, json.to_string()).expect("write recipe");
+    let mut tot = std::process::Command::new(env!("CARGO_BIN_EXE_tot"));
+    tot.current_dir(repo_root()).arg("train").arg(recipe).arg(dataset).arg("--out").arg(out).args(more);
+    tot.output().expect("tot train")
+}
+
+/// The whole-dataset metrics of `model` on `dataset`.
+fn eval_all(model: &str, dataset: &str, positive: &str) -> Value {
+    let out = tot_eval(&[model, dataset, "--positive", positive, "--format", "json"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    serde_json::from_slice::<Value>(&out.stdout).expect("json")["all"].take()
+}
+
+/// The secret recipe gives the same model on every platform, pinned by its id, about as good as
+/// the one `tools/train/secret/train.py` makes. If the trainer or the dataset changes on purpose, take the id it prints.
+#[test]
+fn train_gives_one_secret_model_as_good_as_the_python_one() {
+    const ID: &str = "sha256:7ecff71d53d3df1f297daa9203dea901673a321b1ceaaea1aa35949ffd0a8976";
+    let tmp = tot_testkit::Scratch::new("e2e-train-secret");
+    let dataset = committed_dataset("datasets/secret-vs-not");
+    let dataset = dataset.to_str().expect("utf-8 path");
+    let recipe: Value = serde_json::from_str(&repo_file("models/recipes/secret.json")).expect("recipe");
+    let model = tmp.join("model.json");
+    let out = tot_train(&tmp, &recipe, dataset, &model, &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(said.contains(&format!("model id: {ID}\n")), "{said}");
+
+    let trained = eval_all(model.to_str().expect("utf-8 path"), dataset, "secret");
+    let python = eval_all("apps/tot/tests/models/secret-1.1.0.json", dataset, "secret");
+    for (metric, margin) in [("/precision", 0.01), ("/recall", 0.01), ("/roc/auc", 0.001)] {
+        let of = |v: &Value| v.pointer(metric).and_then(Value::as_f64).expect(metric);
+        assert!((of(&trained) - of(&python)).abs() <= margin, "{metric}: {} and from Python {}", of(&trained), of(&python));
+    }
+}
+
+/// A text model learns the words that tell its examples apart, scores a text it has not seen, and
+/// leaves out one with no term of its vocabulary. Training it again gives the same bytes.
+#[test]
+fn train_makes_a_text_model() {
+    let tmp = tot_testkit::Scratch::new("e2e-train-text");
+    let line = |id: &str, input: &str, label: &str| format!("{}\n", serde_json::json!({"id": id, "input": input, "label": label}));
+    let known = [
+        line("a", "win free coins today", "secret"),
+        line("b", "free coins, win now", "secret"),
+        line("c", "the build fails on linux", "not_secret"),
+        line("d", "linux build fails again", "not_secret"),
+        line("e", "?", "not_secret"),
+    ];
+    let dataset = eval_dataset(&tmp.join("known"), &known.concat());
+    let recipe: Value = serde_json::json!({
+        "format": 1, "features": "tot-text-features-v1", "positive": "secret", "linear": {"l2": 0.01},
+        "text": {"max_terms": 100, "min_texts": 2},
+    });
+    let (first, second) = (tmp.join("first.json"), tmp.join("second.json"));
+    for model in [&first, &second] {
+        let out = tot_train(&tmp, &recipe, &dataset, model, &[]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(said.contains("4 right of the 4 examples it was fitted on, 1 left out"), "{said}");
+    }
+    let bytes = std::fs::read(&first).expect("model");
+    assert_eq!(bytes, std::fs::read(&second).expect("model"));
+    let names = serde_json::from_slice::<Value>(&bytes).expect("json")["feature_names"].take();
+    let names: Vec<&str> = names.as_array().expect("names").iter().filter_map(Value::as_str).collect();
+    assert!(names.is_sorted() && names.contains(&"w:free") && !names.contains(&"w:today"), "{names:?}");
+
+    let new = [line("f", "get free coins", "secret"), line("g", "it fails on my linux", "not_secret")];
+    let all = eval_all(first.to_str().expect("utf-8 path"), &eval_dataset(&tmp.join("new"), &new.concat()), "secret");
+    assert_eq!(all["confusion"], serde_json::json!({"true_positives": 1, "false_positives": 0, "true_negatives": 1, "false_negatives": 0}));
+}
+
+/// A recipe for version 2 of the text features gives a model of that version, which `tot eval` reads as
+/// one: it knows a word in fullwidth letters, which a model of version 1 does not.
+#[test]
+fn train_makes_a_text_model_of_version_2() {
+    let tmp = tot_testkit::Scratch::new("e2e-train-text-v2");
+    let line = |id: &str, input: &str, label: &str| format!("{}\n", serde_json::json!({"id": id, "input": input, "label": label}));
+    let known = [line("a", "win free coins", "secret"), line("b", "the build fails", "not_secret")];
+    let dataset = eval_dataset(&tmp.join("known"), &known.concat());
+    let new = [line("c", "ＦＲＥＥ ＣＯＩＮＳ", "secret"), line("d", "ｂｕｉｌｄ", "not_secret")];
+    let new = eval_dataset(&tmp.join("new"), &new.concat());
+    let train = |tag: &str| {
+        let recipe = serde_json::json!({
+            "format": 1, "features": tag, "positive": "secret", "linear": {"l2": 0.01},
+            "text": {"max_terms": 1000, "min_texts": 1},
+        });
+        let model = tmp.join(format!("{tag}.json"));
+        let out = tot_train(&tmp, &recipe, &dataset, &model, &[]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let bytes = std::fs::read(&model).expect("model");
+        assert_eq!(serde_json::from_slice::<Value>(&bytes).expect("json")["meta"]["features"], tag);
+        model.to_str().expect("utf-8 path").to_owned()
+    };
+    let all = eval_all(&train("tot-text-features-v2+unicode-16.0"), &new, "secret");
+    assert_eq!(all["confusion"], serde_json::json!({"true_positives": 1, "false_positives": 0, "true_negatives": 1, "false_negatives": 0}));
+    let ask = "{\"id\":\"q\",\"input\":\"ＦＲＥＥ\"}\n";
+    let answer = tot_score(&[&train("tot-text-features-v1")], ask).expect("answers");
+    assert!(answer[0]["undecided"].is_string(), "{answer:?}");
+}
+
+/// A dataset of records in `dir`: `flaky` when the rerun passed, whatever the minutes, which are missing
+/// in the first three. The field `minutes` has a default if `with_default`.
+fn record_dataset(dir: &std::path::Path, with_default: bool) -> String {
+    use tot_core::dataset::{Limits, Manifest, parse_examples_with, version_id};
+    let mut minutes = serde_json::json!({"name": "minutes", "type": "number"});
+    if with_default {
+        minutes["default"] = 1000.0.into();
+    }
+    let fields = serde_json::json!([{"name": "rerun_passed", "type": "bool", "default": false}, minutes]);
+    let lines: String = (0..8)
+        .map(|i| {
+            let mut record = serde_json::json!({"rerun_passed": i % 2 == 0});
+            if i > 2 {
+                record["minutes"] = (1000 + i * 100).into();
+            }
+            format!(
+                "{}\n",
+                serde_json::json!({"id": format!("r{i}"), "record": record, "label": if i % 2 == 0 { "flaky" } else { "real" }})
+            )
+        })
+        .collect();
+    let mut manifest = serde_json::json!({
+        "format": 1, "name": "reruns", "version": "1.0.0", "description": "Made for a test.", "labels": ["flaky", "real"],
+        "provenance": {"source": "test", "synthetic": true, "license": "CC0-1.0", "labeled_by": "test", "created": "2026-12-25"},
+        "schema": {"name": "reruns", "version": 1, "fields": fields},
+        "examples": {"file": "examples.jsonl", "count": 8, "id": format!("sha256:{}", "0".repeat(64))},
+    });
+    let parsed = Manifest::parse(&manifest.to_string(), &Limits::default()).expect("manifest");
+    let examples = parse_examples_with(lines.as_bytes(), &parsed.labels, parsed.schema.as_ref(), &Limits::default()).expect("examples");
+    manifest["examples"]["id"] = version_id(&parsed, &examples).into();
+    std::fs::create_dir_all(dir).expect("mkdir dataset");
+    std::fs::write(dir.join("manifest.json"), manifest.to_string()).expect("write manifest");
+    std::fs::write(dir.join("examples.jsonl"), lines).expect("write examples");
+    dir.to_str().expect("utf-8 path").to_owned()
+}
+
+/// A record model fits its schema, defaults in place of missing values, and features of very
+/// different sizes don't keep it from finding the one that matters.
+#[test]
+fn train_makes_a_record_model() {
+    let tmp = tot_testkit::Scratch::new("e2e-train-record");
+    let dataset = record_dataset(&tmp.join("reruns"), true);
+    let recipe: Value = serde_json::json!({"format": 1, "features": "tot-record:reruns/v1", "positive": "flaky", "linear": {"l2": 0.01}});
+    let model = tmp.join("model.json");
+    let out = tot_train(&tmp, &recipe, &dataset, &model, &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let all = eval_all(model.to_str().expect("utf-8 path"), &dataset, "flaky");
+    assert_eq!(all["confusion"], serde_json::json!({"true_positives": 4, "false_positives": 0, "true_negatives": 4, "false_negatives": 0}));
+}
+
+/// The tree recipe gives the same model on every platform, pinned by its id. It learns more of its
+/// examples than the linear one: 795 of the 800.
+#[test]
+fn train_gives_one_tree_model() {
+    const ID: &str = "sha256:e70c25f28610e8476ac56caa60ae9797bdb149bb0f203c8991a4d711a5e7bc81";
+    let tmp = tot_testkit::Scratch::new("e2e-train-trees");
+    let dataset = committed_dataset("datasets/secret-vs-not");
+    let recipe: Value = serde_json::from_str(&repo_file("models/recipes/secret-trees.json")).expect("recipe");
+    let model = tmp.join("model.json");
+    let out = tot_train(&tmp, &recipe, dataset.to_str().expect("utf-8 path"), &model, &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(said.contains(&format!("model id: {ID}\n")) && said.contains("795 right of the 800"), "{said}");
+}
+
+/// Trees take records with values missing and no default for them, which a linear model can't.
+#[test]
+fn train_makes_a_tree_model_of_records_with_values_missing() {
+    let tmp = tot_testkit::Scratch::new("e2e-train-tree-records");
+    let dataset = record_dataset(&tmp.join("reruns"), false);
+    let trees = serde_json::json!({"rounds": 5, "depth": 2, "learning_rate": 0.5, "l2": 1.0, "min_weight": 0.1});
+    let recipe: Value = serde_json::json!({"format": 1, "features": "tot-record:reruns/v1", "positive": "flaky", "trees": trees});
+    let model = tmp.join("model.json");
+    let out = tot_train(&tmp, &recipe, &dataset, &model, &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let all = eval_all(model.to_str().expect("utf-8 path"), &dataset, "flaky");
+    assert_eq!(all["confusion"], serde_json::json!({"true_positives": 4, "false_positives": 0, "true_negatives": 4, "false_negatives": 0}));
+}
+
+/// Every recipe and dataset that don't belong together are refused, saying why, and nothing is
+/// written.
+#[test]
+fn train_refuses_what_it_cannot_train() {
+    let tmp = tot_testkit::Scratch::new("e2e-train-refuses");
+    let model = tmp.join("model.json");
+    let strings = eval_fixture();
+    let records = record_dataset(&tmp.join("records"), false);
+    let one = eval_dataset(&tmp.join("one"), "{\"id\":\"a\",\"input\":\"x\",\"label\":\"secret\"}\n");
+    let recipe = |change: Value| {
+        let mut r = serde_json::json!({"format": 1, "features": "tot-string-features-v2", "positive": "secret", "linear": {"l2": 0.01}});
+        r.as_object_mut().expect("object").extend(change.as_object().expect("object").clone());
+        r
+    };
+    let text = "tot-text-features-v1";
+    let trees = |field: &str, value: Value| {
+        let mut trees = serde_json::json!({"rounds": 5, "depth": 2, "learning_rate": 0.5, "l2": 1.0, "min_weight": 1.0});
+        trees[field] = value;
+        serde_json::json!({"linear": null, "trees": trees})
+    };
+    for (change, dataset, why) in [
+        (serde_json::json!({"format": 2}), strings, "format 2"),
+        (serde_json::json!({"seed": 1}), strings, "unknown field `seed`"),
+        (serde_json::json!({"linear": {"l2": 0.0}}), strings, "linear.l2 must be from"),
+        (serde_json::json!({"linear": null}), strings, "exactly one of linear and trees"),
+        (serde_json::json!({"trees": trees("depth", 2.into())["trees"]}), strings, "exactly one of linear and trees"),
+        (
+            serde_json::json!({"linear": null, "trees": trees("depth", 2.into())["trees"], "features": text}),
+            strings,
+            "trees can't read text",
+        ),
+        (trees("rounds", 0.into()), strings, "trees.rounds must be from"),
+        (trees("depth", 13.into()), strings, "trees.depth must be from"),
+        (trees("learning_rate", 1.5.into()), strings, "trees.learning_rate must be from"),
+        (trees("l2", 0.into()), strings, "trees.l2 must be from"),
+        (trees("min_weight", (-1).into()), strings, "trees.min_weight must be from"),
+        (serde_json::json!({"positive": "spam"}), strings, "not one of the dataset's labels"),
+        (serde_json::json!({"dataset": "sha256:other"}), strings, "the recipe is for the dataset sha256:other"),
+        (serde_json::json!({"features": "tot-string-features-v1"}), strings, "the recipe is for the features"),
+        (serde_json::json!({"features": text}), strings, "how the vocabulary is chosen"),
+        (
+            serde_json::json!({"features": text, "text": {"max_terms": 40_000, "min_texts": 1}}),
+            strings,
+            "text.max_terms must be from 1 to 32768",
+        ),
+        (serde_json::json!({"features": text, "text": {"max_terms": 9, "min_texts": 99}}), strings, "no term is in 99 texts"),
+        (serde_json::json!({"text": {"max_terms": 9, "min_texts": 1}}), strings, "the recipe has a vocabulary"),
+        (serde_json::json!({}), &one, "need examples labeled \"secret\" and"),
+        (serde_json::json!({"positive": "flaky"}), &records, "the recipe is for the features"),
+        (
+            serde_json::json!({"positive": "flaky", "features": text, "text": {"max_terms": 9, "min_texts": 1}}),
+            &records,
+            "the recipe is for the features",
+        ),
+        (serde_json::json!({"positive": "flaky", "features": "tot-record:reruns/v1"}), &records, "\"minutes\" has no default"),
+    ] {
+        let out = tot_train(&tmp, &recipe(change.clone()), dataset, &model, &[]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && err.contains(why), "{change}: {err}");
+        assert!(!model.exists(), "{change}");
+    }
+}
+
+/// A dataset that is not synthetic trains a model only with `--allow-real`, and only into a directory
+/// outside every work tree.
+#[test]
+fn train_on_a_real_dataset_writes_only_outside_a_work_tree() {
+    let tmp = scratch_outside_work_trees("train-real");
+    let lines = format!("{}{}", real_lines(), "{\"id\":\"z\",\"input\":\"plain words\",\"label\":\"not_secret\"}\n");
+    let real = eval_dataset_marked(&tmp.join("real"), &lines, false);
+    let recipe: Value = serde_json::from_str(&repo_file("models/recipes/secret.json")).expect("recipe");
+    let tree = tmp.join("tree");
+    std::fs::create_dir_all(tree.join(".git")).expect("mkdir .git");
+    std::fs::create_dir_all(tree.join("models")).expect("mkdir models");
+    let (inside, outside) = (tree.join("models").join("m.json"), tmp.join("m.json"));
+    for (model, more, why) in [(&outside, &[][..], "not marked synthetic"), (&inside, &["--allow-real"][..], "may hold words of it")] {
+        let out = tot_train(&tmp, &recipe, &real, model, more);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && err.contains(why), "{err}");
+        assert!(!model.exists());
+    }
+    let out = tot_train(&tmp, &recipe, &real, &outside, &["--allow-real"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_no_real_text(&out);
+    assert!(outside.exists());
+}
+
+// `tot holdout` (docs/evals.md, "The time split").
+
+/// 60 strings a day apart, newest first: a secret-looking one named `password` every other day.
+fn timed_lines() -> String {
+    let line = |day: i32| {
+        let (label, name) = if day % 2 == 0 { ("secret", "password") } else { ("not_secret", "title") };
+        let (time, kind) = (format!("2026-{:02}-{:02}", day / 28 + 1, day % 28 + 1), if day % 4 < 2 { "a" } else { "b" });
+        let meta = serde_json::json!({"name": name, "time": time, "kind": kind});
+        format!("{}\n", serde_json::json!({"id": format!("d{day}"), "input": "correct horse", "label": label, "meta": meta}))
+    };
+    (0..60).rev().map(line).collect()
+}
+
+/// `tot score` in the repository root, with `stdin` as its input: its output, or what it refused.
+fn tot_score(args: &[&str], stdin: &str) -> Result<Vec<Value>, String> {
+    use std::io::Write as _;
+    let mut child = score_command(args).spawn().expect("tot score");
+    let mut pipe = child.stdin.take().expect("piped");
+    // It answers while it reads, so its answers are read while the inputs are sent: one after the other,
+    // both pipes fill and neither side goes on.
+    let out = std::thread::scope(|scope| {
+        scope.spawn(move || {
+            // One that refuses its arguments may be gone before it reads.
+            let _ = pipe.write_all(stdin.as_bytes());
+        });
+        child.wait_with_output().expect("tot score")
+    });
+    if !out.status.success() {
+        return Err(String::from_utf8(out.stderr).expect("utf-8"));
+    }
+    Ok(String::from_utf8(out.stdout).expect("utf-8").lines().map(|l| serde_json::from_str(l).expect("json")).collect())
+}
+
+fn score_command(args: &[&str]) -> std::process::Command {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_tot"));
+    command.current_dir(repo_root()).arg("score").args(args);
+    command.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    command
+}
+
+/// `tot score` decides as `tot eval` counts, on every kind of model, and names its reasons.
+#[test]
+fn score_decides_each_line_as_eval_does() {
+    for (model, dataset, positive, schema) in [
+        ("models/secret.json", "datasets/secret-vs-not", "secret", false),
+        ("models/moderation.example.json", "datasets/moderation", "unwanted", false),
+        (RECORD_MODEL, RECORD_DATASET, "real", true),
+    ] {
+        let dataset = committed_dataset(dataset).to_string_lossy().into_owned();
+        let out = tot_eval(&[model, &dataset, "--positive", positive, "--format", "json"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let report: Value = serde_json::from_slice(&out.stdout).expect("json");
+        let examples = std::fs::read_to_string(repo_root().join(&dataset).join("examples.jsonl")).expect("examples");
+        let args = if schema { vec![model, "--schema", &dataset] } else { vec![model] };
+        let answers = tot_score(&args, &examples).expect("scores");
+        assert_eq!(answers.len(), examples.lines().count(), "{model}");
+        let mut flagged = [0_u64; 2];
+        for (answer, line) in answers.iter().zip(examples.lines()) {
+            let example: Value = serde_json::from_str(line).expect("json");
+            assert_eq!(answer["input_id"], example["id"]);
+            assert_eq!(answer["model"], report["model"], "{answer}");
+            let (score, threshold) = (answer["score"].as_f64().expect("score"), answer["threshold"].as_f64().expect("threshold"));
+            assert_eq!(answer["positive"], score >= threshold, "{answer}");
+            assert_eq!(answer["probability"].as_f64().expect("probability") >= 0.5, score >= 0.0, "{answer}");
+            let drivers = answer["drivers"].as_array().expect("drivers");
+            assert!(drivers.len() <= 8 && drivers.iter().all(|d| d["feature"].is_string()), "{answer}");
+            flagged[usize::from(example["label"] != positive)] += u64::from(score >= threshold);
+        }
+        let confusion = &report["all"]["confusion"];
+        assert_eq!(
+            [&confusion["true_positives"], &confusion["false_positives"]],
+            [&Value::from(flagged[0]), &Value::from(flagged[1])],
+            "{model}"
+        );
+    }
+}
+
+/// The input's context reaches a string model, `--drivers` bounds the reasons, a line needs no id, and
+/// a text that the model can't score is answered, not refused.
+#[test]
+fn score_reads_context_and_says_when_it_cannot_tell() {
+    let bare = tot_score(
+        &["models/secret.json", "--drivers", "2"],
+        "{\"input\":\"Zk3vQ9xT2mLp\"}\n{\"input\":\"Zk3vQ9xT2mLp\",\"meta\":{\"name\":\"api_key\"}}",
+    )
+    .expect("scores");
+    assert_eq!((bare[0]["input_id"].as_str(), bare[1]["input_id"].as_str()), (Some("line 1"), Some("line 2")));
+    assert!(bare[0]["score"].as_f64() < bare[1]["score"].as_f64(), "a secret's name raises the score: {bare:?}");
+    assert_eq!(bare[0]["drivers"].as_array().map(Vec::len), Some(2));
+    let unknown = tot_score(&["models/moderation.example.json"], "{\"id\":\"q\",\"input\":\"zzqx\"}\n").expect("answers");
+    assert_eq!(unknown[0]["undecided"], "the text has no term of the model's vocabulary");
+    assert!(unknown[0].get("positive").is_none() && unknown[0]["input_id"] == "q", "{unknown:?}");
+    assert_eq!(tot_score(&["models/secret.json"], ""), Ok(Vec::new()));
+}
+
+/// What is wrong with a line is named with its number and never quoted: it can be a secret.
+#[test]
+fn score_refuses_without_quoting_the_input() {
+    let schema = ["--schema", RECORD_DATASET];
+    let text = ["models/secret.json"];
+    let record = [RECORD_MODEL, schema[0], schema[1]];
+    let long = format!("{{\"input\":\"SENTINEL{}\"}}", "x".repeat(1 << 20));
+    for (args, line, why) in [
+        (&text[..], "SENTINEL", "not JSON: column 1"),
+        (&text, "{\"input\":7,\"id\":\"SENTINEL\"}", "not an input"),
+        (&text, "{\"input\":\"a\",\"SENTINEL\":1}", "not an input"),
+        (&text, "{\"id\":\"SENTINEL\"}", "there is no `input`"),
+        (&text, &long, "longer than 1048576 bytes"),
+        (&record, "{\"input\":\"SENTINEL\"}", "there is no `record`"),
+        (&record, "{\"record\":{\"SENTINEL\":1}}", "a field that the schema does not"),
+        (&record, "{\"record\":{\"flake_rate\":\"SENTINEL\"}}", "the value of `flake_rate`"),
+        (&[RECORD_MODEL], "", "no --schema is given"),
+        (&["models/secret.json", schema[0], schema[1]], "", "reads no records"),
+        (&["models/secret.json", schema[0], "datasets/moderation"], "", "not one of records"),
+    ] {
+        let good = if args.len() > 1 { "" } else { "{\"input\":\"a\"}\n" };
+        let err = tot_score(args, &format!("{good}{line}\n")).expect_err(why);
+        assert!(err.contains(why) && !err.contains("SENTINEL"), "{why}: {err}");
+        if !good.is_empty() && !line.is_empty() {
+            assert!(err.contains("line 2"), "{err}");
+        }
+    }
+}
+
+/// Advice about `--schema` only where it helps: a missing file is just that.
+#[test]
+fn score_mentions_the_schema_only_when_the_model_does_not_read_text() {
+    let err = tot_score(&["models/no-such-model.json"], "").expect_err("no such file");
+    assert!(err.contains("no-such-model.json") && !err.contains("--schema"), "{err}");
+}
+
+/// A caller that allows only some kinds of model gets no answer from any other.
+#[test]
+fn score_refuses_a_model_of_another_kind() {
+    const LINEAR: &str = "apps/tot/tests/models/secret-1.1.0.json";
+    let line = "{\"input\":\"hunter2\"}\n";
+    for kinds in [&["--kind", "linear"][..], &["--kind", "linear", "--kind", "trees"]] {
+        let args = [&[LINEAR], kinds].concat();
+        assert_eq!(tot_score(&args, line).expect("a linear model").len(), 1, "{kinds:?}");
+    }
+    let err = tot_score(&[LINEAR, "--kind", "trees"], line).expect_err("not trees");
+    assert!(err.contains(LINEAR) && err.contains("is of kind linear, and only trees is allowed"), "{err}");
+    let err = tot_score(&[LINEAR, "--kind", "language"], line).expect_err("no such kind");
+    assert!(err.contains("invalid value 'language'"), "{err}");
+}
+
+/// Another program can keep it running: each line is answered before the next one is sent.
+#[test]
+fn score_answers_a_line_before_the_next() {
+    use std::io::{BufRead as _, Write as _};
+    let mut child = score_command(&["models/secret.json"]).spawn().expect("tot score");
+    let mut stdin = child.stdin.take().expect("piped");
+    let mut answers = std::io::BufReader::new(child.stdout.take().expect("piped")).lines();
+    for id in ["first", "second"] {
+        writeln!(stdin, "{{\"id\":\"{id}\",\"input\":\"hunter2\"}}").expect("sends");
+        let answer: Value = serde_json::from_str(&answers.next().expect("an answer").expect("reads")).expect("json");
+        assert_eq!(answer["input_id"], id);
+    }
+    drop(stdin);
+    assert!(child.wait().expect("ends").success());
+}
+
+fn tot_holdout(args: &[&str]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_tot")).current_dir(repo_root()).arg("holdout").args(args).output().expect("tot holdout")
+}
+
+/// Both kinds of model learn the older part and are right on the newest, beside the baseline; the
+/// report is per slice too, and the same each time.
+#[test]
+fn holdout_compares_recipes_with_the_baseline_on_the_newest_examples() {
+    let tmp = tot_testkit::Scratch::new("e2e-holdout");
+    let dataset = eval_dataset(&tmp.join("timed"), &timed_lines());
+    let (linear, trees) = ("models/recipes/secret.json", "models/recipes/secret-trees.json");
+    let args = [&dataset, "--by", "time", "--recipe", linear, "--recipe", trees, "--slice", "kind", "--share", "0.25"];
+    let out = tot_holdout(&args);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(said.contains("trained on the 45 older examples, scored on the 15 newest by \"time\""), "{said}");
+    let all = said.split("\n\n").find(|part| part.starts_with("all: 15 held out")).expect("all");
+    let first = |name: &str| all.lines().find(|l| l.ends_with(name)).and_then(|l| l.split_whitespace().next()).expect("a row");
+    // The older 45 days hold 23 secrets, the newest 15 hold 7.
+    assert_eq!([first("baseline"), first(linear), first(trees)], ["46.7%", "100.0%", "100.0%"], "{said}");
+    assert!(said.contains("kind=\"a\": ") && said.contains("kind=\"b\": ") && said.contains("reliability"), "{said}");
+    assert_eq!(out.stdout, tot_holdout(&args).stdout);
+}
+
+/// A dataset of one example a day, oldest first: its text, its `name` and whether it is a `secret`.
+fn daily(dir: &std::path::Path, days: &[(&str, &str, bool)]) -> String {
+    let line = |(day, (input, name, secret)): (usize, &(&str, &str, bool))| {
+        let label = if *secret { "secret" } else { "not_secret" };
+        let meta = serde_json::json!({"name": name, "time": format!("2026-{:02}-{:02}", day / 28 + 1, day % 28 + 1)});
+        format!("{}\n", serde_json::json!({"id": format!("d{day}"), "input": input, "label": label, "meta": meta}))
+    };
+    eval_dataset(dir, &days.iter().enumerate().map(line).collect::<String>())
+}
+
+/// Nothing of the held-out part gets into the model: what tells the labels apart shows only there, so
+/// an honest model answers as the baseline does. With `--agree` the same holds one part earlier.
+#[test]
+fn holdout_learns_nothing_from_what_it_holds_out() {
+    let tmp = tot_testkit::Scratch::new("e2e-holdout-leaks");
+    let blind = |i: usize| ("correct horse", "title", i.is_multiple_of(2));
+    let telling = |i: usize| ("correct horse", if i.is_multiple_of(2) { "password" } else { "title" }, i.is_multiple_of(2));
+    let recipe = "models/recipes/secret.json";
+    let said = |days: &[(&str, &str, bool)], name: &str, more: &[&str]| {
+        let dataset = daily(&tmp.join(name), days);
+        let out = tot_holdout(&[&[&*dataset, "--by", "time", "--share", "0.5", "--recipe", recipe], more].concat());
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let row = |said: &str, name: &str| -> Vec<String> {
+        said.lines().find(|l| l.ends_with(name)).expect("a row").split_whitespace().map(str::to_owned).collect()
+    };
+
+    let days: Vec<_> = (0..40).map(blind).chain((0..40).map(telling)).collect();
+    let held = said(&days, "held", &["--confidence", "0.5"]);
+    assert_eq!(row(&held, recipe)[..4], ["50.0%", "+0.0", "0.0", "0.500"], "{held}");
+    // Its probability is exactly the confidence asked for, which is enough.
+    assert_eq!(row(&held, "baseline")[5..8], ["0.500", "100.0%", "50.0%"], "{held}");
+
+    let days: Vec<_> = (0..40).map(blind).chain((0..120).map(telling)).collect();
+    let nested = said(&days, "nested", &["--agree", "0.9"]);
+    assert_eq!(row(&nested, recipe)[..1], ["100.0%"], "{nested}");
+    assert_eq!(row(&nested, recipe)[5..7], ["none", "0.0%"], "{nested}");
+    assert_eq!(row(&nested, "baseline")[5..7], ["none", "0.0%"], "{nested}");
+}
+
+/// `--agree` finds a confidence that still holds for the model trained again on more examples, whose
+/// probabilities are not quite the same.
+#[test]
+fn holdout_chooses_a_confidence_that_holds() {
+    let tmp = tot_testkit::Scratch::new("e2e-holdout-agree");
+    // One label in 20 is wrong, and later one in 10: the same few probabilities, each a bit lower.
+    let day = |i: usize| {
+        (
+            "correct horse",
+            if i.is_multiple_of(2) { "password" } else { "title" },
+            i.is_multiple_of(2) != (i % if i < 320 { 20 } else { 10 } == 3),
+        )
+    };
+    let dataset = daily(&tmp.join("noisy"), &(0..336).map(day).collect::<Vec<_>>());
+    let trees = "models/recipes/secret-trees.json";
+    let out = tot_holdout(&[&dataset, "--by", "time", "--recipe", trees, "--agree", "0.8"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let said = String::from_utf8_lossy(&out.stdout);
+    let row: Vec<&str> = said.lines().find(|l| l.ends_with(trees)).expect("a row").split_whitespace().collect();
+    assert_eq!(row[5..7], ["0.000", "100.0%"], "{said}");
+}
+
+/// The whole report of a text model whose threshold is not 0, on texts it half knows, one it doesn't
+/// know at all and one whose only word is in the held-out part alone.
+#[test]
+fn holdout_reports_a_text_model() {
+    let tmp = tot_testkit::Scratch::new("e2e-holdout-text");
+    let days = [
+        ("free coins", "", true),
+        ("free lunch", "", true),
+        ("free coins now", "", true),
+        ("build fails", "", false),
+        ("build passes", "", false),
+        ("free build", "", true),
+        ("build plan", "", false),
+        // Held out: `lion` is a word of these alone.
+        ("free lion", "", true),
+        ("build coins", "", false),
+        ("lion", "", true),
+        ("lion lion", "", false),
+        ("build now", "", false),
+        ("free", "", true),
+    ];
+    let dataset = daily(&tmp.join("texts"), &days);
+    let recipe = tmp.join("recipe.json");
+    let json = serde_json::json!({
+        "format": 1, "features": "tot-text-features-v1", "positive": "secret", "linear": {"l2": 0.05},
+        "text": {"max_terms": 1000, "min_texts": 1}, "margin_threshold": 0.8,
+    });
+    std::fs::write(&recipe, json.to_string()).expect("write recipe");
+    let out = tot_holdout(&[
+        &dataset,
+        "--by",
+        "time",
+        "--share",
+        "0.47",
+        "--recipe",
+        recipe.to_str().expect("utf-8 path"),
+        "--confidence",
+        "0.51",
+    ]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let said = String::from_utf8_lossy(&out.stdout);
+    let report = said.split_once("\n\n").expect("a header").1.replace(recipe.to_str().expect("utf-8 path"), "RECIPE");
+    assert_eq!(
+        report,
+        r#"all: 6 held out
+   agrees       gain   noise     AUC   Brier  confident   covers  of those
+    50.0%       +0.0     0.0   0.500   0.255      0.510   100.0%     50.0%  baseline
+    83.3%      +33.3    65.3   0.833   0.197      0.510    50.0%    100.0%  RECIPE
+
+reliability (p is the model's probability of "secret")
+  RECIPE
+    p 0.4 to 0.5  n     1  mean p 0.487  observed 0.000
+    p 0.5 to 0.6  n     3  mean p 0.575  observed 0.333
+    p 0.7 to 0.8  n     2  mean p 0.781  observed 1.000
+"#
+    );
+}
+
+/// The eval of decision models, on the made-up decisions: the model finds the planted rule, by more
+/// than chance, and the owner-only kinds are reported apart.
+#[test]
+fn holdout_of_the_decisions_example_beats_the_baseline() {
+    let recipe = "models/recipes/decision.example.json";
+    let dataset = committed_dataset("datasets/decisions-example");
+    let dataset = dataset.to_str().expect("utf-8 path");
+    let out = tot_holdout(&[dataset, "--by", "time", "--recipe", recipe, "--slice", "owner_only", "--agree", "0.8"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let said = String::from_utf8_lossy(&out.stdout);
+    let rows =
+        |name: &str| -> Vec<Vec<&str>> { said.lines().filter(|l| l.ends_with(name)).map(|l| l.split_whitespace().collect()).collect() };
+    let (base, model) = (rows("baseline"), rows(&format!("  {recipe}")));
+    assert_eq!(base[0][..4], ["57.5%", "+0.0", "0.0", "0.500"], "{said}");
+    assert_eq!(model[0][..8], ["78.8%", "+21.2", "14.5", "0.824", "0.166", "0.683", "57.5%", "82.6%"], "{said}");
+    for slice in ["all: 80 held out", "owner_only=\"no\": 54 held out", "owner_only=\"yes\": 26 held out"] {
+        assert!(said.contains(slice), "{said}");
+    }
+}
+
+/// No dataset in the repository is marked as real, read or not: `tot eval` refuses one only when it is
+/// given one. The datasheet of the decisions names the id of what is there.
+#[test]
+fn every_committed_dataset_is_synthetic() {
+    let mut found = 0;
+    for entry in std::fs::read_dir(repo_root().join("datasets")).expect("read datasets/").flatten() {
+        // `secret-real-text` holds only the list it is built from, elsewhere.
+        let Ok(text) = std::fs::read_to_string(entry.path().join("manifest.json")) else {
+            assert!(!entry.path().join("examples.jsonl").exists(), "{} has examples and no manifest", entry.path().display());
+            continue;
+        };
+        let manifest: Value = serde_json::from_str(&text).expect("json");
+        assert_eq!(manifest["provenance"]["synthetic"], true, "{}", entry.path().display());
+        found += 1;
+    }
+    assert!(found >= 4, "{found} datasets");
+    let manifest: Value = serde_json::from_str(&repo_file("datasets/decisions-example/manifest.json")).expect("json");
+    let id = manifest["examples"]["id"].as_str().expect("id");
+    assert!(repo_file("datasets/decisions-example/DATASHEET.md").contains(id));
+}
+
+#[test]
+fn holdout_refuses_what_it_cannot_split_or_show() {
+    let tmp = scratch_outside_work_trees("holdout-refuses");
+    let timed = eval_dataset(&tmp.join("timed"), &timed_lines());
+    let real = eval_dataset_marked(&tmp.join("real"), &real_lines(), false);
+    let recipe = "models/recipes/secret.json";
+    let other = tmp.join("other.json");
+    std::fs::write(&other, repo_file(recipe).replace("\"positive\": \"secret\"", "\"positive\": \"not_secret\"")).expect("write recipe");
+    let other = other.to_str().expect("utf-8 path");
+    for (args, why) in [
+        (&[&*timed, "--by", "when", "--recipe", recipe][..], "example \"d59\" has no \"when\" in its meta"),
+        (&[&*timed, "--by", "time", "--recipe", recipe, "--share", "1"], "--share must be above 0 and below 1"),
+        (&[&*timed, "--by", "time", "--recipe", recipe, "--agree", "90"], "--agree must be above 0 and at most 1"),
+        (&[&*timed, "--by", "time", "--recipe", recipe, "--share", "0.99"], "examples labeled otherwise among the 1 older"),
+        (&[&*timed, "--by", "time", "--recipe", recipe, "--slice", "kidn"], "no example has \"kidn\""),
+        (&[&*timed, "--by", "kind", "--recipe", recipe, "--agree", "0.9"], "to choose a confidence"),
+        (&[&*timed, "--by", "time", "--recipe", recipe, "--recipe", other], "don't all have the positive label"),
+        (&[&*real, "--by", "source", "--recipe", recipe], "not marked synthetic"),
+        (&[&*real, "--by", "source", "--recipe", recipe, "--allow-real", "--slice", "name"], "a context key's values"),
+    ] {
+        let out = tot_holdout(args);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && err.contains(why), "{args:?}: {err}");
+        assert_no_real_text(&out);
+    }
+}
+
 // `tot plan`: which checks to run for a trust level and a budget (docs/policy.md). The committed
 // example policy has one measured check and two placeholders; these are the example runs the docs show.
 
@@ -2560,7 +3336,7 @@ fn tot_lanes_writes_a_dataset_of_lane_outcomes() {
     let text = String::from_utf8_lossy(&done.stdout);
     assert!(
         text.starts_with(
-            "3 rows (1 merged_clean, 1 not_clean, 1 unknown written to unlabeled.jsonl, not in the dataset), 1 malformed rows skipped"
+            "3 rows (1 merged_clean, 1 not_clean, 1 unknown written to unlabeled.jsonl, not in the dataset), 0 repeated branch rows left out, 1 malformed rows skipped"
         ),
         "{text}"
     );

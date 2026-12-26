@@ -16,7 +16,7 @@
 use ring::digest;
 
 use super::tests::model;
-use super::{MAX_TEXT, TextModel};
+use super::{MAX_TEXT, Normalized, TextModel, Version};
 use crate::Model as _;
 
 const TEXT_BITS: &str = include_str!("../../tests/golden/text-bits.txt");
@@ -102,6 +102,24 @@ fn every_text_value_and_margin_gives_the_same_bits_on_every_platform() {
         assert_eq!(w, Some(g), "expected {w:?}, computed {g}");
     }
     assert_eq!(want.next(), None, "the file has more lines than the cases give");
+}
+
+/// What version 2 makes of each code point on its own, hashed: any change of its Unicode tables, or of
+/// the order of its steps, is a new [`TAG_V2`](super::TAG_V2).
+#[test]
+fn version_2_gives_every_code_point_the_same_normalization() {
+    let mut all = digest::Context::new(&digest::SHA256);
+    for c in '\0'..=char::MAX {
+        let mut bytes = [0; 4];
+        let n = Normalized::of(Version::V2, c.encode_utf8(&mut bytes));
+        all.update(n.chars.as_bytes());
+        all.update(b"\n");
+    }
+    assert_eq!(
+        hex(all.finish().as_ref()),
+        "0159f88d6f6eef9d31732ba15a257b4c178c9858976cbe7500aa34f3e0929a2c",
+        "version 2's normalization changed: it needs a new tag"
+    );
 }
 
 /// The cases keep reaching what they exist for.
