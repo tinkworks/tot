@@ -647,7 +647,7 @@ fn eval_refuses_bad_input() {
 
     let out = tot_eval(&["crates/tot-model/tests/golden/toy.json", eval_fixture(), "--positive", "secret"]);
     assert_eq!(out.status.code(), Some(1), "{}", err(&out));
-    assert!(err(&out).contains("does not read tot's string features (tot-string-features-v2)"), "{}", err(&out));
+    assert!(err(&out).contains("does not read tot's string features (tot-string-features-v3)"), "{}", err(&out));
     assert!(err(&out).contains("the model takes 3 features; this feature set has"), "{}", err(&out));
 
     let tmp = tot_testkit::Scratch::new("e2e-eval-refuses");
@@ -1816,7 +1816,7 @@ fn eval_refuses_a_text_the_model_cannot_read() {
     assert!(stderr.contains("example \"odd\"") && stderr.contains("no term of the model's vocabulary"), "{stderr}");
 }
 
-/// The published secret-model numbers (docs/benchmarks.md S1: p50 about 5 µs, 140 k/s on
+/// The published secret-model numbers (docs/benchmarks.md S1: p50 about 5 µs, 100 k/s on
 /// m3max-shared) must not silently rot by an order of magnitude. This test runs in the
 /// unoptimized test profile (local debug p50 about 42 µs and 18 k/s, 2026-12-25, the debug
 /// `bench_secret` example), and CI runners are shared and slower than m3max-shared, so the
@@ -1864,7 +1864,7 @@ fn secret_model_decision_latency_stays_within_the_published_tolerance() {
     let per_sec = 20_000.0 / t.elapsed().as_secs_f64();
     assert!(
         per_sec >= 3_000.0,
-        "throughput {per_sec:.0}/s is under the 3k/s debug-profile tolerance (published release S1 is about 140 k/s)"
+        "throughput {per_sec:.0}/s is under the 3k/s debug-profile tolerance (published release S1 is about 100 k/s)"
     );
 }
 

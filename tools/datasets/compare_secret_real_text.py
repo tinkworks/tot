@@ -47,10 +47,10 @@ KIN = {
 }
 # The made-up families of the shipped model's training with such lines (gen_secret_train.py).
 MADE_UP_KIN = {
-    "key_literal": ["hex_token", "password_literal", "long_token", "long_password"],
-    "neutral_literal": ["hex_token", "password_literal", "long_token", "long_password"],
-    "password_text": ["long_token", "long_password"],
-    "command_line": ["command_line_long", "command_line_long_65", "long_token", "long_password"],
+    "key_literal": ["hex_token", "password_literal", "long_token", "long_password", "digest_word_token", "joined_password"],
+    "neutral_literal": ["hex_token", "password_literal", "long_token", "long_password", "digest_word_token", "joined_password"],
+    "password_text": ["long_token", "long_password", "digest_word_token", "joined_password"],
+    "command_line": ["command_line_long", "command_line_long_65", "long_token", "long_password", "digest_word_token", "joined_password"],
 }
 FAMILIES = list(KIN)
 RECIPES = {"linear": "secret", "trees": "secret-trees"}

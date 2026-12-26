@@ -19,8 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SYNTHETIC = ROOT / "datasets/secret-vs-not"
 REAL_ID = "sha256:8509cf8fa86a7de2f5ad982c4b30640e541e65e30c8d9f68aee9f129aae5edcf"
-VERSION = "1.0.0"
-CREATED = "2026-12-25"
+VERSION = "1.1.0"
+CREATED = "2026-12-26"
 SEED = "tot-secret-train-v1"
 
 ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
@@ -52,9 +52,28 @@ PLAIN = [
     ("deploy --id ", " --wait"),
     ("POST /hook/", " HTTP/1.1"),
 ]
+# Text that says a digest or a version comes next.
+DIGEST_WORDS = [
+    ('  revision = "', '"'),
+    ("checksums: ", ""),
+    ("sha512 = ", ""),
+    ('"etag": "', '"'),
+    ('integrity="', '"'),
+    ("  hash('", "')"),
+    ("--version ", " --yes"),
+    ("branch: ", ""),
+    ("sha256:", ""),
+    ('tag="', '"'),
+    ('  "digest": "', '",'),
+    ('md5: "', '"'),
+]
 DIGESTS = [32, 40, 64]
+# The characters of a digest of 16, 20, 28, 32, 48 or 64 bytes in base64, with its padding or without.
+BASE64_DIGESTS = [22, 24, 27, 28, 38, 40, 43, 44, 64, 86, 88]
 BASE64 = ALNUM + "+/"
 SYMBOLS = ALNUM + "!#$%&*?@^~"
+# As password managers write them: `-`, `_` and `.` also join the words of names and paths.
+JOINED = SYMBOLS + "-_.-_.:+="
 
 
 class Stream:
@@ -195,6 +214,22 @@ def made_up():
         value = stream.text([BASE64, BASE64, ALNUM + "-_", ALNUM][kind], long())
         out.append({"id": f"long_token-{i}", "input": padded(value) if kind == 1 else value, "label": "secret", "meta": meta})
     add("long_password", "secret", 160, anywhere, lambda: stream.text(SYMBOLS, 25 + stream.below(76)))
+    # A token after a word for a digest is still a token unless it has a digest's length: without these, the
+    # word alone would make it harmless, for in the real text only digests come after one.
+    def undigested():
+        length = 20 + stream.below(80)
+        while length in BASE64_DIGESTS:
+            length = 20 + stream.below(80)
+        return length
+
+    for i in range(240):
+        before, after = DIGEST_WORDS[i % len(DIGEST_WORDS)]
+        around = before + ("\n" if before and after else "") + after
+        meta = {"prefix": before, "source": "digest_word_token", "surrounding": around}
+        alphabet = (BASE64, ALNUM, ALNUM + "-_", SYMBOLS)[i // len(DIGEST_WORDS) % 4]
+        out.append({"id": f"digest_word_token-{i}", "input": stream.text(alphabet, undigested()), "label": "secret", "meta": meta})
+    # Passwords with the bytes that join words, or the parts of a path read as harmless ones do.
+    add("joined_password", "secret", 160, anywhere, lambda: stream.text(JOINED, 14 + stream.below(17)))
     # `ssh-keygen` wraps a private key at 70 characters, MIME at 76.
     for i in range(150):
         length = (70, 76)[i % 2]

@@ -59,7 +59,25 @@ fn plain(value: &[u8], ctx: &Context<'_>) -> Vec<(&'static str, f64)> {
     let pem = pem_label(v);
     out.push(("format_pem", flag(pem.is_some())));
     out.push(("format_pem_private", flag(pem.is_some_and(|label| find(label, PEM_PRIVATE).is_some()))));
+
+    let bare = v.strip_prefix(b"+").or_else(|| v.strip_prefix(b"-")).unwrap_or(v);
+    let wordlike: Vec<usize> = letters_of(bare).into_iter().filter(|w| reads_as_word(w)).map(<[u8]>::len).collect();
+    let part = bare.split(|b| b"-_./:@+=,".contains(b)).map(<[u8]>::len).max().unwrap_or(0);
+    out.push(("value_word_ratio", ratio(wordlike.iter().sum(), bare.len())));
+    out.push(("value_word_longest", wordlike.iter().max().copied().unwrap_or(0) as f64));
+    out.push(("value_part_longest_ratio", ratio(part, bare.len())));
+    out.push(("value_separator_ratio", ratio(bare.iter().filter(|b| b"-_./:".contains(b)).count(), bare.len())));
     out
+}
+
+/// The words of `text` with every digit a cut.
+fn letters_of(text: &[u8]) -> Vec<&[u8]> {
+    text.split(u8::is_ascii_digit).flat_map(words_of).collect()
+}
+
+fn reads_as_word(w: &[u8]) -> bool {
+    let vowel = |b: &u8| b"aeiouy".contains(&b.to_ascii_lowercase());
+    w.len() >= 3 && w.iter().any(vowel) && !w.windows(5).any(|five| !five.iter().any(vowel))
 }
 
 fn plain_entropy(symbols: &[u8], size: usize) -> (f64, f64) {

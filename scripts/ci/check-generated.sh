@@ -29,7 +29,7 @@ check_dataset secret-vs-not tools/datasets/gen_secret_vs_not.py
 check_dataset moderation tools/datasets/gen_moderation.py
 check_dataset decisions-example tools/datasets/gen_decisions_example.py
 
-cargo run --quiet --locked -p tot --example extract_features -- datasets/secret-vs-not >"$tmp/features.jsonl"
+cargo run --quiet --locked -p tot --example extract_features -- --features tot-string-features-v2 datasets/secret-vs-not >"$tmp/features.jsonl"
 python3 -I tools/train/secret/train.py "$tmp/features.jsonl" "$tmp/secret.json" >/dev/null
 cmp -s apps/tot/tests/models/secret-1.1.0.json "$tmp/secret.json" || {
   echo "apps/tot/tests/models/secret-1.1.0.json does not match tools/train/secret/train.py on datasets/secret-vs-not" >&2

@@ -48,7 +48,7 @@ value alone. Each is read as its UTF-8 bytes and cut to the cap above. `tot eval
 ([evals.md](evals.md#tot-eval)) builds the `Context` this way; a training recipe must too, so a
 model sees the same features at training and at run time.
 
-## The features (version 2)
+## The features (version 3)
 
 Every value is finite and at least 0; flags are 0 or 1; ratios and shares are at most 1. A ratio
 whose denominator is 0 is 0.
@@ -83,6 +83,14 @@ whose denominator is 0 is 0.
 | `format_jwt` | three unpadded base64url parts joined by `.`, each of a length base64 can have; the header starts with `eyJ` and decodes to a JSON object, the payload has at least 3 bytes (`e30` is `{}`), the signature may be empty |
 | `format_uuid` | 8-4-4-4-12 hex digits |
 | `format_pem`, `format_pem_private` | the value holds `-----BEGIN <label>-----` with a label that is not empty or blank; that label contains `PRIVATE` |
+| `value_word_ratio`, `value_word_longest` | how much of the value reads as words, as a share of its bytes, and its longest word: a run of 3 or more letters, cut at case changes, with a vowel (`y` is one here) and at most 4 consonants in a row |
+| `value_part_longest_ratio` | the longest part between any of ``-_./:@+=,``, as a share of the bytes |
+| `value_separator_ratio` | the share of the bytes that are one of `-_./:` |
+| `value_named_digest` | the value is a digest that is named and as long as its name says, in hex or base64: MD5, SHA-1, SHA-2 or go.sum's `h1`, named at its start (`sha512-…`) or at the end of the prefix (`"sha256": "`). A name alone is not enough: a token after `sha256:` is still a token |
+| `value_url_password` | the value holds a URL with a password (`postgres://user:pw@host`), or is where the prefix's URL has one (`postgres://user:`). A port is not one |
+
+The `value_*` features skip one `+` or `-` at the start of the value, the mark of a diff's line. The first 54
+features are version 2, unchanged.
 
 The order is `NAMES` in the code. The word, file and prefix lists are sorted constants beside it,
 one entry a line.
@@ -126,16 +134,18 @@ and `token_count` are settings, not secrets.
 
 ## Versions
 
-`VERSION` is 2. A model trained on these features names them as its `feature_names`, in order, and
-records `"features": "tot-string-features-v2"` (`META_KEY`, `TAG`) in its `meta`; `fits(model)`
-checks both, since a feature can change meaning without changing its name. Any change to a name,
+`VERSION` is 3. A model trained on these features names them as its `feature_names`, in order, and
+records `"features": "tot-string-features-v3"` (`META_KEY`, `TAG`) in its `meta`; `fits(model)`
+checks both, since a feature can change meaning without changing its name. A model of version 2 fits
+too: version 3 only adds features at the end, and the model reads the 54 before them (`names_of`). A
+test compares those with the bits that version 2 had. Any change to a name,
 the order, a list, a cap, an alphabet, a threshold or a computation is a new version, and a model
 trained on the old one no longer fits.
 
 Two tests hold this. `the_spec_is_pinned` hashes one canonical description of every input that sets
 a value: the tag, the names in order, the caps, every word, file and prefix list, the alphabets
 and the thresholds; its failure says to bump the version. `features::bit_exact` pins the
-computations on its fifteen fixed inputs: it compares every value, bit for bit, with
+computations on its nineteen fixed inputs: it compares every value, bit for bit, with
 `crates/tot-model/tests/golden/feature-bits.txt`, whose hash is pinned too, and CI runs it on
 x86 and ARM Linux, 32-bit x86 and macOS arm64, with the model margins
 ([ci.md](ci.md)). The cases reach the list rules and the matcher branches named in the module,

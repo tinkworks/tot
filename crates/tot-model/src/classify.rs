@@ -165,7 +165,8 @@ impl Classifier {
             Body::Trees(trees) => trees.trees.iter().map(means).collect(),
         };
         let id = model.id().as_str().to_owned();
-        let version = model.meta().get("model_version").cloned().unwrap_or_else(|| features::TAG.to_owned());
+        let meta = model.meta();
+        let version = meta.get("model_version").or_else(|| meta.get(features::META_KEY)).cloned().unwrap_or_default();
         let model = features::fits(model).map_err(|_: Unfit| ClassifyError::ModelUnavailable)?;
         Ok(Self { model, means, id, version })
     }
@@ -176,8 +177,8 @@ impl Classifier {
         &self.id
     }
 
-    /// The model's version string: `meta.model_version` when the file names one, otherwise tot's
-    /// string-feature tag (`tot-string-features-v2`). Stable and non-secret.
+    /// The model's version string: `meta.model_version` when the file names one, otherwise the tag
+    /// of the string features it reads (`tot-string-features-v3`). Stable and non-secret.
     #[must_use]
     pub fn model_version(&self) -> &str {
         &self.version
@@ -229,7 +230,8 @@ impl Classifier {
                     }
                 }
                 explanation.push(FeatureContribution { feature: "bias", contribution: bias });
-                explanation.extend(NAMES.iter().zip(terms).map(|(feature, contribution)| FeatureContribution { feature, contribution }));
+                let read = NAMES.iter().zip(terms).take(self.model.model().features());
+                explanation.extend(read.map(|(feature, contribution)| FeatureContribution { feature, contribution }));
             }
         }
         if !explanation.iter().all(|term| term.contribution.is_finite()) {
