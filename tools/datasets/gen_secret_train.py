@@ -72,6 +72,8 @@ DIGESTS = [32, 40, 64]
 BASE64_DIGESTS = [22, 24, 27, 28, 38, 40, 43, 44, 64, 86, 88]
 BASE64 = ALNUM + "+/"
 SYMBOLS = ALNUM + "!#$%&*?@^~"
+# As password managers write them: `-`, `_` and `.` also join the words of names and paths.
+JOINED = SYMBOLS + "-_.-_.:+="
 
 
 class Stream:
@@ -226,6 +228,8 @@ def made_up():
         meta = {"prefix": before, "source": "digest_word_token", "surrounding": around}
         alphabet = (BASE64, ALNUM, ALNUM + "-_", SYMBOLS)[i // len(DIGEST_WORDS) % 4]
         out.append({"id": f"digest_word_token-{i}", "input": stream.text(alphabet, undigested()), "label": "secret", "meta": meta})
+    # Passwords with the bytes that join words, or the parts of a path read as harmless ones do.
+    add("joined_password", "secret", 160, anywhere, lambda: stream.text(JOINED, 14 + stream.below(17)))
     # `ssh-keygen` wraps a private key at 70 characters, MIME at 76.
     for i in range(150):
         length = (70, 76)[i % 2]

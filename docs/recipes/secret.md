@@ -38,7 +38,7 @@ The linear model is still rebuilt in CI, from the committed dataset (`scripts/ci
 `make generated`):
 
 ```bash
-cargo run -q -p tot --example extract_features -- datasets/secret-vs-not > /tmp/secret-features.jsonl
+cargo run -q -p tot --example extract_features -- --features tot-string-features-v2 datasets/secret-vs-not > /tmp/secret-features.jsonl
 python3 -I tools/train/secret/train.py /tmp/secret-features.jsonl /tmp/secret-1.1.0.json
 ```
 

@@ -371,7 +371,7 @@ mod tests {
              drivers:\n\
              \x20\x20name_secret_word: +2\n\
              \x20\x20provider_prefix: +2\n\
-             features: 59 recorded\n"
+             features: 60 recorded\n"
         );
         assert!(!r.to_json().contains("sk-9fK2"), "the record carries no content: {}", r.to_json());
         assert_eq!(r.input_id, "req-123");

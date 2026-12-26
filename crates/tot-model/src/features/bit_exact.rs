@@ -27,7 +27,7 @@ const AT_CAP_WORD: &[u8] = b"token111111111111111111111111111";
 
 const FEATURE_BITS: &str = include_str!("../../tests/golden/feature-bits.txt");
 /// The SHA-256 of `tests/golden/feature-bits.txt`.
-const FEATURE_BITS_SHA256: &str = "b1ce7fd747d232f62d1c8bb3a861f378f272e1b8836380b00067531b1c1e0b9d";
+const FEATURE_BITS_SHA256: &str = "aa3797572c16286fa4c114cc88ee95b0fa134a7cb6def9b024bc01a4dac5b1d8";
 
 /// Each case's name, value and context, in one fixed order.
 fn cases() -> Vec<(&'static str, Vec<u8>, Context<'static>)> {
@@ -66,6 +66,8 @@ fn cases() -> Vec<(&'static str, Vec<u8>, Context<'static>)> {
         ("word_at_max_word", b"v".to_vec(), Context::new().name(AT_CAP_WORD)),
         ("camel_test_path", b"foo".to_vec(), Context::new().path(b"FooTest.java")),
         ("v3_named_digest", b"0f".repeat(32), Context::new().prefix(b"  \"sha256\": \"")),
+        ("v3_url_password", b"postgres://user:pw@db.example.org/app".to_vec(), Context::new()),
+        ("v3_url_prefix", b"p-w_1".to_vec(), Context::new().prefix(b"url: postgres://user:")),
         ("v3_words_and_parts", b"+github.com/fooBar/some-thing@v1.2.3".to_vec(), Context::new()),
     ]
 }
@@ -152,6 +154,8 @@ fn the_cases_reach_what_they_pin() {
     assert_eq!(on("word_at_max_word", "name_secret_word"), 1.0, "at the cap the word is still looked up");
     assert_eq!(on("camel_test_path", "file_test_path"), 1.0, "FooTest splits camel-case with no test segment");
     assert_eq!(on("v3_named_digest", "value_named_digest"), 1.0);
+    assert_eq!(on("v3_url_password", "value_url_password"), 1.0);
+    assert_eq!(on("v3_url_prefix", "value_url_password"), 1.0);
     assert_eq!(on("v3_words_and_parts", "value_word_longest"), 6.0, "github");
     let share = on("mixed_password", "entropy_bytes_share");
     assert!(share > 0.0 && share < 1.0, "{share}");

@@ -12,7 +12,7 @@ as possible — the record is what an appeal is argued from).
 | `version` | The record format's version (1). Any other version is refused. |
 | `input_id` | The input's id — a request id, a content hash — supplied by the caller. Never the input's content. |
 | `model` | The model's id (`sha256:...` for a loaded tot-format model). |
-| `model_version` | The model's version as the caller names it (a release name, a feature-set tag such as `tot-string-features-v2`). |
+| `model_version` | The model's version as the caller names it (a release name, a feature-set tag such as `tot-string-features-v3`). |
 | `score` | The raw margin the decision summed to. |
 | `threshold` | The threshold the score was compared with. |
 | `positive` | The verdict: `score >= threshold`. Checked against the two numbers, never taken on trust. |
@@ -41,15 +41,15 @@ A candidate on a request from a stranger is scored by the string features
 
 ```
 decision for req-123: positive (score 3 >= threshold 0)
-model sha256:model (tot-string-features-v2)
+model sha256:model (tot-string-features-v3)
 drivers:
   name_secret_word: +2
   provider_prefix: +2
-features: 54 recorded
+features: 60 recorded
 ```
 
 That is `DecisionRecord::explain` verbatim for the record a unit test builds
 (`decision_log::tests::a_strangers_request_explained`): the candidate's name called it a
 secret and it carried a known key prefix, two points each against a bias of −1. The full
-record also holds all 54 feature values, so the appeal can be checked feature by feature —
+record also holds all 60 feature values, so the appeal can be checked feature by feature —
 without the record holding the candidate itself.

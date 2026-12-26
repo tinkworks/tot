@@ -128,6 +128,7 @@ pub const NAMES: &[&str] = &[
     "value_part_longest_ratio",
     "value_separator_ratio",
     "value_named_digest",
+    "value_url_password",
 ];
 
 /// Where the candidate was found. Every field is optional (empty) and read up to its cap.
@@ -429,6 +430,7 @@ pub fn extract(value: &[u8], context: &Context<'_>) -> Features {
     out.push("value_part_longest_ratio", ratio(value::longest_part(bare), bare.len()));
     out.push("value_separator_ratio", ratio(bare.iter().filter(|b| SEPARATORS.contains(b)).count(), bare.len()));
     out.push("value_named_digest", flag(value::named_digest(bare, prefix)));
+    out.push("value_url_password", flag(value::url_password(bare, prefix)));
 
     debug_assert_eq!(out.values.len(), NAMES.len(), "every name has a value");
     Features { values: out.values }
@@ -700,6 +702,12 @@ const DIGEST_JOINTS: &[u8] = b"-:=";
 
 /// What may be between a digest's name at the end of the prefix and the value (`"sha512": "`).
 const DIGEST_GAP: &[u8] = b"-:= \t\"'>,";
+
+/// What comes before the user, password and host of a URL.
+const URL_START: &[u8] = b"://";
+
+/// The bytes that end the user, password and host of a URL.
+const URL_ENDS: &[u8] = b"/?#";
 
 /// Words that make a following secret or key word a secret (`api` `key`, `private` `key`,
 /// `access` `token`), as do the secret words themselves (`secret` `key`). Sorted.

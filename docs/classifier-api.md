@@ -84,7 +84,7 @@ remain the open decision in [#13](https://github.com/tinkworks/tot/issues/13); t
 A model file is canonical JSON pinned by its `sha256:` id (docs/model-format.md); `Classifier::load`
 verifies the pin before the model is usable. The id identifies the exact bytes; `model_version()`
 reports the file's `meta.model_version` or, as for `models/secret.json`, its feature tag
-(`tot-string-features-v2`). Log the id and version next to decisions so a report names the model
+(`tot-string-features-v3`). Log the id and version next to decisions so a report names the model
 that answered; a retrained model is a new file and a new id, never an edit under the same pin.
 Feature-set version mismatches are refused at load (`ModelUnavailable`).
 
@@ -92,7 +92,7 @@ Feature-set version mismatches are refused at load (`ModelUnavailable`).
 
 Published in [benchmarks.md](benchmarks.md#the-secret-classifier) (row `S3`, measured by
 `python3 -I bench/secret/run.py 5` on `m3max-shared`): the `classify` path includes building tot's
-feature context from the bounded `before`/`after`, extracting the 54 string features and scoring the
+feature context from the bounded `before`/`after`, extracting the string features and scoring the
 model; it has no async, no allocation beyond the context join, the feature vector, the
 explanation and a JWT's decoded header, and no I/O. The underlying `StringModel::decide`
 latency is row `S1`.

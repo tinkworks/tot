@@ -18,7 +18,7 @@ fn on(x: &Features, start: &str) -> Vec<&'static str> {
 }
 
 /// The SHA-256 of [`spec`].
-const SPEC_SHA256: &str = "bc24435dd47b5afa3d13b2113acae029b17c61a593943526c5b7d349162ee99c";
+const SPEC_SHA256: &str = "b577afb65c8fb2c94c6e4af82b1965e881ac1162809c415a977a9f3e36e80118";
 
 /// The word, file and prefix lists, by name.
 fn lists() -> [(&'static str, &'static [&'static str]); 21] {
@@ -103,6 +103,8 @@ fn spec() -> String {
         ("part_ends", PART_ENDS),
         ("digest_joints", DIGEST_JOINTS),
         ("digest_gap", DIGEST_GAP),
+        ("url_start", URL_START),
+        ("url_ends", URL_ENDS),
     ] {
         out.push_str(&format!("{k} \"{}\"\n", bytes.escape_ascii()));
     }
@@ -616,6 +618,35 @@ fn words_and_parts_of_a_value() {
         let x = f(value.as_bytes(), &Context::new());
         let got = ["value_word_ratio", "value_word_longest", "value_part_longest_ratio", "value_separator_ratio"].map(|n| get(&x, n));
         assert_eq!(got, want, "{value:?}");
+    }
+}
+
+#[test]
+fn a_url_may_hold_a_password() {
+    for (prefix, value, want) in [
+        ("", "postgres://user:pw@host/db", 1.0),
+        ("", "+redis://:pw@host", 1.0),
+        ("", "url=https://user:p@w@host?x", 1.0),
+        ("", "https://host/a:b@c", 0.0),
+        ("", "https://host:80/x@y", 0.0),
+        ("", "https://user@host", 0.0),
+        ("", "https://user:@host", 0.0),
+        ("", "git@host:user/repo", 0.0),
+        ("", "://", 0.0),
+        ("", "", 0.0),
+        // The value is the password.
+        ("url: postgres://user:", "pw", 1.0),
+        ("see https://host/ and redis://:", "8pw", 1.0),
+        ("url: postgres://user:", "p/w", 1.0),
+        ("http://localhost:", "8080/some/path", 0.0),
+        ("http://localhost:", "8080", 0.0),
+        ("http://localhost:", "", 0.0),
+        ("http://host/a:", "pw", 0.0),
+        ("https://user:pw@host:", "pw", 0.0),
+        ("http://host: ", "pw", 0.0),
+        ("key: ", "pw", 0.0),
+    ] {
+        assert_eq!(get(&f(value.as_bytes(), &Context::new().prefix(prefix.as_bytes())), "value_url_password"), want, "{prefix:?} {value:?}");
     }
 }
 

@@ -1,8 +1,8 @@
 //! What a value looks like to a reader: words, parts, and a digest that is named as one.
 
 use super::{
-    BASE64_MAX_PAD, DIFF_MARKS, DIGEST_GAP, DIGEST_JOINTS, DIGESTS, PART_ENDS, WORD_MAX_CONSONANTS, WORD_MIN, WORD_VOWELS, is_base64_any,
-    trim_end, words,
+    BASE64_MAX_PAD, BLANKS, DIFF_MARKS, DIGEST_GAP, DIGEST_JOINTS, DIGESTS, PART_ENDS, URL_ENDS, URL_START, WORD_MAX_CONSONANTS, WORD_MIN,
+    WORD_VOWELS, find, is_base64_any, trim_end, words,
 };
 
 /// `v` without the mark of a diff's line, if it starts with one.
@@ -56,6 +56,28 @@ pub(super) fn named_digest(v: &[u8], prefix: &[u8]) -> bool {
         }
         before.len() < prefix.len() && ends_with_word(before, name) && is_digest(v, *size)
     })
+}
+
+/// `v` holds a URL with a password that is not empty (`postgres://user:password@host/db`), or is
+/// where a URL at the end of `prefix` has one (`postgres://user:`). A port is not a password.
+pub(super) fn url_password(v: &[u8], prefix: &[u8]) -> bool {
+    if let Some(start) = find(v, URL_START) {
+        let authority = until_url_end(v.get(start + URL_START.len()..).unwrap_or_default());
+        // The host starts after the last `@`, and the password after the first `:`.
+        let user = authority.iter().rposition(|b| *b == b'@').map_or(&[][..], |at| &authority[..at]);
+        return user.iter().position(|b| *b == b':').is_some_and(|colon| colon + 1 < user.len());
+    }
+    let Some(start) = prefix.windows(URL_START.len()).rposition(|w| w == URL_START) else {
+        return false;
+    };
+    let user = &prefix[start + URL_START.len()..];
+    let open = user.contains(&b':') && !user.iter().any(|b| URL_ENDS.contains(b) || BLANKS.contains(b) || *b == b'@');
+    open && !until_url_end(v).iter().all(u8::is_ascii_digit)
+}
+
+/// The start of `text` up to the end of a URL's user, password and host.
+fn until_url_end(text: &[u8]) -> &[u8] {
+    text.split(|b| URL_ENDS.contains(b)).next().unwrap_or_default()
 }
 
 /// `text` ends with `word`, in any case, and with no letter or digit right before it.
