@@ -108,7 +108,7 @@ non-hermetic build, and whether small nets are needed at all.
 
 ## The secret classifier
 
-`models/secret.json` (id `sha256:77f57aa3…`, docs/recipes/secret.md) on the 800-example
+`models/secret.json` (id `sha256:9c576f08…`, docs/recipes/secret.md) on the 800-example
 `datasets/secret-vs-not` version 1.1.0: `bench/secret/run.py` builds the release
 `bench_secret` example and runs five warm rounds (per-decision latency measured on each call,
 throughput over the same 20,000 decisions, peak RSS under `/usr/bin/time -l`), five rounds

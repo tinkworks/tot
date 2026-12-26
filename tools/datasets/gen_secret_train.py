@@ -10,6 +10,7 @@ examples alone teach the wrong thing; and the examples of `secret-vs-not` that h
 with them, or the model would never read one. The same bytes every time.
 """
 
+import base64
 import hashlib
 import json
 import sys
@@ -41,6 +42,16 @@ LITERALS = [
     ("  verify('", "')"),
     ('    return "', '"'),
 ]
+PLAIN = [
+    ("key ", ""),
+    ("  - ", ""),
+    ("use ", " for now"),
+    ("X=", ""),
+    ('curl -H "X-Id: ', '"'),
+    ("see `", "` above"),
+    ("deploy --id ", " --wait"),
+    ("POST /hook/", " HTTP/1.1"),
+]
 DIGESTS = [32, 40, 64]
 BASE64 = ALNUM + "+/"
 SYMBOLS = ALNUM + "!#$%&*?@^~"
@@ -67,6 +78,63 @@ class Stream:
 
     def text(self, alphabet, length):
         return "".join(alphabet[self.below(len(alphabet))] for _ in range(length))
+
+
+def padded(text):
+    """Base64 `text` cut and padded as an encoder ends it: some of it needs no padding, some one or two `=`."""
+    whole = len(text) // 4 * 4
+    return text[: whole - len(text) % 3] + "=" * (len(text) % 3)
+
+
+def field(value):
+    """A length and the bytes, as SSH writes them."""
+    return len(value).to_bytes(4, "big") + value
+
+
+def key_files(stream):
+    """Files laid out as a private key's, of random bytes: (layout, line length, bytes, the private part).
+
+    The first four are what `ssh-keygen` writes, the others `openssl genpkey` and `openssl ecparam -genkey`.
+    """
+    draw = lambda n: bytes(stream.byte() for _ in range(n))
+    ssh_name = lambda: "".join([stream.text(ALNUM[26:52], 1 + stream.below(12)), "@", stream.text(ALNUM[26:52], 1 + stream.below(12))])
+
+    def openssh(kind, public, private, hidden):
+        secret = draw(4) * 2 + field(kind) + private + field(ssh_name().encode())
+        secret += bytes(range(1, 1 + -len(secret) % 8))
+        head = b"openssh-key-v1\0" + field(b"none") * 2 + field(b"") + (1).to_bytes(4, "big")
+        return head + field(field(kind) + public) + field(secret), hidden
+
+    d, q = draw(32), draw(32)
+    yield "ssh-ed25519", 70, *openssh(b"ssh-ed25519", field(q), field(q) + field(d + q), d)
+    d, q = draw(32), b"\4" + draw(64)
+    curve = field(b"nistp256") + field(q)
+    yield "ssh-ecdsa", 70, *openssh(b"ecdsa-sha2-nistp256", curve, curve + field(d), d)
+    for bits in (2048, 3072):
+        size = bits // 8
+        n, primes = b"\0" + draw(size), field(draw(size)) + field(draw(size // 2)) + field(b"\0" + draw(size // 2)) + field(b"\0" + draw(size // 2))
+        e = field(b"\1\0\1")
+        yield f"ssh-rsa-{bits}", 70, *openssh(b"ssh-rsa", e + field(n), field(n) + e + primes, primes)
+    d, q = draw(32), draw(64)
+    p256, point = bytes.fromhex("06082a8648ce3d030107"), bytes.fromhex("a14403420004") + q
+    yield "sec1-p256", 64, bytes.fromhex("30770201010420") + d + b"\xa0\x0a" + p256 + point, d
+    d, q = draw(32), draw(64)
+    point = bytes.fromhex("a14403420004") + q
+    yield "pkcs8-p256", 64, bytes.fromhex("308187020100301306072a8648ce3d0201") + p256 + bytes.fromhex("046d306b0201010420") + d + point, d
+    d = draw(32)
+    yield "pkcs8-ed25519", 64, bytes.fromhex("302e020100300506032b657004220420") + d, d
+
+
+def private_lines(stream):
+    """The base64 lines of each file of `key_files` that hold 8 or more bytes of the private part, with the lines around."""
+    for layout, width, data, hidden in key_files(stream):
+        text = base64.b64encode(data).decode()
+        lines = [text[i : i + width] for i in range(0, len(text), width)]
+        start = data.index(hidden)
+        for i, line in enumerate(lines):
+            first, end = i * width * 3 // 4, (i * width + len(line)) * 3 // 4
+            if min(end, start + len(hidden)) - max(first, start) >= 8:
+                yield layout, line, lines[max(0, i - 2) : i], lines[i + 1 : i + 3]
 
 
 def made_up():
@@ -110,6 +178,43 @@ def made_up():
                 meta = {"prefix": "", "source": family, "surrounding": around}
                 name = {"": "bare", "+": "added", "-": "removed"}[mark]
                 out.append({"id": f"{family}-{name}-{i}", "input": mark + value(), "label": "secret", "meta": meta})
+
+    # The same for longer secrets. Every other secret here and in the two sets ends at 65 bytes, but for
+    # those with a secret word; the harmless strings do not, so without these any longer value reads as harmless.
+    # Lengths up to erk's 512 bytes, as many from 65 to 129 as from each doubling after it.
+    def long():
+        low = 65 << stream.below(3)
+        return min(512, low + stream.below(low))
+
+    anywhere = LITERALS + PLAIN
+    for i in range(600):
+        before, after = anywhere[i % len(anywhere)]
+        around = before + ("\n" if before and after else "") + after
+        meta = {"prefix": before, "source": "long_token", "surrounding": around}
+        kind = i // len(anywhere) % 4
+        value = stream.text([BASE64, BASE64, ALNUM + "-_", ALNUM][kind], long())
+        out.append({"id": f"long_token-{i}", "input": padded(value) if kind == 1 else value, "label": "secret", "meta": meta})
+    add("long_password", "secret", 160, anywhere, lambda: stream.text(SYMBOLS, 25 + stream.below(76)))
+    # `ssh-keygen` wraps a private key at 70 characters, MIME at 76.
+    for i in range(150):
+        length = (70, 76)[i % 2]
+        for mark in ("", "+", "-"):
+            line = lambda: mark + stream.text(BASE64, length)
+            around = f"{line()}\n{line()}\n\n{line()}" if i // 2 % 2 else ""
+            meta = {"prefix": "", "source": "alone_key_line_long", "surrounding": around}
+            name = {"": "bare", "+": "added", "-": "removed"}[mark]
+            out.append({"id": f"alone_key_line_long-{name}-{i}", "input": line(), "label": "secret", "meta": meta})
+    # The lines of a key file are not all random: they hold names, lengths and zeros as well.
+    seen = {}
+    for _ in range(40):
+        for layout, line, above, below in private_lines(stream):
+            i = seen[layout] = seen.get(layout, -1) + 1
+            if i >= 40:
+                continue
+            mark = ("+", "-", "")[i % 3]
+            around = "\n".join([*(mark + x for x in above), "", *(mark + x for x in below)]) if i // 3 % 2 else ""
+            meta = {"prefix": "", "source": "key_file_line", "surrounding": around}
+            out.append({"id": f"key_file_line-{layout}-{i}", "input": mark + line, "label": "secret", "meta": meta})
     return out
 
 

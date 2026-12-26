@@ -5,6 +5,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 
 python3 -I - "$here/../../tools/datasets/gen_secret_train.py" <<'E'
+import base64
 import contextlib
 import importlib.util
 import io
@@ -50,7 +51,7 @@ class Build(unittest.TestCase):
         ids = [e["id"] for e in examples]
         self.assertEqual(len(ids), len(set(ids)))
         parts = {p: [e for e in examples if e["id"].startswith(p + "-")] for p in ("synthetic", "named")}
-        self.assertEqual({p: len(e) for p, e in parts.items()}, {"synthetic": 1846, "named": 711})
+        self.assertEqual({p: len(e) for p, e in parts.items()}, {"synthetic": 3336, "named": 711})
         for e in parts["synthetic"]:
             self.assertLessEqual(set(e.get("meta", {})), {"prefix", "surrounding"}, "as erk shows it")
         self.assertTrue(all({"name", "path"} & set(e["meta"]) for e in parts["named"]))
@@ -69,6 +70,33 @@ class Build(unittest.TestCase):
         self.assertEqual({(e["input"][0] if len(e["input"]) == 65 else "", len(e["input"])) for e in lines}, {("", 64), ("+", 65), ("-", 65)})
         self.assertEqual({e["label"] for e in lines}, {"secret"})
         self.assertEqual({e["meta"]["surrounding"].count("\n") for e in lines}, {0, 4})
+
+    def test_no_kind_of_value_ends_where_the_harmless_ones_go_on(self):
+        lengths = {}
+        for e in gen.made_up():
+            lengths.setdefault(e["meta"]["source"], []).append(len(e["input"]))
+        self.assertEqual({n - 1 for n in lengths["alone_key_line_long"]} & {70, 76}, {70, 76})
+        self.assertLessEqual(max(lengths["long_token"]), 512, "erk's maximum")
+        for low in (65, 130, 260):
+            self.assertGreater(sum(low <= n < 2 * low for n in lengths["long_token"]), 100, low)
+
+    def test_a_padded_value_is_base64(self):
+        for n in range(4, 20):
+            value = gen.padded("A" * n)
+            self.assertEqual((len(value) % 4, len(value) <= n + 2), (0, True), n)
+            base64.b64decode(value, validate=True)
+
+    def test_a_key_files_lines_hold_its_private_part(self):
+        layouts = {}
+        for layout, width, data, hidden in gen.key_files(gen.Stream("test")):
+            self.assertIn(hidden, data)
+            layouts[layout] = (width, len(data))
+        self.assertEqual({k: v for k, v in layouts.items() if not k.startswith("ssh")}, {"sec1-p256": (64, 121), "pkcs8-p256": (64, 138), "pkcs8-ed25519": (64, 48)}, "as openssl writes them")
+        lines = [(layout, line) for layout, line, _, _ in gen.private_lines(gen.Stream("test"))]
+        self.assertEqual({layout for layout, _ in lines}, set(layouts))
+        starts = {layout: line[:9] for layout, line in lines if "ssh" not in layout}
+        self.assertEqual((starts["sec1-p256"], starts["pkcs8-ed25519"]), ("MHcCAQEEI", "MC4CAQAwB"))
+        self.assertFalse([line for _, line in lines if line.startswith("b3BlbnNzaC1rZXktdjE")], "the first line of an OpenSSH key holds no private part")
 
     def test_another_set_is_refused(self):
         gen.REAL_ID = self.pinned

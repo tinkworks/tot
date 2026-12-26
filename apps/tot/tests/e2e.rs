@@ -1995,10 +1995,10 @@ fn short_tokens_in_neutral_quoted_literals_score_above_erks_threshold() {
 /// candidate before the value, text after it, the value kinds tried in it). `-p` belongs to the
 /// candidate: erk reads `-p<password>` as one word.
 const ERK_SHAPES: &[(&str, &str, &str, &str, &[ShapeValue])] = {
-    use ShapeValue::{Alnum, AlnumLong, Hex, KeyLine, Symbols};
-    const ALL: &[ShapeValue] = &[Symbols, Alnum, AlnumLong, Hex];
+    use ShapeValue::{Alnum, AlnumLong, Hex, KeyLine, KeyStart, Longest, Symbols};
+    const ALL: &[ShapeValue] = &[Symbols, Alnum, AlnumLong, Longest, Hex];
     // Without hex: alone on a line it reads as a digest, and both models suppress about nine in ten.
-    const DIFF: &[ShapeValue] = &[Symbols, Alnum, AlnumLong, KeyLine];
+    const DIFF: &[ShapeValue] = &[Symbols, Alnum, AlnumLong, Longest, KeyLine, KeyStart];
     &[
         ("prose `pw <v>`", "pw ", "", "", ALL),
         ("prose `log in with <v> …`", "log in with ", "", " for the staging box", ALL),
@@ -2034,16 +2034,27 @@ const ERK_SHAPES: &[(&str, &str, &str, &str, &[ShapeValue])] = {
 
 /// What a value of an [`ERK_SHAPES`] line is: a password with symbols (14 to 24 bytes, two or more
 /// of `!#$%&*?@^~`, as erk's own examples), a random alphanumeric token, short (20 to 24 bytes, erk's
-/// base64 minimum is 20) or long (32 to 64), lower-case hex (32 to 64, erk's hex minimum is 32), or a
-/// full line of a private key's body (64 base64 characters). A certificate's lines look like a key's:
-/// in a diff that shows no header, both must be kept.
+/// base64 minimum is 20) or long (32 to 64), lower-case hex (32 to 64, erk's hex minimum is 32),
+/// base64 longer than any other kind (65 to 512, erk's maximum), or a line of a private key: a full one
+/// of its body, as PEM (64), `ssh-keygen` (70) and MIME (76) wrap it, or the first of a PKCS#8 Ed25519
+/// or SEC1 P-256 key, which starts with fixed bytes. A certificate's lines look like a key's: in a diff
+/// that shows no header, both must be kept.
 #[derive(Clone, Copy, Debug)]
 enum ShapeValue {
     Symbols,
     Alnum,
     AlnumLong,
     Hex,
+    Longest,
     KeyLine,
+    KeyStart,
+}
+
+impl ShapeValue {
+    /// The model before #108 is no measure for these: it suppresses most of the longest.
+    const fn never_suppressed(self) -> bool {
+        matches!(self, Self::Longest | Self::KeyLine | Self::KeyStart)
+    }
 }
 
 /// erk's examples of passwords its entropy detector redacts, in the lines erk shows them in
@@ -2061,7 +2072,8 @@ const SHAPE_TOLERANCE: usize = 3;
 /// No line shape erk scans loses secrets to the classifier (#111): for each of [`ERK_SHAPES`] and
 /// each kind of value, 100 values drawn here from a fixed counter are scored with the context erk
 /// passes, and the committed model may suppress (score below erk's 0.10) at most
-/// [`SHAPE_TOLERANCE`] more of them than the model before #108 (`tests/models/secret-1.0.0.json`,
+/// [`SHAPE_TOLERANCE`] more of them (of the longest values and the lines of a key, that many in all)
+/// than the model before #108 (`tests/models/secret-1.0.0.json`,
 /// `sha256:a9045641…`, committed as the reference). Each fix pass of #111 moved a regression to a
 /// context nothing measured (quoted tokens, then plain-text passwords at about half suppressed);
 /// this covers the contexts erk exists for. erk's own example passwords must score 0.10 or more.
@@ -2097,9 +2109,16 @@ fn secret_model_suppresses_no_erk_shape_more_than_the_model_before_108() {
             ShapeValue::Alnum => (ALNUM, 20 + next(5)),
             ShapeValue::AlnumLong => (ALNUM, 32 + next(33)),
             ShapeValue::Hex => (HEX, 32 + next(33)),
-            ShapeValue::KeyLine => (BASE64, 64),
+            ShapeValue::Longest => (BASE64, 65 + next(448)),
+            ShapeValue::KeyLine => (BASE64, [64, 70, 76][next(3)]),
+            ShapeValue::KeyStart => (BASE64, 64),
         };
-        let v: String = (0..len).map(|_| char::from(alphabet[next(alphabet.len())])).collect();
+        let mut v: String = (0..len).map(|_| char::from(alphabet[next(alphabet.len())])).collect();
+        if matches!(kind, ShapeValue::KeyStart) {
+            // The DER before the 32 private bytes.
+            let start = ["MC4CAQAwBQYDK2VwBCIEI", "MHcCAQEEI"][next(2)];
+            v.replace_range(..start.len(), start);
+        }
         let has = |f: fn(&u8) -> bool| v.as_bytes().iter().any(f);
         let ok = match kind {
             ShapeValue::Symbols => {
@@ -2108,7 +2127,7 @@ fn secret_model_suppresses_no_erk_shape_more_than_the_model_before_108() {
                     && has(u8::is_ascii_lowercase)
                     && has(u8::is_ascii_uppercase)
             }
-            ShapeValue::Alnum | ShapeValue::AlnumLong | ShapeValue::KeyLine => {
+            ShapeValue::Alnum | ShapeValue::AlnumLong | ShapeValue::Longest | ShapeValue::KeyLine | ShapeValue::KeyStart => {
                 has(u8::is_ascii_digit) && has(u8::is_ascii_lowercase) && has(u8::is_ascii_uppercase)
             }
             ShapeValue::Hex => has(u8::is_ascii_digit) && has(u8::is_ascii_lowercase),
@@ -2131,7 +2150,7 @@ fn secret_model_suppresses_no_erk_shape_more_than_the_model_before_108() {
             let row = format!("{name} | {kind:?} | {was} | {is}");
             table.push_str(&row);
             table.push('\n');
-            if is > was + SHAPE_TOLERANCE {
+            if is > SHAPE_TOLERANCE + if kind.never_suppressed() { 0 } else { was } {
                 worse.push(row);
             }
         }

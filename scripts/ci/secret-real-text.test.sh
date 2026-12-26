@@ -420,6 +420,13 @@ class Sources(unittest.TestCase):
         self.assertFalse(side(unseen, "read") & {r["repository"].lower() for r in listed})
         self.assertEqual(side(unseen, "erk"), side(listed, "erk"), "erk's held-out set stays apart from both")
 
+    def test_the_manifest_names_the_list_and_only_the_runs_that_were_read(self):
+        for name, runs in (("sources.tsv", True), ("unseen.tsv", False)):
+            path = gen.SOURCES.with_name(name)
+            source = gen.provenance(gen.load_sources(path), "stub", path)["source"]
+            self.assertIn(f" of datasets/secret-real-text/{name} (rows ", source)
+            self.assertEqual(" run " in source, runs, name)
+
     def test_a_bad_row_is_refused(self):
         for rows in [
             ["kaeawc/x\tabc\tMIT\tread"],

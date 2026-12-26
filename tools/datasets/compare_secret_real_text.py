@@ -47,10 +47,10 @@ KIN = {
 }
 # The made-up families of the shipped model's training with such lines (gen_secret_train.py).
 MADE_UP_KIN = {
-    "key_literal": ["hex_token", "password_literal"],
-    "neutral_literal": ["hex_token", "password_literal"],
-    "password_text": [],
-    "command_line": ["command_line_long", "command_line_long_65"],
+    "key_literal": ["hex_token", "password_literal", "long_token", "long_password"],
+    "neutral_literal": ["hex_token", "password_literal", "long_token", "long_password"],
+    "password_text": ["long_token", "long_password"],
+    "command_line": ["command_line_long", "command_line_long_65", "long_token", "long_password"],
 }
 FAMILIES = list(KIN)
 RECIPES = {"linear": "secret", "trees": "secret-trees"}
@@ -60,10 +60,11 @@ ERK_MARGIN = -2.1972245773362196
 JOBS = 3
 # A full line of a PEM block, after a diff's marker or not: a certificate's or a key's.
 PEM_LINE = re.compile(r"[+-]?[A-Za-z0-9+/]{64}")
-# Made-up lines of a private key's body, each on its own in a diff.
+# Made-up lines of a private key's body, each on its own in a diff, as PEM (64), `ssh-keygen` (70) and MIME (76)
+# wrap them.
 KEY_LINES = [
-    {"id": f"key-{mark}{i}", "input": mark + base64.b64encode(hashlib.sha512(b"tot-key-line-%d" % i).digest()[:48]).decode()}
-    for i in range(500)
+    {"id": f"key-{mark}{i}", "input": mark + base64.b64encode(hashlib.sha512(b"tot-key-line-%d" % i).digest()).decode()[: (64, 70, 76)[i % 3]]}
+    for i in range(501)
     for mark in "+-"
 ]
 
