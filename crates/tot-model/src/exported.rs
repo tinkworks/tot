@@ -1,11 +1,13 @@
-//! Parity tests of the exporters (`tools/export`, docs/exporters.md): a tiny `xgboost` model and a
-//! tiny `lightgbm` model, exported to this format by `tools/export/parity.py`, which also recorded
-//! each library's own raw margin and the leaf each tree reached for every test row. The rows
-//! include missing values and, for every split, its feature at the threshold and just around it
-//! (and `lightgbm`'s zero band, in two more models trained with `zero_as_missing`). This evaluator must reach the same leaf in every tree, so no row's
-//! decision flips; the margin may differ only where the library adds in `f32` (`xgboost`).
+//! Parity tests of exported models (docs/exporters.md): a tiny `xgboost` model, exported to this
+//! format by `tools/export/parity.py`, and three tiny `lightgbm` models from an exporter since
+//! removed. Beside each is the library's own raw margin and the leaf each tree reached for every
+//! test row. The rows include missing values and, for every split, its feature at the threshold and
+//! just around it (and `lightgbm`'s zero band, in the two models trained with `zero_as_missing`).
+//! This evaluator must reach the same leaf in every tree, so no row's decision flips; the margin may
+//! differ only where the library adds in `f32` (`xgboost`).
 //!
-//! CI runs this without Python: the goldens are committed, and `parity.py` regenerates them.
+//! CI runs this without Python: the goldens are committed. `parity.py` regenerates the `xgboost`
+//! ones; the `lightgbm` ones are frozen.
 
 use serde::Deserialize;
 
