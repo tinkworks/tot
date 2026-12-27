@@ -3065,6 +3065,24 @@ fn holdout_of_the_decisions_example_beats_the_baseline() {
     }
 }
 
+/// The recipes for a shell-command hook's questions, on the made-up ones: both find the planted rule,
+/// which "always a false alarm" can't.
+#[test]
+fn holdout_of_the_shell_alert_example_finds_the_planted_rule() {
+    let recipes = ["models/recipes/shell-alert.json", "models/recipes/shell-alert-trees.json"];
+    let dataset = committed_dataset("datasets/shell-alert-example");
+    let dataset = dataset.to_str().expect("utf-8 path");
+    let out = tot_holdout(&[dataset, "--by", "time", "--recipe", recipes[0], "--recipe", recipes[1]]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let said = String::from_utf8_lossy(&out.stdout);
+    let row = |name: &str| -> Vec<&str> {
+        said.lines().find(|l| l.contains('%') && l.ends_with(name)).map(|l| l.split_whitespace().collect()).unwrap_or_default()
+    };
+    assert_eq!(row("baseline")[..4], ["78.3%", "+0.0", "0.0", "0.500"], "{said}");
+    assert_eq!(row(recipes[0])[..5], ["80.0%", "+1.7", "4.6", "0.863", "0.120"], "{said}");
+    assert_eq!(row(recipes[1])[..5], ["82.5%", "+4.2", "5.9", "0.880", "0.118"], "{said}");
+}
+
 /// No dataset in the repository is marked as real, read or not: `tot eval` refuses one only when it is
 /// given one. The datasheet of the decisions names the id of what is there.
 #[test]
@@ -3081,9 +3099,11 @@ fn every_committed_dataset_is_synthetic() {
         found += 1;
     }
     assert!(found >= 4, "{found} datasets");
-    let manifest: Value = serde_json::from_str(&repo_file("datasets/decisions-example/manifest.json")).expect("json");
-    let id = manifest["examples"]["id"].as_str().expect("id");
-    assert!(repo_file("datasets/decisions-example/DATASHEET.md").contains(id));
+    for name in ["decisions-example", "shell-alert-example"] {
+        let manifest: Value = serde_json::from_str(&repo_file(&format!("datasets/{name}/manifest.json"))).expect("json");
+        let id = manifest["examples"]["id"].as_str().expect("id");
+        assert!(repo_file(&format!("datasets/{name}/DATASHEET.md")).contains(id), "{name}");
+    }
 }
 
 #[test]

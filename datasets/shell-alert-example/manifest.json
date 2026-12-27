@@ -1,0 +1,139 @@
+{
+  "format": 1,
+  "name": "shell-alert-example",
+  "version": "1.0.0",
+  "description": "Synthetic questions of a hook that checks an agent's shell commands: did the owner say no? An example of the schema for docs, tests and evals; the answers follow a planted rule.",
+  "labels": [
+    "false_alarm",
+    "real"
+  ],
+  "provenance": {
+    "source": "tools/datasets/gen_shell_alert_example.py (no real command or answer)",
+    "synthetic": true,
+    "license": "CC0-1.0",
+    "labeled_by": "generator",
+    "created": "2026-12-27"
+  },
+  "schema": {
+    "name": "shell_alert",
+    "version": 1,
+    "fields": [
+      {
+        "name": "rule",
+        "type": "category",
+        "values": [
+          "ls-backgrounded",
+          "ls-cmd-expansion",
+          "ls-delete-outside",
+          "ls-gradle-stop",
+          "ls-rm-lane-root",
+          "ls-rm-var",
+          "ls-silenced",
+          "ls-write-outside",
+          "other"
+        ],
+        "encoding": "one_hot",
+        "default": "other"
+      },
+      {
+        "name": "tool",
+        "type": "category",
+        "values": [
+          "cp",
+          "find",
+          "git",
+          "gradle",
+          "kill",
+          "ln",
+          "mv",
+          "redirect",
+          "rm",
+          "rsync",
+          "sed",
+          "shell",
+          "tee",
+          "touch",
+          "xargs",
+          "other"
+        ],
+        "encoding": "one_hot",
+        "default": "other"
+      },
+      {
+        "name": "place",
+        "type": "category",
+        "values": [
+          "none",
+          "temp",
+          "worktree",
+          "cache",
+          "plain",
+          "outside",
+          "other_checkout",
+          "own_repo",
+          "claude",
+          "hidden",
+          "library",
+          "system"
+        ],
+        "encoding": "one_hot",
+        "default": "none"
+      },
+      {
+        "name": "findings",
+        "type": "number",
+        "default": 0.0
+      },
+      {
+        "name": "commands",
+        "type": "number",
+        "default": 0.0
+      },
+      {
+        "name": "log_bytes",
+        "type": "number",
+        "default": 0.0
+      },
+      {
+        "name": "approved_before",
+        "type": "number",
+        "default": 0.0
+      },
+      {
+        "name": "refused_before",
+        "type": "number",
+        "default": 0.0
+      },
+      {
+        "name": "recursive",
+        "type": "bool",
+        "default": false
+      },
+      {
+        "name": "glob",
+        "type": "bool",
+        "default": false
+      },
+      {
+        "name": "unread",
+        "type": "bool",
+        "default": false
+      },
+      {
+        "name": "exists",
+        "type": "bool",
+        "default": false
+      },
+      {
+        "name": "in_worktree",
+        "type": "bool",
+        "default": false
+      }
+    ]
+  },
+  "examples": {
+    "file": "examples.jsonl",
+    "count": 600,
+    "id": "sha256:e7783483a4d0239601f4e8170306c49177b830311a78f1e84d8fb7b505818cd5"
+  }
+}

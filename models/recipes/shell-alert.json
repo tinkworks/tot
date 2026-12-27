@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "features": "tot-record:shell_alert/v1",
+  "positive": "real",
+  "linear": {"l2": 0.01}
+}

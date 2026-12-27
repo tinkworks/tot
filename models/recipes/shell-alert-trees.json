@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "features": "tot-record:shell_alert/v1",
+  "positive": "real",
+  "trees": {"rounds": 60, "depth": 3, "learning_rate": 0.1, "l2": 1, "min_weight": 1}
+}
