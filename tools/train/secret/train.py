@@ -12,7 +12,7 @@ raw feature scale for the model file. The model is a linear model in tot's forma
 (docs/model-format.md), input precision f64, margin threshold 0.0 (the threshold policy is #13).
 
 The output is written with sorted `meta` keys so `convert.model_id` (reused from the golden
-converter, as the exporters do) gives the same id the Rust loader computes; it is printed.
+converter, as the exporter does) gives the same id the Rust loader computes; it is printed.
 """
 
 import argparse

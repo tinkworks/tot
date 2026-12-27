@@ -82,23 +82,23 @@ def export_xgboost(booster, ds):
     return tx.export_xgboost(raw, ds, 0.0, xgb.__version__)
 
 
-def read(v):
-    """An input as the exported model reads it: `"input_precision": "f32"`."""
-    return v if math.isnan(v) else tx.f32(v)
+def read(model, v):
+    """An input as the exported model says to read it, so an export at the wrong precision fails."""
+    return tx.f32(v) if model["input_precision"] == "f32" and not math.isnan(v) else v
 
 
-def walk(tree, x):
+def walk(model, tree, x):
     """tot's walk of one tree (docs/model-format.md): the leaf's index and the splits passed."""
     nodes, i, path = tree["nodes"], 0, []
     while "split" in nodes[i]:
         s = nodes[i]["split"]
         path.append(i)
-        v = read(x[s["feature"]])
+        v = read(model, x[s["feature"]])
         i = s[s["missing"]] if math.isnan(v) else s["left"] if v < s["threshold"] else s["right"]
     return i, path
 
 
-def reach(tree, target, base):
+def reach(model, tree, target, base):
     """A row from `base` that reaches node `target` of `tree` by its thresholds (not by missing),
     or None. Each feature keeps an interval [lo, hi) of read values; a base value outside it is
     moved to lo, or just under hi."""
@@ -123,10 +123,10 @@ def reach(tree, target, base):
         a, b = lo.get(f, -math.inf), hi.get(f, math.inf)
         if not a < b:
             return None
-        v = read(x[f])
+        v = read(model, x[f])
         if math.isnan(v) or not a <= v < b:
             x[f] = a if math.isfinite(a) else tx.next_f32(b, -1)
-    return x if target in walk(tree, x)[1] else None
+    return x if target in walk(model, tree, x)[1] else None
 
 
 def edges(t):
@@ -148,7 +148,7 @@ def test_rows(model, x):
             s = node["split"]
             found = None
             for base in x[:BASE_ROWS]:
-                found = reach(tree, i, base)
+                found = reach(model, tree, i, base)
                 if found is not None:
                     break
             if found is None:
@@ -172,7 +172,7 @@ def tot_margin(model, x):
     m = trees["base_score"]
     leaves = []
     for tree in trees["trees"]:
-        leaf, _ = walk(tree, x)
+        leaf, _ = walk(model, tree, x)
         leaves.append(leaf)
         m = m + tree["nodes"][leaf]["leaf"]
     return m, leaves

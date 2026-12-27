@@ -74,8 +74,8 @@ The exporter refuses anything it can't represent exactly, rather than approximat
 - a value that is not a finite f32;
 - a `--dataset` that is not `sha256:` and 64 hex digits.
 
-`tools/export/parity.py` trains one small model for each refused case (except vector leaves and the
-last two) and fails if any of them exports.
+`tools/export/parity.py` trains one small model for each refused case (except multi-target
+models, vector leaves and the last two) and fails if any of them exports.
 
 ## Parity tests
 
@@ -113,7 +113,7 @@ XGBoost adds in f32. With the versions that wrote them:
 
 Run them with `cargo test -p tot-model exported -- --nocapture`, which prints the same report.
 `parity.py` checks the XGBoost row in Python before it writes the files. If the export is made wrong
-on purpose (read at `"f64"`), it fails: 173 leaves differ and 19 decisions flip.
+on purpose (read at `"f64"`), it fails, because rows reach other leaves than the library's.
 
 To regenerate after a version bump, install the new pins and run:
 
@@ -140,8 +140,8 @@ margins and leaves for each row. They are the tests' only exported trees read at
   the band around zero that LightGBM reads as 0.
 
 Nothing regenerates them, so don't edit them; their pins in `exported.rs` catch a change. LightGBM
-goes left on `x <= t` in doubles, which is `x < t'` with `t'` the next double up, so the format can still
-hold such a model (all but some `zero_as_missing` ones). The exporter, with every rule for that band and for missing values, is in
-the history at commit
+goes left on `x <= t` in doubles, which is `x < t'` with `t'` the next double up, so the format can
+still hold such a model (but not most `zero_as_missing` ones). The exporter, with every rule for that
+band and for missing values, is in the history at commit
 [`cab7eb8`](https://github.com/tinkworks/tot/blob/cab7eb8/docs/exporters.md). To bring it back,
 start there, with a fixed LightGBM release.
