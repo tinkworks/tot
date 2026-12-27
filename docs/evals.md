@@ -205,7 +205,7 @@ The JSON keeps every curve point; the text shows only the areas.
 
 The Brier score and the reliability table need a probability, and a margin is not one. The
 margin is read as **log-odds** and converted with the logistic function,
-`p = 1 / (1 + e^-margin)`, as the exporters do for a probability threshold
+`p = 1 / (1 + e^-margin)`, as the exporter does for a probability threshold
 ([exporters.md](exporters.md)) (owner's decision on #6). A model whose margin is not log-odds still
 gets precision, recall, the curves and the cost, which depend only on the order of the margins;
 its Brier score and reliability table say how far its margin is from log-odds.

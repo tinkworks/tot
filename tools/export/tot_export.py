@@ -1,21 +1,17 @@
 #!/usr/bin/env python3
-"""Exports an XGBoost or a LightGBM model to tot's model format (docs/model-format.md).
+"""Exports an XGBoost model to tot's model format (docs/model-format.md).
 
 Offline only: training and export may use Python (decision 0001, answer 4); nothing here runs when
-tot evaluates a model. See docs/exporters.md for the setup, what is refused and why each library
-gets the input precision it does.
+tot evaluates a model. See docs/exporters.md for the setup, what is refused and why the
+export reads its inputs at f32.
 
     python3 -I tools/export/tot_export.py xgboost MODEL.json --dataset sha256:... OUT.json
-    python3 -I tools/export/tot_export.py lightgbm MODEL.txt --dataset sha256:... OUT.json
 
 It prints the exported model's id, the pin to record. The library is imported only to read the
 model file and to record its version.
 
 XGBoost goes left on `float32(x) < threshold`, with f32 thresholds, leaves and base score, so the
-export is `"input_precision": "f32"` with every number widened exactly. LightGBM goes left on
-`x <= threshold` in doubles, after zeroing any |x| <= 1e-35f, so the export is `"f64"` with each
-threshold moved to the next double up (or to the edge of that zero band), which is the same split
-under `<`.
+export is `"input_precision": "f32"` with every number widened exactly.
 """
 
 import argparse
@@ -44,8 +40,6 @@ model_id = convert.model_id
 dump = convert.dump
 
 DATASET_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
-# LightGBM's kZeroThreshold (include/LightGBM/meta.h): `const double kZeroThreshold = 1e-35f;`.
-LGBM_ZERO = struct.unpack("<f", struct.pack("<f", 1e-35))[0]
 
 
 class ExportError(Exception):
@@ -210,129 +204,6 @@ def export_xgboost(raw, dataset, threshold, library_version):
     return finish(features, "f32", names, threshold, meta, xgb_base_margin(objective, base_score), trees), maps
 
 
-# LightGBM ----------------------------------------------------------------------------------------
-
-
-def lgbm_threshold(t, missing_type, default_left, where):
-    """The tot split equal to LightGBM's on every input. LightGBM sends x left when x <= t, after
-    zeroing any |x| <= Z (Z = 1e-35f, its kZeroThreshold) and, unless missing_type is NaN, NaN too.
-    missing_type Zero sends that zero band to the default side instead. tot sends x left when
-    x < t'. Returns (t', side of NaN), or refuses a split no single t' matches."""
-    if not math.isfinite(t):
-        raise ExportError(f"{where}: threshold {t} is not finite")
-    z = LGBM_ZERO
-    band_left = default_left if missing_type == "Zero" else 0.0 <= t
-    nan_left = default_left if missing_type in ("NaN", "Zero") else 0.0 <= t
-    missing = "left" if nan_left else "right"
-    if t < -z:
-        # Below the band: left is x <= t, the band itself must go right.
-        if band_left:
-            raise ExportError(f"{where}: missing_type Zero with default left below the zero band is not one split")
-        return math.nextafter(t, math.inf), missing
-    if t >= z:
-        # Above the band: left is x <= t, everything below with it, so the band must go left too.
-        if not band_left:
-            if t == z:
-                # At the band's upper edge the band goes right, so left is x < -Z: x <= Z minus
-                # the band, and NaN goes right too. LightGBM never trains this split, but it loads.
-                return -z, missing
-            raise ExportError(f"{where}: missing_type Zero with default right above the zero band is not one split")
-        up = math.nextafter(t, math.inf)
-        if not math.isfinite(up):
-            raise ExportError(f"{where}: threshold {t} has no next double")
-        return up, missing
-    # Inside the band, t only decides where the band goes: left is x < -Z, plus the band.
-    return (math.nextafter(z, math.inf) if band_left else -z), missing
-
-
-def lgbm_tree(info, t, features):
-    where = f"tree_info[{t}]"
-    if info.get("num_cat", 0):
-        raise ExportError(f"{where}: categorical splits are not supported")
-    nodes, leaf_ids = [], {}
-
-    def walk(node, path):
-        if "leaf_value" in node or "split_index" not in node:
-            extra = set(node) - {"leaf_index", "leaf_value", "leaf_weight", "leaf_count"}
-            if extra:
-                raise ExportError(f"{where}{path}: a leaf with {sorted(extra)} (a linear tree?) is not supported")
-            leaf_ids[node.get("leaf_index", 0)] = len(nodes)
-            nodes.append({"leaf": float(node["leaf_value"])})
-            return len(nodes) - 1
-        if node["decision_type"] != "<=":
-            raise ExportError(f"{where}{path}: decision type {node['decision_type']!r} is not supported")
-        f = int(node["split_feature"])
-        if not 0 <= f < features:
-            raise ExportError(f"{where}{path}: feature {f} is out of range")
-        if node["missing_type"] not in ("None", "NaN", "Zero"):
-            raise ExportError(f"{where}{path}: missing_type {node['missing_type']!r} is not supported")
-        threshold, missing = lgbm_threshold(float(node["threshold"]), node["missing_type"], node["default_left"], where + path)
-        split = {"feature": f, "threshold": threshold, "left": None, "right": None, "missing": missing}
-        i = len(nodes)
-        nodes.append({"split": split})
-        split["left"] = walk(node["left_child"], path + ".left_child")
-        split["right"] = walk(node["right_child"], path + ".right_child")
-        return i
-
-    walk(info["tree_structure"], ".tree_structure")
-    return nodes, leaf_ids
-
-
-# LightGBM's spellings of the `boosting` parameter (its aliases, `config.h`). A model file saves it
-# under the first, whatever the training call used.
-LGBM_BOOSTING = ("boosting", "boosting_type", "boost")
-
-
-def lgbm_saved_parameters(model_string):
-    """The parameters LightGBM saved with a model, from the `parameters:` block of its text format
-    (`[name: value]` lines), as strings. A booster's `params` is only its training call's, and is
-    empty for a model read from a file."""
-    saved, inside = {}, False
-    for line in model_string.splitlines():
-        if line == "parameters:":
-            inside = True
-        elif line == "end of parameters":
-            break
-        elif inside and line.startswith("[") and line.endswith("]") and ": " in line:
-            name, value = line[1:-1].split(": ", 1)
-            saved[name] = value
-    return saved
-
-
-def export_lightgbm(dumped, params, dataset, threshold, library_version):
-    """`dumped` is `Booster.dump_model(num_iteration=-1)` (thresholds and leaves as 17-digit
-    decimals, so each double reads back exactly) and `params` the parameters saved with the model
-    (`lgbm_saved_parameters`). Returns the
-    tot model and, per tree, LightGBM's leaf index -> tot node (for `pred_leaf`)."""
-    check_dataset(dataset)
-    if dumped.get("num_class", 1) != 1 or dumped.get("num_tree_per_iteration", 1) != 1:
-        raise ExportError("multiclass models are not supported")
-    if dumped.get("average_output"):
-        raise ExportError("random forest mode (average_output) is not supported")
-    for key in LGBM_BOOSTING:
-        if params.get(key, "gbdt") not in ("gbdt", "gbrt"):
-            raise ExportError(f"{key} {params[key]!r} is not supported, only gbdt")
-    if params.get("linear_tree") in (True, "true", "1", 1):
-        raise ExportError("linear trees are not supported")
-    features = int(dumped["max_feature_idx"]) + 1
-    trees, maps = [], []
-    for t, info in enumerate(dumped["tree_info"]):
-        nodes, ids = lgbm_tree(info, t, features)
-        trees.append({"nodes": nodes})
-        maps.append(ids)
-    if not trees:
-        raise ExportError("the model has no trees")
-    meta = {
-        "dataset": dataset,
-        "exporter": "tools/export/tot_export.py lightgbm",
-        "library": f"lightgbm {library_version}",
-        "model_version": str(dumped.get("version", "")),
-        "objective": str(dumped.get("objective", "")),
-    }
-    # LightGBM folds its starting score into the first tree's leaves: the sum starts at zero.
-    return finish(features, "f64", dumped.get("feature_names"), threshold, meta, 0.0, trees), maps
-
-
 # Command line ------------------------------------------------------------------------------------
 
 
@@ -345,16 +216,9 @@ def load_xgboost(path):
     return json.loads(bytes(booster.save_raw("json")), parse_float=str), xgboost.__version__
 
 
-def load_lightgbm(path):
-    import lightgbm
-
-    booster = lightgbm.Booster(model_file=str(path))
-    return booster.dump_model(num_iteration=-1), lgbm_saved_parameters(booster.model_to_string()), lightgbm.__version__
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("library", choices=("xgboost", "lightgbm"))
+    parser.add_argument("library", choices=("xgboost",))
     parser.add_argument("model", type=Path, help="the library's saved model (any format it loads)")
     parser.add_argument("out", type=Path, help="where to write the tot model")
     parser.add_argument("--dataset", required=True, help="the training dataset's id, sha256:<hex>")
@@ -365,12 +229,8 @@ def main(argv=None):
     try:
         threshold = margin_threshold(args)
         check_dataset(args.dataset)
-        if args.library == "xgboost":
-            raw, version = load_xgboost(args.model)
-            model, _ = export_xgboost(raw, args.dataset, threshold, version)
-        else:
-            dumped, params, version = load_lightgbm(args.model)
-            model, _ = export_lightgbm(dumped, params, args.dataset, threshold, version)
+        raw, version = load_xgboost(args.model)
+        model, _ = export_xgboost(raw, args.dataset, threshold, version)
     except ExportError as e:
         print(f"refused: {e}", file=sys.stderr)
         return 1

@@ -5,6 +5,10 @@ Status: decided by the owner on 2026-12-15, in [#3](https://github.com/tinkworks
 [Decision 0002](0002-language-models.md) later changed the rules quoted below for embeddings and
 language models. This decision stands for linear and tree models.
 
+Amended by the owner on 2026-12-27: the LightGBM exporter (answer 5) is removed, because no shipped
+model used it and LightGBM has an advisory with no fixed release. XGBoost's stays. See
+[exporters.md](../exporters.md#the-frozen-lightgbm-files).
+
 ## Context
 
 tot runs small decision models that are not LLMs: trees, linear and logistic models, and maybe
@@ -85,7 +89,7 @@ sources.
 - tot writes its own evaluator and a canonical JSON format for trees and linear models, with a
   loader that never panics: [#43](https://github.com/tinkworks/tot/issues/43).
 - Exporters from XGBoost and LightGBM, each with a parity test:
-  [#44](https://github.com/tinkworks/tot/issues/44).
+  [#44](https://github.com/tinkworks/tot/issues/44). LightGBM's was removed later (see the top).
 - A cross-platform CI test of bit-exact results on x86 and ARM:
   [#45](https://github.com/tinkworks/tot/issues/45).
 - The model loader is fuzzed ([#23](https://github.com/tinkworks/tot/issues/23)), and a model file
