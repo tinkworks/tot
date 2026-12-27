@@ -58,6 +58,7 @@ jobs:
           - text_features
           - dataset_parse
           - record_parse
+          - record_fits
           - model_parse
           - policy_parse
           - report_parse
