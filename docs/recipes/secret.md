@@ -163,6 +163,54 @@ So the targets of [#126](https://github.com/tinkworks/tot/issues/126) (keep 99% 
 the others) are still far. The trees keep 98% of the 548 lines of 64 base64 characters,
 mostly of certificates, on purpose, and 57% of the other harmless strings.
 
+### Context did not help
+
+**In this trial, the line's key name, the file's kind, whether the value repeats in the file and digests nearby did
+not lower the harmless strings kept without losing secrets** ([#127](https://github.com/tinkworks/tot/issues/127)).
+So the model reads none of them from erk, and erk passes no name and no path.
+
+Kept and found are at erk's threshold. "Found in the same places" is random secrets put where the harmless strings
+of the 52 repositories stood, with all of their context. "New kind" is secrets of a family left out of training, on
+the 16 splits below, with the worst single run in brackets. Unlike below, the secrets tested there repeat as often
+as harmless strings do, which matters only to the rows that read repeats.
+
+| Model | Harmless kept, 52 repositories | Harmless kept, 104 fresh | Found in the same places | New kind found |
+| --- | --: | --: | --: | --: |
+| **this recipe** | 67.0% | 64.2% | 100% | 99.2% (97%) |
+| trees, no context, strict examples | 65.4% | 65.0% | 100% | 99.9% (99%) |
+| trees, all context, as the data comes | 13.4% | 15.0% | 27.8% | 54.9% (40%) |
+| trees, all context, lent | 64.2% | 64.4% | 99.9% | 91.5% (27%) |
+| trees, all context, strict | 65.6% | 66.2% | 100% | 99.8% (99%) |
+| ... key name alone, strict | 66.4% | 65.3% | 100% | 99.8% (98%) |
+| ... file kind alone, no test or doc path, strict | 65.7% | 65.8% | 100% | 99.8% (99%) |
+| ... repeats alone, strict | 65.7% | 65.0% | 100% | 99.8% (98%) |
+| ... digests nearby alone, strict | 65.4% | 65.3% | 100% | 99.8% (99%) |
+| linear, no context, strict examples | 70.3% | 72.4% | 100% | 99.9% (99%) |
+| linear, all context, strict | 71.4% | 72.1% | 99.9% | 99.8% (98%) |
+
+- **As the data comes, context looks like the answer and is a trap.** 46% of the harmless strings of all three sets
+  repeat in their document, and no planted secret does, since each was made up once. The trees learn that, and then
+  lose 72% of the secrets that stand where a harmless string stood, and 96% of random key lines put where a PEM line
+  stood.
+- **Lent**: planted secrets repeat as often as harmless strings do, and half of the made-up examples get the path,
+  repeats and digests of a harmless string. Almost all of the gain is gone, and the trees lose kinds of secret they
+  have not seen.
+- **Strict**: also 1,000 random secrets where harmless strings of the training repositories stood. This says that a
+  secret may be anywhere, which by design leaves context little to say; "lent" is the fairer test of it. Trees with
+  and without context then keep the same share, to within a point or two.
+- Lent and strict also hide the path, repeats and digests of a random 30% of the real rows.
+- **The main limit**: every secret here is made up. Where real secrets stand, and how often they repeat, was not
+  measured.
+- **Test and documentation paths** never clear a string by themselves (owner's decision, 2026-12-26). In the strict
+  trees with all context a test path alone lost 0.5% of the secrets, and in the linear model 1.8%. So those two
+  would have to stay out of any model that reads the file's kind.
+
+2026-12-27, on `m3max-shared`. The path, the repeats and the digests (within 2 KiB) come from the whole document,
+the name from the line. This was a trial, and its scripts are not in this repository, nor are the features for
+repeats, digests and four of the file kinds (certificate, data, generated, checksum). The trees are from a copy of
+tot's trainer that gives this recipe's counts on both sets exactly; the linear models are from scikit-learn. Each
+row but the first is the mean of three draws of its examples. The fresh set has now been looked at twice.
+
 ### By repository and by kind of secret
 
 | Model | AUC | Found at 0 | Others flagged at 0 | Found at erk's | Others flagged at erk's |
