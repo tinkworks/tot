@@ -19,7 +19,7 @@ questions and messages). The newest fifth was set aside before anyone looked for
 | Builds, from the scheduler's own history | 7,764 runs with cores, memory and time | How much to grant a build |
 | Debugging | 124 episodes; the first guess held in 50 | A checklist and a small test set, not a model |
 
-Labels in the last five rows but the builds are one reader's judgement, an agent's. In a blind second reading of 40
+Labels in the last five rows but the builds are one reader's judgment, an agent's. In a blind second reading of 40
 corrections, 30 agreed on what to do next time.
 
 **Rules from past choices did not generalize.** Two readers each studied half of the older choices and wrote rules
