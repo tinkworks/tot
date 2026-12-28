@@ -58,10 +58,12 @@ The optional template components (desktop app, web UI, TLS tunnel, fuzzing, unsa
 example) and the server, database and job crates have been cut from this copy. Delete any
 workflow that does not fit the project.
 
-Three workflows need something set up outside this repository. Delete each one whose need isn't met:
+These three workflows need waaagh set up. Delete each one whose need isn't met
+(`interaction-limits.yml` needs a secret of its own: step 5):
 
 - `app-broker.yml` needs the waaagh GitHub App and its secrets, `GH_APP_ID` and
-  `GH_APP_PRIVATE_KEY`.
+  `GH_APP_PRIVATE_KEY` and, on an organization's repository, the `APP_BROKER_ACTORS` variable (the
+  logins allowed to call it, comma-separated): unset there, the broker refuses every caller.
 - `ci-tick.yml` and `travel-sweep.yml` need waaagh's traveling-mode routines, which start on the
   `cloud-*` labels these workflows add. They use the built-in `github.token`, not the App's
   secrets.
