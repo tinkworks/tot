@@ -58,8 +58,8 @@ The optional template components (desktop app, web UI, TLS tunnel, fuzzing, unsa
 example) and the server, database and job crates have been cut from this copy. Delete any
 workflow that does not fit the project.
 
-`app-broker.yml` and `ci-tick.yml` only work with the waaagh GitHub App (secrets `GH_APP_ID`,
-`GH_APP_PRIVATE_KEY`); delete both unless you install it.
+`app-broker.yml`, `ci-tick.yml` and `travel-sweep.yml` only work with the waaagh GitHub App (secrets `GH_APP_ID`,
+`GH_APP_PRIVATE_KEY`); delete all three unless you install it.
 
 ## 4. Delete the template's own files
 
