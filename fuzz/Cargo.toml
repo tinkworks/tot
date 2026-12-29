@@ -10,8 +10,8 @@ license = "FSL-1.1-ALv2"
 [package.metadata]
 cargo-fuzz = true
 
+# No `members = ["."]`: it says nothing new, and nagz can't resolve it (scripts/ci/nagz.sh).
 [workspace]
-members = ["."]
 
 [dependencies]
 libfuzzer-sys = "0.4"
