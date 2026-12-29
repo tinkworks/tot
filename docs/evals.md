@@ -513,12 +513,13 @@ in slices of public repositories that tot has never read, and in made-up documen
 `scripts/ci/heldout.sh` checks the column "for now". It fetches erk at a pinned commit, checks that the set
 shares nothing with tot's training data, builds it, and runs `tot eval` with
 [both targets](#targets). CI's `eval` job runs it on a pull request that changes the model, what scores it,
-its training data or the script (`heldout` in `ci-verdict.toml`), not again on main.
+its training data or the script (`heldout` in `ci-verdict.toml`), in a merge queue and when dispatched, not again on main.
 
 - **The set is real text, so it is never committed, cached or uploaded.** The script builds it outside the work tree, removes
   it at the end and prints only counts. That is why it has no baseline for `tot gate`.
 - **It depends on GitHub** and some 400 repositories of others. The script tries three times, and leaves out up to ten
-  repositories that are gone, naming them. Exit code 2 means "not measured"; the job is red then too.
+  repositories that are gone, naming them. That also moves the made-up secrets erk plants in the other slices, so
+  the numbers can change a little without a change here. Exit code 2 means "not measured"; the job is red then too.
 - **Never train on it or choose features by it.** A set the model has seen measures nothing.
 - To move to a newer set, change `erk_commit` in the script.
 

@@ -133,9 +133,12 @@ paths = [
     "crates/tot-core/src/dataset.rs",
     "crates/tot-core/src/dataset/**",
     "crates/tot-model/**",
+    "Cargo.lock",
+    "Cargo.toml",
     "datasets/secret-real-text/**",
     "datasets/secret-vs-not/**",
     "models/secret.json",
+    "rust-toolchain.toml",
     "scripts/ci/heldout.sh",
     "tools/datasets/gen_secret*.py",
 ]

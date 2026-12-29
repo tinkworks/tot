@@ -55,6 +55,7 @@ python3 "$erk/scripts/heldout.py" disjoint "$root" || exit 1
 generate() { python3 "$erk/scripts/heldout.py" generate --work "$work/text" "$work/documents.jsonl"; }
 if ! tries generate; then
   # A repository that was deleted or made private can't stop every later change: leave its slices out.
+  # erk plants a secret in every fourth slice, so the made-up secrets of the slices after it move too.
   pins=$erk/corpus/heldout-real.tsv
   # shellcheck disable=SC2016 # expanded by the inner shell
   tail -n +2 "$pins" | cut -f1 | sort -u | xargs -P 8 -I{} sh -c '
