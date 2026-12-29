@@ -16,8 +16,10 @@ baseline ([#8](https://github.com/tinkworks/tot/issues/8)) is `tot gate`, [at th
 tot eval MODEL DATASET --positive LABEL [--threshold T] [--fp-cost C --fn-cost C]
          [--slice COLUMN]... [--format text|json] [--out FILE]
          [--save | --accept] [--commit SHA] [--allow-real]
-         [--min-recall SHARE] [--max-fp-rate SHARE]
+         [--min-recall SHARE] [--max-fp-rate SHARE] [--run-log FILE]
 ```
+
+`--run-log` records the run ([runs.md](runs.md)).
 
 Loads a model file ([model-format.md](model-format.md)) and a dataset, its directory or its
 `manifest.json` ([datasets.md](datasets.md)), scores every example and prints the report below.

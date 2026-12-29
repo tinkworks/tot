@@ -4,6 +4,7 @@
 //! A run holds ids, names, settings and metrics, never a path or a word of a dataset: a log may be
 //! shown.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, ensure};
@@ -14,8 +15,9 @@ use tot_model::metrics::Metrics;
 #[derive(clap::Args)]
 pub(crate) struct LogArgs {
     /// Add this run to the log of runs in this file, which is made if it isn't there (docs/runs.md).
+    /// An empty value is the same as none.
     #[arg(long, env = "RUNZ_LOG", value_name = "FILE")]
-    run_log: Option<PathBuf>,
+    run_log: Option<OsString>,
 }
 
 #[derive(clap::Args)]
@@ -57,10 +59,15 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
 }
 
 impl LogArgs {
+    /// The log to record in. `RUNZ_LOG=` is how a variable is turned off for one command.
+    fn log(&self) -> Option<&Path> {
+        self.run_log.as_deref().filter(|path| !path.is_empty()).map(Path::new)
+    }
+
     /// Fails if the log can't be read or added to, before the work whose run would be lost. Makes an
     /// empty log if there is none: only that shows that it can be made.
     pub(crate) fn check(&self) -> anyhow::Result<()> {
-        let Some(path) = &self.run_log else { return Ok(()) };
+        let Some(path) = self.log() else { return Ok(()) };
         let name = || format!("run log {}", path.display());
         std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path).with_context(name)?;
         runz::read(path).map(|_| ()).with_context(name)
@@ -69,12 +76,12 @@ impl LogArgs {
     /// [`code`] for the file at `path`, if there is a log to record it in: it runs git, which a command
     /// with no log has no need of.
     pub(crate) fn code(&self, path: &Path) -> Option<Code> {
-        self.run_log.as_ref().and_then(|_| code(path))
+        self.log().and_then(|_| code(path))
     }
 
     /// Adds the run that `make` gives to the log, if there is one, and says so on stderr.
     pub(crate) fn add(&self, tool: &str, make: impl FnOnce(&mut Run)) -> anyhow::Result<()> {
-        let Some(path) = &self.run_log else { return Ok(()) };
+        let Some(path) = self.log() else { return Ok(()) };
         let mut run = Run::new(tool, tot_core::clock::System.unix().as_secs());
         run.params.insert("tot".to_owned(), text(env!("CARGO_PKG_VERSION")));
         make(&mut run);
