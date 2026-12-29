@@ -76,6 +76,8 @@ pub(crate) struct Args {
     /// The commit the report names [default: `git rev-parse HEAD` in the model's directory].
     #[arg(long, requires = "record")]
     commit: Option<String>,
+    #[command(flatten)]
+    log: super::runs::LogArgs,
     /// Also read a dataset marked `synthetic: false`, if its real directory is outside every git
     /// work tree and jj workspace and, on Unix, its files have no other hard link. Such a report
     /// can't be saved, nor sliced by a context key.
@@ -98,6 +100,7 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     {
         bail!("--fp-cost and --fn-cost must be 0 or more, got --fp-cost {fp} and --fn-cost {fn_}");
     }
+    a.log.check()?;
     let ds = load_dataset(&a.dataset, a.allow_real)?;
     if !ds.manifest().provenance.synthetic {
         refuse_for_real(&a)?;
@@ -112,6 +115,14 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     if a.save || a.accept {
         record(&a.model, &report, a.commit, a.accept)?;
     }
+    a.log.add("tot eval", |run| {
+        run.dataset = Some(ds.id().to_owned());
+        run.model = Some(model.model().id().as_str().to_owned());
+        run.code = super::runs::code(&a.model);
+        run.params.insert("positive".to_owned(), super::runs::text(&config.positive));
+        run.params.insert("threshold".to_owned(), runz::Value::Number(threshold));
+        run.metrics.extend(super::runs::metrics(&report.all));
+    })?;
     let body = match a.format {
         Format::Text => report.to_text(),
         Format::Json => report.to_json(),
@@ -205,7 +216,7 @@ fn model_dir(model: &Path) -> &Path {
 }
 
 /// The commit checked out where the model file is, if it is in a git repository.
-fn head_commit(model: &Path) -> Option<String> {
+pub(crate) fn head_commit(model: &Path) -> Option<String> {
     let out = git_in(model_dir(model)).args(["rev-parse", "--verify", "--quiet", "HEAD"]).output().ok()?;
     let id = String::from_utf8(out.stdout).ok()?.trim().to_owned();
     (out.status.success() && report_file::is_commit(&id)).then_some(id)
@@ -213,7 +224,7 @@ fn head_commit(model: &Path) -> Option<String> {
 
 /// Whether the model file differs from `HEAD` (changed, staged, not tracked, or ignored and so never
 /// committed): `git status --porcelain --ignored` limited to that file. `None` when git can't say.
-fn is_dirty(model: &Path) -> Option<bool> {
+pub(crate) fn is_dirty(model: &Path) -> Option<bool> {
     let name = model.file_name()?;
     let out =
         git_in(model_dir(model)).args(["status", "--porcelain", "--untracked-files=all", "--ignored", "--"]).arg(name).output().ok()?;
