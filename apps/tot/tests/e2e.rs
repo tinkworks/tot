@@ -2578,6 +2578,8 @@ fn runs_are_recorded_listed_and_compared() {
     assert_eq!(ok(tot_eval(&[&eval[..], &["--run-log", log_arg]].concat())), plain);
     // The variable names the log too.
     ok(tot().current_dir(repo_root()).env("RUNZ_LOG", &log).arg("eval").args(eval).args(["--threshold", "2"]).output().expect("tot eval"));
+    // An empty `RUNZ_LOG` is no log, not an error.
+    ok(tot().current_dir(repo_root()).env("RUNZ_LOG", "").arg("eval").args(eval).output().expect("tot eval"));
 
     let text = std::fs::read_to_string(&log).expect("read the log");
     assert!(!text.contains(tmp.to_str().expect("utf-8 path")) && !text.contains(dataset), "{text}");

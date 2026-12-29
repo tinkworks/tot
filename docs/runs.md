@@ -12,7 +12,7 @@ tot runs --tool "tot eval" --last 5
 tot runs 2 4             # what differs between two, and the change of every metric
 ```
 
-`--run-log FILE` does the same as `RUNZ_LOG` for one command. With neither, nothing is recorded.
+`--run-log FILE` does the same as `RUNZ_LOG` for one command. With neither, or an empty one (`RUNZ_LOG=`), nothing is recorded.
 
 ## What a run holds
 

@@ -1,0 +1,1 @@
+- An empty `RUNZ_LOG` no longer stops `tot train` and `tot eval`: nothing is recorded.
