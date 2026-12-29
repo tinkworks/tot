@@ -33,6 +33,7 @@ if [[ -z $work ]]; then
   trap 'rm -rf "${work:?}"' EXIT
 fi
 mkdir -p "$work/text"
+work=$(cd "$work" && pwd) # a step below runs in erk's directory
 erk=$work/erk
 cannot() { echo "heldout: not measured: $*" >&2; exit 2; }
 # A command that needs the network, three times.

@@ -14,7 +14,7 @@
 //! model take turns: the directory is locked while they write.
 //!
 //! `--min-recall` and `--max-fp-rate` are targets: the report is printed all the same, then the run
-//! fails when one is missed.
+//! fails when one is missed, and `--accept` leaves the baseline as it was.
 
 use std::collections::BTreeMap;
 use std::io::Read as _;
@@ -73,7 +73,8 @@ pub(crate) struct Args {
     #[arg(long, group = "record")]
     save: bool,
     /// Save, and accept the report as the baseline, `<model file name>.eval/baseline.json`. A
-    /// person's decision, made where the baseline is reviewed: CI never runs it.
+    /// person's decision, made where the baseline is reviewed: CI never runs it. A report that
+    /// misses `--min-recall` or `--max-fp-rate` is saved, not accepted.
     #[arg(long, group = "record")]
     accept: bool,
     /// The commit the report names [default: `git rev-parse HEAD` in the model's directory].
@@ -143,8 +144,9 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
         config = config.with_costs(Costs::new(fp, fn_));
     }
     let report = evaluate(&model, &ds, &config)?;
+    let missed = missed(&report.all, a.min_recall, a.max_fp_rate);
     if a.save || a.accept {
-        record(&a.model, &report, a.commit, a.accept)?;
+        record(&a.model, &report, a.commit, a.accept, missed.is_empty())?;
     }
     let body = match a.format {
         Format::Text => report.to_text(),
@@ -157,7 +159,6 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
         }
         None => print!("{body}"),
     }
-    let missed = missed(&report.all, a.min_recall, a.max_fp_rate);
     if !missed.is_empty() {
         bail!("target missed: {}", missed.join("; "));
     }
@@ -307,10 +308,11 @@ fn describe(errors: &[FileError]) -> String {
 
 /// Writes the report file in the model's eval directory and reads it back; with `accept`, writes
 /// it as the baseline too. Without `accept`, a baseline made with another model, dataset version or
-/// configuration is flagged: the two can't be compared until a new baseline is accepted. Nothing is
+/// configuration is flagged: the two can't be compared until a new baseline is accepted. Unless
+/// `targets_met`, `accept` writes the report and leaves the baseline, whatever it holds. Nothing is
 /// written for a report that [`ReportFile::new`] refuses; the directory is locked from the first
 /// read to the last write, so runs on one model take turns.
-fn record(model: &Path, report: &Report, commit: Option<String>, accept: bool) -> anyhow::Result<()> {
+fn record(model: &Path, report: &Report, commit: Option<String>, accept: bool, targets_met: bool) -> anyhow::Result<()> {
     let dir = report_file::dir_for(model);
     let (date, commit, dirty) = provenance(model, commit)?;
     let file = ReportFile::new(report.clone(), date, commit, dirty)?;
@@ -329,6 +331,11 @@ fn record(model: &Path, report: &Report, commit: Option<String>, accept: bool) -
         bail!("{}: read back a different report than was written", report_path.display());
     }
     eprintln!("wrote {}", report_path.display());
+
+    if accept && !targets_met {
+        eprintln!("not accepted: the report misses a target; the baseline is left as it was");
+        return Ok(());
+    }
 
     let mismatch = |b: &ReportFile| b.check_matches(report).err().map(|e| describe(&e));
     if accept {

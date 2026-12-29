@@ -1046,6 +1046,44 @@ fn eval_accept_records_a_baseline() {
     assert_eq!(std::fs::read(&baseline).expect("baseline"), accepted, "the same report as the first accept");
 }
 
+/// `--accept` with a target the report misses saves the report and leaves the baseline: none is
+/// made, and one that is there stays, an unreadable one too. With the targets met it accepts.
+#[test]
+fn eval_accepts_no_baseline_that_misses_a_target() {
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).into_owned();
+    let tmp = tot_testkit::Scratch::new("e2e-eval-accept-target");
+    let model = eval_model_in(&tmp.join("m"));
+    let report = tmp.join("m").join("model.json.eval").join("report.json");
+    let baseline = tmp.join("m").join("model.json.eval").join("baseline.json");
+    let run = |flags: &[&str]| {
+        let base = [model.as_str(), eval_fixture(), "--positive", "secret", "--commit", EVAL_COMMIT, "--accept"];
+        tot_eval_at(1_765_800_000, &[&base, flags].concat())
+    };
+    let refused = |flags: &[&str]| {
+        let _ = std::fs::remove_file(&report);
+        let out = run(flags);
+        assert_eq!(out.status.code(), Some(1), "{flags:?}: {}", err(&out));
+        assert!(err(&out).contains("target missed: "), "{flags:?}: {}", err(&out));
+        assert!(err(&out).contains("not accepted: "), "{flags:?}: {}", err(&out));
+        assert!(!out.stdout.is_empty(), "{flags:?}: the report is printed all the same");
+        assert!(report.exists(), "{flags:?}: the report is saved all the same");
+    };
+
+    refused(&["--min-recall", "0.81"]);
+    assert!(!baseline.exists(), "no baseline is made");
+
+    let met = run(&["--min-recall", "0.8", "--max-fp-rate", "0.4"]);
+    assert!(met.status.success(), "{}", err(&met));
+    let accepted = std::fs::read(&baseline).expect("baseline");
+
+    refused(&["--threshold", "1.5", "--max-fp-rate", "0", "--min-recall", "1"]);
+    assert_eq!(std::fs::read(&baseline).expect("baseline"), accepted, "the baseline stays");
+
+    std::fs::write(&baseline, "{\"format\": 9}").expect("corrupt the baseline");
+    refused(&["--max-fp-rate", "0.39"]);
+    assert_eq!(std::fs::read(&baseline).expect("baseline"), b"{\"format\": 9}", "an unreadable one stays too");
+}
+
 /// A dot in a model's name is part of the name: `v1.2` and `v1.3` have their own eval directories
 /// and baselines, and `v1.2.json` keeps its extension.
 #[test]

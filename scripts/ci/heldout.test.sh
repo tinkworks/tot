@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # heldout.sh with a fake erk, `cargo` and tot: the targets reach `tot eval`, whose failure is the
 # script's; a set that overlaps with tot's data fails before it is built; a repository that is gone is
-# left out and named, but not too many, nor when GitHub just can't be reached. No network, no build.
+# left out and named, but not too many, nor when GitHub just can't be reached; a relative HELDOUT_WORK
+# is taken from the repository's root. No network, no build.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
@@ -61,6 +62,10 @@ run() {
 run 0 "both met"
 grep -q '^eval models/secret.json .* --threshold -2.1972 --allow-real --min-recall 0.99 --max-fp-rate 0.70$' <<<"$out" || no "the targets: $out"
 grep -q '^documents: o/one o/one o/two o/two o/three o/three$' <<<"$out" || no "the whole set: $out"
+
+HELDOUT_WORK=../kept run 0 "a relative HELDOUT_WORK"
+grep -q '^documents: o/one o/one o/two o/two o/three o/three$' <<<"$out" || no "the whole set, kept: $out"
+[[ -e $tmp/kept/set/documents ]] || no "not kept in the directory named"
 
 touch "$tmp/missed"; run 1 "a missed target"; rm "$tmp/missed"
 touch "$tmp/overlap"; run 1 "a set that overlaps"; rm "$tmp/overlap"
