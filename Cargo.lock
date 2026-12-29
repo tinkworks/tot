@@ -312,6 +312,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "runz"
+version = "0.1.0"
+source = "git+https://github.com/tinkworks/runz?rev=940e8880288f77c3458a308e2bee4691c1f8824b#940e8880288f77c3458a308e2bee4691c1f8824b"
+dependencies = [
+ "clap",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -522,6 +532,7 @@ dependencies = [
  "allocation-counter",
  "anyhow",
  "clap",
+ "runz",
  "serde",
  "serde_json",
  "tear-pbt",
