@@ -143,7 +143,7 @@ paths = [
     "tools/datasets/gen_secret*.py",
 ]
 
-# TLC on the TLA+ safety configs (docs/verification.md).
+# tlala on the TLA+ safety configs (docs/verification.md).
 [check.tla]
 paths = [
     ".github/workflows/ci.yml",
