@@ -463,7 +463,7 @@ class GitHubCheck(unittest.TestCase):
             ("MIT", public(None), "license is None"),
             ("none (owner's own)", public("MIT"), "license is MIT"),
             ("FSL-1.1-ALv2", public(None), "license is None"),
-            ("MIT", public("MIT", size=gen.MAX_REPO_KIB + 1), "KiB bound"),
+            ("MIT", public("MIT", size=gen.MAX_REPORTED_KIB + 1), "KiB bound"),
         ]:
             with self.assertRaisesRegex(SystemExit, why, msg=(license, answer)):
                 self.check(license, answer)
@@ -474,7 +474,7 @@ class GitHubCheck(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "public"):
             gen.check_github(side, public(None, private=True))
         with self.assertRaisesRegex(SystemExit, "KiB bound"):
-            gen.check_github(side, public(None, size=gen.MAX_REPO_KIB + 1))
+            gen.check_github(side, public(None, size=gen.MAX_REPORTED_KIB + 1))
 
     def test_build_asks_github_before_it_fetches_anything(self):
         with tempfile.TemporaryDirectory(prefix="tot-test-") as tmp:
@@ -563,7 +563,26 @@ class ErkSideAndCopies(unittest.TestCase):
         f = [{"kind": "high-entropy", "start": 3, "end": 4 + len(TOKEN)}]
         side = gen.ErkSide(runs={TOKEN})
         self.assertEqual(gen.judge_negatives(doc(data), f, NOBODY, side)[1], ["shared_with_erk"], "the diff marker aside")
-        self.assertEqual(gen.judge_negatives(doc(data), f, NOBODY, gen.ErkSide(runs={TOKEN[:-1]}))[1], [], "a part is not the run")
+
+    def test_a_value_that_is_a_piece_of_a_longer_run_on_erk_side_is_left_to_it(self):
+        def drops(value, *runs):
+            data = b"id " + value + b"\n"
+            return gen.judge_negatives(doc(data), [entropy(data, value)], NOBODY, gen.ErkSide(runs=runs))[1]
+
+        long, least = TOKEN + OTHER, gen.SHARED_RUN
+        for value, why in [
+            (long[3:-3], "the middle"),
+            (long[:-1], "the start"),
+            (long[1:], "the end"),
+            (b"-" + long[5:25], "the diff marker aside"),
+            (b"Zz9/" + long[5:25] + b"+y", "one run of a value with signs"),
+            (b"Zz9/" + long[2 : 2 + least] + b"+y", "the shortest run"),
+        ]:
+            self.assertEqual(drops(value, long), ["shared_with_erk"], why)
+        self.assertEqual(drops(b"Zz9/" + long[2 : 1 + least] + b"+y", long), [], "a run one short of the shortest")
+        self.assertEqual(drops(OTHER, TOKEN), [], "another value")
+        self.assertEqual(drops(TOKEN[:18] + OTHER[::-1], TOKEN), [], "only the same start")
+        self.assertEqual(drops(TOKEN[10:] + OTHER[:10], OTHER, TOKEN), [], "pieces of two runs")
 
     def test_a_secret_planted_in_a_shared_or_vendored_file_is_left_out(self):
         copy = b'const BODY: &str = "' + TOKEN + b'";\n'
@@ -592,12 +611,13 @@ class ErkSideAndCopies(unittest.TestCase):
             for repo in (ours, theirs):
                 repo.mkdir(parents=True)
                 git(repo, "init", "-q")
+            value = TOKEN.decode()[::-1]
             shared = "Shared build " + OTHER.decode() + " here.\n" + "filler line\n" * 30
             (ours / "SHARED.md").write_text(shared)
             (theirs / "COPY.md").write_text(shared)
             (ours / "OWN.md").write_text("Own build " + TOKEN.decode() + " here.\n" + "filler line\n" * 30)
-            (ours / "VALUE.md").write_text("Another Zq" + TOKEN.decode()[2:] + "\n")
-            (theirs / "notes.txt").write_text("mentions Zq" + TOKEN.decode()[2:] + " too\n")
+            (ours / "VALUE.md").write_text("Another " + value + "\n")
+            (theirs / "notes.txt").write_text("mentions " + value + "9f3c too\n")
             for repo in (ours, theirs):
                 git(repo, "add", "-A")
                 git(repo, "commit", "-q", "-m", "files")
@@ -613,7 +633,7 @@ class ErkSideAndCopies(unittest.TestCase):
             values = {ex["input"].lstrip("+") for ex in examples if ex["label"] == "not_secret"}
             self.assertIn(TOKEN.decode(), values)
             self.assertNotIn(OTHER.decode(), values, "a file erk's side has")
-            self.assertNotIn("Zq" + TOKEN.decode()[2:], values, "a value erk's side holds")
+            self.assertNotIn(value, values, "a value erk's side holds in a longer run")
             self.assertIn(("o/ours", "doc", "shared_with_erk"), stats["negative_drops"])
             self.assertFalse(any(ex["meta"]["repo"] == "o/theirs" for ex in examples), "erk's side is compared, never read")
 

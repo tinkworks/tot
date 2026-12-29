@@ -19,7 +19,9 @@ nothing Python runs at inference time.
 
 ## Reproduce it
 
-Real text is never committed, so CI can't rebuild this model. With `secret-real-text` built as its
+Real text is never committed, so CI can't rebuild this model. It is trained on `secret-real-text` 3.0.0, and
+`gen_secret_train.py` refuses any other version. The script at `4f8b5bf` builds that one, once its `MAX_REPO_KIB`
+is raised to `384 << 10` (one repository has outgrown it on GitHub; the bytes stay the same). With it built as the
 [datasheet](../../datasets/secret-real-text/DATASHEET.md#rebuilding-it) says, outside every repository:
 
 ```bash

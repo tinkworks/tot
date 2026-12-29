@@ -40,7 +40,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 
 NAME = "secret-real-text"
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 DESCRIPTION = (
     "Strings erk's entropy detector flags in the owner's public repositories and in others' under MIT or Apache-2.0, "
     "labeled not_secret, and synthetic secrets planted in the same documents, labeled secret; each with up to 256 "
@@ -49,7 +49,7 @@ DESCRIPTION = (
 LABELS = ["not_secret", "secret"]
 LICENSE = "each example's meta.license: the license of the repository it comes from"
 LABELED_BY = "rule: not_secret when erk's entropy detector flags it in the source text, secret when the script planted it"
-CREATED = "2026-12-25"
+CREATED = "2026-12-29"
 DOMAIN = "tot-dataset-v1"
 SEED = "tot-secret-real-text-v1"
 
@@ -76,10 +76,12 @@ REMOTE = "https://github.com/{repository}"
 ERK_REMOTE = "https://github.com/tinkworks/erk"
 ERK_COMMIT = "31e3aac901e5e497c63a7127ebd89d9e2555534a"
 
-# Bounds on each repository: the size GitHub reports and the fetched pack (both KiB), the time one
-# fetch may take, and how many examples of each label one value (in different contexts), one file and
-# one repository may give, so none decides alone. Over a size or time bound the build stops: skipping
-# would make the output depend on the network.
+# Bounds on each repository: the size GitHub reports (it grows with the repository, whatever commit is
+# pinned) and the fetched pack (both KiB), the time one fetch may take, and how many examples of each
+# label one value (in different contexts), one file and one repository may give, so none decides
+# alone. Over a size or time bound the build stops: skipping would make the output depend on the
+# network.
+MAX_REPORTED_KIB = 384 << 10
 MAX_REPO_KIB = 192 << 10
 FETCH_SECONDS = 600
 MAX_PER_VALUE = 4
@@ -402,7 +404,8 @@ def vendored(doc, lo, hi):
     return any(VENDORED.search(path) for path in files_in(doc, lo, hi) if path)
 
 
-# A run of letters and digits this long, in a value and in erk's side, makes the value shared.
+# A run of letters and digits this long, in a value and whole or as a piece of a longer run in erk's
+# side, makes the value shared.
 SHARED_RUN = 16
 RUNS_OF = re.compile(rb"[A-Za-z0-9]{%d,}" % SHARED_RUN)
 
@@ -410,11 +413,12 @@ RUNS_OF = re.compile(rb"[A-Za-z0-9]{%d,}" % SHARED_RUN)
 class ErkSide:
     """What erk's held-out set may read (erk#120): every blob in its repositories' history, and the
     long runs of letters and digits in their text. A finding in a file erk's side also has, or whose
-    value erk's side also holds, goes to erk's side only."""
+    value has a long run that erk's side also holds, whole or inside a longer one, goes to erk's side
+    only. Less than that is not enough: files of one format start with the same characters."""
 
     def __init__(self, blobs=(), runs=()):
         self.blobs = set(blobs)
-        self.runs = set(runs)
+        self.runs = b"\n".join(sorted(set(runs)))  # no run holds a newline, so no match spans two
 
     def shares_file(self, doc, lo, hi):
         if doc["kind"] != "history":
@@ -875,15 +879,15 @@ def github_repo(repository):
 
 
 def check_github(source, answer):
-    """Refuses unless GitHub says the repository is public and no larger than MAX_REPO_KIB, and, for
+    """Refuses unless GitHub says the repository is public and no larger than MAX_REPORTED_KIB, and, for
     one this set reads, not a fork and under the license the list names (no license for OWNERS_OWN,
     NOASSERTION for a license it does not recognize). An `erk` row is only compared, so its fork and
     license are erk's business."""
     repository = source["repository"]
     if answer.get("private") is not False or answer.get("visibility") != "public":
         raise SystemExit(f"{repository}: GitHub does not say it is public; refusing to read it")
-    if not isinstance(answer.get("size"), int) or answer["size"] > MAX_REPO_KIB:
-        raise SystemExit(f"{repository}: GitHub gives its size as {answer.get('size')} KiB, over the {MAX_REPO_KIB} KiB bound")
+    if not isinstance(answer.get("size"), int) or answer["size"] > MAX_REPORTED_KIB:
+        raise SystemExit(f"{repository}: GitHub gives its size as {answer.get('size')} KiB, over the {MAX_REPORTED_KIB} KiB bound")
     if source["use"] == "erk":
         return
     if answer.get("fork") is not False:
