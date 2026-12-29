@@ -14,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 # To move to a newer set, change this line; the numbers it gives go in the pull request.
-erk_commit=a10dae762b3e47e25e7dbed25a645eb1da4bd1de
+erk_commit=5880a6af1ae92671160baed3f0283c2b2f94fd83
 erk_url=${HELDOUT_ERK_URL:-https://github.com/tinkworks/erk}
 threshold=-2.1972 # erk's default: score 0.10
 min_recall=0.99
