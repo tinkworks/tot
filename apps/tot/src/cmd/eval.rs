@@ -12,6 +12,9 @@
 //! `--save` also writes the report file in the model's eval directory
 //! (`tot_model::metrics::file`) and reads it back; `--accept` makes it the baseline too. Runs on one
 //! model take turns: the directory is locked while they write.
+//!
+//! `--min-recall` and `--max-fp-rate` are targets: the report is printed all the same, then the run
+//! fails when one is missed.
 
 use std::collections::BTreeMap;
 use std::io::Read as _;
@@ -23,7 +26,7 @@ use tot_core::dataset;
 use tot_model::Model as _;
 use tot_model::features::{self, Candidate, Context, StringModel};
 use tot_model::metrics::file::{self as report_file, BASELINE_FILE, FileError, REPORT_FILE, ReportFile};
-use tot_model::metrics::{self, Config, Costs, Report, Row};
+use tot_model::metrics::{self, Config, Costs, Metrics, Report, Row};
 use tot_model::record::{Record, RecordModel, Schema};
 use tot_model::text::{self, TextModel};
 
@@ -83,6 +86,13 @@ pub(crate) struct Args {
     /// can't be saved, nor sliced by a context key.
     #[arg(long)]
     allow_real: bool,
+    /// Fail, after the report, when the recall at the threshold is below this share (0 to 1).
+    #[arg(long, value_name = "SHARE", allow_hyphen_values = true, value_parser = share)]
+    min_recall: Option<f64>,
+    /// Fail, after the report, when the false-positive rate at the threshold is above this share
+    /// (0 to 1).
+    #[arg(long, value_name = "SHARE", allow_hyphen_values = true, value_parser = share)]
+    max_fp_rate: Option<f64>,
 }
 
 /// A number for clap that is not `inf`, `-inf` or `NaN`: JSON has no such number, so a report made
@@ -90,6 +100,30 @@ pub(crate) struct Args {
 fn finite(s: &str) -> Result<f64, String> {
     let v: f64 = s.parse().map_err(|_| format!("{s:?} is not a number"))?;
     if v.is_finite() { Ok(v) } else { Err(format!("{s:?} is not a finite number (inf, -inf and NaN are refused)")) }
+}
+
+/// A share for clap: a number from 0 to 1.
+fn share(s: &str) -> Result<f64, String> {
+    let v = finite(s)?;
+    if (0.0..=1.0).contains(&v) { Ok(v) } else { Err(format!("{s:?} is not a share from 0 to 1")) }
+}
+
+/// What the report misses of the targets, one line each. A rate that is undefined, as no example
+/// has the label it counts, misses its target: nothing was measured.
+fn missed(all: &Metrics, min_recall: Option<f64>, max_fp_rate: Option<f64>) -> Vec<String> {
+    let c = &all.confusion;
+    let mut lines = Vec::new();
+    if let Some(min) = min_recall
+        && !all.recall.is_some_and(|r| r >= min)
+    {
+        lines.push(format!("recall: {} of {} positives found, --min-recall {min}", c.true_positives, all.positives));
+    }
+    if let Some(max) = max_fp_rate
+        && !all.false_positive_rate().is_some_and(|r| r <= max)
+    {
+        lines.push(format!("false-positive rate: {} of {} negatives flagged, --max-fp-rate {max}", c.false_positives, all.negatives));
+    }
+    lines
 }
 
 pub(crate) fn run(a: Args) -> anyhow::Result<()> {
@@ -140,6 +174,10 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
         run.params.insert("threshold".to_owned(), runz::Value::Number(threshold));
         run.metrics.extend(super::runs::metrics(&report.all));
     })?;
+    let missed = missed(&report.all, a.min_recall, a.max_fp_rate);
+    if !missed.is_empty() {
+        bail!("target missed: {}", missed.join("; "));
+    }
     Ok(())
 }
 
@@ -460,6 +498,15 @@ mod tests {
             assert!(finite(bad).is_err_and(|e| e.contains("finite")), "{bad}");
         }
         assert!(finite("x").is_err_and(|e| e.contains("not a number")));
+    }
+
+    #[test]
+    fn a_share_is_from_0_to_1() {
+        assert_eq!(share("0"), Ok(0.0));
+        assert_eq!(share("1"), Ok(1.0));
+        for bad in ["-0.1", "1.01", "99", "NaN", "x"] {
+            assert!(share(bad).is_err(), "{bad}");
+        }
     }
 
     /// The lock on an eval directory is exclusive while held, and free again once dropped.

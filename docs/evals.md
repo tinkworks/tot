@@ -16,6 +16,7 @@ baseline ([#8](https://github.com/tinkworks/tot/issues/8)) is `tot gate`, [at th
 tot eval MODEL DATASET --positive LABEL [--threshold T] [--fp-cost C --fn-cost C]
          [--slice COLUMN]... [--format text|json] [--out FILE]
          [--save | --accept] [--commit SHA] [--allow-real]
+         [--min-recall SHARE] [--max-fp-rate SHARE]
 ```
 
 Loads a model file ([model-format.md](model-format.md)) and a dataset, its directory or its
@@ -57,6 +58,15 @@ without quoting it); an empty dataset is reported (every rate
 the files and the flags. The e2e tests pin the text and JSON reports of a hand-written model over
 all the string features on a ten-example dataset, `apps/tot/tests/eval/`, whose metrics are worked
 out by hand in the test.
+
+### Targets
+
+`--min-recall 0.99` and `--max-fp-rate 0.7` make the run fail, with exit code 1, when the recall at the
+threshold is below the first or the false-positive rate above the second. The report is written either way,
+and the error names each target missed, with its counts. Both compare all rows, not a slice, and exactly:
+a rate equal to its target meets it. An undefined rate misses it, as nothing was measured. Unlike
+[`tot gate`](#the-regression-gate), this needs no baseline, so it works on a dataset that no repository may
+hold.
 
 ### Real datasets
 
@@ -486,6 +496,37 @@ and the `source` slice), so the gate always has a model to run on. The e2e tests
 build a small repository in a scratch directory. They check that an unchanged model and a better
 one pass, and that a worse one fails, naming each metric and both values. They check tolerances
 and their overrides, a changed threshold or dataset, and a model without a baseline.
+
+## erk's held-out set
+
+The gate above says that a model got no worse on a set it is trained on. Whether the secret classifier is good
+enough where it is used is measured on erk's
+[held-out set](https://github.com/tinkworks/erk/blob/main/corpus/README.md#held-out-set): strings that erk flags
+in slices of public repositories that tot has never read, and in made-up documents. The owner's targets
+([#126](https://github.com/tinkworks/tot/issues/126)), at erk's default threshold (score 0.10, margin -2.1972):
+
+| | For now | Long-term goal |
+| --- | ---: | ---: |
+| Secrets kept | at least 99% | at least 99% |
+| Harmless strings cleared | at least 30% | 99% |
+
+`scripts/ci/heldout.sh` checks the column "for now". It fetches erk at a pinned commit, checks that the set
+shares nothing with tot's training data, builds it, and runs `tot eval` with
+[both targets](#targets). CI's `eval` job runs it on a pull request that changes the model, what scores it,
+its training data or the script (`heldout` in `ci-verdict.toml`), in a merge queue and when dispatched, not again on main.
+
+- **The set is real text, so it is never committed, cached or uploaded.** The script builds it outside the work tree, removes
+  it at the end and prints only counts. That is why it has no baseline for `tot gate`.
+- **It depends on GitHub** and some 400 repositories of others. The script tries three times, and leaves out up to ten
+  repositories that are gone, naming them. That also moves the made-up secrets erk plants in the other slices, so
+  the numbers can change a little without a change here. Exit code 2 means "not measured"; the job is red then too.
+- **Never train on it or choose features by it.** A set the model has seen measures nothing.
+- To move to a newer set, change `erk_commit` in the script.
+
+```bash
+cargo build --profile ci -p tot
+HELDOUT_WORK=<a directory outside every repository> scripts/ci/heldout.sh   # keeps the downloads for the next run
+```
 
 ## The moderation eval
 

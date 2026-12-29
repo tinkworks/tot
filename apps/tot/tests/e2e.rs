@@ -672,6 +672,40 @@ fn eval_refuses_bad_input() {
     assert!(err(&out).contains("--fn-cost"), "{}", err(&out));
 }
 
+/// `--min-recall` and `--max-fp-rate` fail the run when the report misses them, naming each, and
+/// change nothing else. The fixture finds 4 of 5 positives and flags 2 of 5 negatives. A rate that is
+/// undefined misses its target.
+#[test]
+fn eval_fails_when_a_target_is_missed() {
+    let plain = tot_eval(&[EVAL_MODEL, eval_fixture(), "--positive", "secret"]);
+    let with = |dataset: &str, more: &[&str]| tot_eval(&[&[EVAL_MODEL, dataset, "--positive", "secret"], more].concat());
+
+    let met = with(eval_fixture(), &["--min-recall", "0.8", "--max-fp-rate", "0.4"]);
+    assert!(met.status.success(), "exactly at both targets: {}", String::from_utf8_lossy(&met.stderr));
+    assert_eq!(met.stdout, plain.stdout);
+
+    let recall = "recall: 4 of 5 positives found, --min-recall 0.81";
+    let fp_rate = "false-positive rate: 2 of 5 negatives flagged, --max-fp-rate 0.39";
+    for (more, says, not) in [
+        (&["--min-recall", "0.81", "--max-fp-rate", "0.4"][..], &[recall][..], "--max-fp-rate"),
+        (&["--min-recall", "0.8", "--max-fp-rate", "0.39"], &[fp_rate], "--min-recall"),
+        (&["--min-recall", "0.81", "--max-fp-rate", "0.39"], &[recall, fp_rate], "no such text"),
+    ] {
+        let out = with(eval_fixture(), more);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{more:?}: {err}");
+        assert!(says.iter().all(|s| err.contains(s)) && !err.contains(not), "{more:?}: {err}");
+        assert_eq!(out.stdout, plain.stdout, "the report is printed all the same");
+    }
+
+    let tmp = tot_testkit::Scratch::new("e2e-eval-targets");
+    let empty = eval_dataset(&tmp.join("empty"), "");
+    for target in [["--min-recall", "0"], ["--max-fp-rate", "1"]] {
+        assert_eq!(with(&empty, &target).status.code(), Some(1), "{target:?} on an empty dataset");
+    }
+    assert_eq!(with(eval_fixture(), &["--min-recall", "99"]).status.code(), Some(2), "a percentage is not a share");
+}
+
 /// An empty dataset is reported, not refused: no rows, every rate undefined (docs/evals.md).
 #[test]
 fn eval_reports_an_empty_dataset() {
@@ -2522,6 +2556,12 @@ fn runs_are_recorded_listed_and_compared() {
     assert_eq!(listed(&["--tool", "tot eval", "--last", "1"]).lines().count(), 3);
     let compared = listed(&["2", "3"]);
     assert!(compared.contains("| params.threshold ") && !compared.contains("| model "), "{compared}");
+
+    // An eval that misses its target fails, and is recorded.
+    let out = tot_eval(&[&eval[..], &["--threshold", "1000", "--min-recall", "0.5", "--run-log", log_arg]].concat());
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("target missed"), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(listed(&[]).lines().count(), 6);
 
     // A log that can't be read stops the run before it writes a model.
     std::fs::write(&log, "not a run\n").expect("write");

@@ -95,6 +95,7 @@ const { rust } = await plan({
         "scripts/ci/actionlint.sh",
         "scripts/ci/ci-setup.sh",
         "scripts/ci/flaky.sh",
+        "scripts/ci/heldout.sh",
         "scripts/ci/pinned-binary.sh",
         "scripts/ci/props.sh",
         "scripts/ci/secret-speed.sh",
