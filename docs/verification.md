@@ -100,6 +100,10 @@ fail.
 TLC is pinned to the 1.7.4 release (`ci/tools.txt`, checksum in `ci/tools.sha256`): the TLA+
 project's `v1.8.0` download is a pre-release rebuilt every day, so it can't be checksummed.
 
+[tlala](https://github.com/tinkworks/tlala), a TLA+ checker that needs no Java, checks each config right after TLC in the
+same step, from its pinned release. TLC decides: another exit status, another number of distinct states or a spec that
+tlala refuses is a warning on the run, and the check still passes or fails as TLC does.
+
 ## Lean: decision invariants
 
 [`docs/verification/Decision.lean`](verification/Decision.lean) states the two properties of the
