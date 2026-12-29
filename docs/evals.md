@@ -68,6 +68,8 @@ a rate equal to its target meets it. An undefined rate misses it, as nothing was
 [`tot gate`](#the-regression-gate), this needs no baseline, so it works on a dataset that no repository may
 hold.
 
+With `--accept`, a missed target also leaves the baseline as it was: the report file is saved, not accepted.
+
 ### Real datasets
 
 `--allow-real` reads a dataset marked `synthetic: false`, such as one built locally from real text
@@ -394,8 +396,8 @@ without a new baseline is a mismatch. `tot eval`:
   replaced, or that it was unreadable. Accepting is how a baseline moves to a new model or
   configuration.
 
-`--accept` replaces any baseline without asking: another model's, another dataset's, an unreadable
-one. A person runs it, where the baseline is committed, and review of the `baseline.json` diff is
+Unless the report misses a [target](#targets), `--accept` replaces any baseline without asking:
+another model's, another dataset's, an unreadable one. A person runs it, where the baseline is committed, and review of the `baseline.json` diff is
 what makes the change a decision. CI must never run `--accept`: a gate that accepts its own report
 passes whatever it measures. CI runs [`tot gate`](#the-regression-gate), which writes nothing and
 fails on a mismatch or a regression.
