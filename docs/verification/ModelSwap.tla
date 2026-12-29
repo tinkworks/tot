@@ -10,7 +10,7 @@
 (* model; a decision reads only the active model; publishing a newly       *)
 (* loaded model is the whole swap.                                         *)
 (*                                                                         *)
-(* TLC checks that no interleaving ever leaves a half-loaded model active, *)
+(* The check: no interleaving ever leaves a half-loaded model active,      *)
 (* or lets a decision use one, and that the file's next model can be       *)
 (* loaded and swapped in while the old one keeps serving.                  *)
 (***************************************************************************)

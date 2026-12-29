@@ -11,11 +11,11 @@ either don't finish or need a proof project nobody maintains.
 | --- | --- | --- | --- | --- |
 | Unit, property and model tests (tear) | every parser, codec and state machine | `props`/`model` modules ([development.md](development.md#property-and-model-tests)) | every Rust change, fixed seed | up to 50,000 cases a test, random seed ([how many](development.md#how-many-cases)) |
 | Fuzzing (`cargo fuzz`) | parsers of network input | `fuzz/` ([fuzzing.md](fuzzing.md)) | 30 s per target, when a fuzzed parser changes | 10 min per target <!-- strip:fuzz --> |
-| TLA+ (TLC) | a design with several actors and crash exits, before its code | [`ModelSwap.tla`](verification/ModelSwap.tla): proposed model load/swap | safety config, when a spec changes | every config, liveness included |
+| TLA+ (`tlala check`) | a design with several actors and crash exits, before its code | [`ModelSwap.tla`](verification/ModelSwap.tla): proposed model load/swap | safety config, when a spec changes | every config, liveness included |
 | Lean 4 | two invariants on the current decision path | [`Decision.lean`](verification/Decision.lean): a decision carries a non-empty explanation; the verdict is `margin >= threshold` | documented command (`scripts/verify.sh lean`); Lean is not installed on CI runners | — |
 | loom | a lock-free protocol's atomic steps, in one dependency-free module | `tot_core::quota`: a request budget | when that module changes | every loom test |
 
-Climb only as far as the bug needs. Tests and fuzzing cover what can be run; TLC covers a design
+Climb only as far as the bug needs. Tests and fuzzing cover what can be run; a TLA+ spec covers a design
 that has no code yet; Lean covers the small invariants on the decision path that are stated over an
 idealized model; loom covers interleavings no test run will hit; Kani covers every value of a
 few bytes where a test samples some.
@@ -43,14 +43,15 @@ crates), and the slow configurations run in the nightly `Properties` workflow's 
 
 | Check | Step in | Runs on a PR when | Pushes to main | Nightly (`properties.yml`) |
 | --- | --- | --- | --- | --- |
-| TLC, `<Spec>.cfg` | `ci.yml` `static` | `docs/verification/`, `scripts/verify.sh`, `ci.yml` or the tool pins change | yes | every `*.cfg` |
+| `tlala check`, `<Spec>.cfg` | `ci.yml` `static` | `docs/verification/`, `scripts/verify.sh`, `ci.yml` or the tool pins change | yes | every `*.cfg` |
 | loom | `ci.yml` `cross` | a file with `cfg(loom)` tests, its crate's manifest, the lockfile, `scripts/verify.sh` or `ci.yml` changes | yes | yes |
 | Kani | `ci.yml` `lint` | never | a source file of a crate with `cfg(kani)` harnesses changes: that crate's harnesses | every harness |
 
-The same commands run locally. A missing tool prints what was skipped (CI passes `--require`):
+The same commands run locally. A missing tool prints what was skipped (CI passes `--require`),
+but for `tla`, which downloads the pinned tlala and fails without it:
 
 ```bash
-scripts/verify.sh tla                # TLC on each <Spec>.cfg (needs java; fetches the pinned jar)
+scripts/verify.sh tla                # tlala on each <Spec>.cfg (fetches the pinned tlala)
 scripts/verify.sh tla-all            # every config, liveness included
 scripts/verify.sh loom               # each crate's loom_tests, under --cfg loom
 scripts/verify.sh kani [crate...]    # Kani harnesses (default: every crate with one)
@@ -77,7 +78,7 @@ nightly), by area:
 ## TLA+: designs before code
 
 A design with several actors that can crash, retry or time out has interleavings no test run
-covers. Write a small spec of the design before the code, let TLC check every interleaving of a
+covers. Write a small spec of the design before the code, let `tlala check` search every interleaving of a
 small model in seconds, and settle the design while it is still cheap to change.
 
 [`docs/verification/ModelSwap.tla`](verification/ModelSwap.tla) is a design spec, not a model of
@@ -86,7 +87,7 @@ proposed runtime state machine — each model version has a slot that moves `abs
 loaded` (or back to `absent` on a failed load), only a `loaded` slot can be published as the
 active model, and a decision reads only the complete active model — so the implementation has a
 checked design to follow. The specs sit under `docs/` because they are design documents: a spec
-change runs TLC and none of the Rust jobs.
+change runs tlala and none of the Rust jobs.
 
 | Config | Checks | Runs |
 | --- | --- | --- |
@@ -97,12 +98,9 @@ runs nightly. Bound an unbounded model with a `CONSTRAINT`, and leave deadlock c
 stuck state is flagged. Check that a property has teeth: drop the guard it protects and watch it
 fail.
 
-TLC is pinned to the 1.7.4 release (`ci/tools.txt`, checksum in `ci/tools.sha256`): the TLA+
-project's `v1.8.0` download is a pre-release rebuilt every day, so it can't be checksummed.
-
-[tlala](https://github.com/tinkworks/tlala), a TLA+ checker that needs no Java, checks each config right after TLC in the
-same step, from its pinned release. TLC decides: another exit status, another number of distinct states or a spec that
-tlala refuses is a warning on the run, and the check still passes or fails as TLC does.
+[tlala](https://github.com/tinkworks/tlala) is pinned (`ci/tools.txt`, checksums in `ci/tools.sha256`). It is
+one binary and needs no Java. It took TLC's place on 2026-12-29, after both gave the same verdict and number of
+distinct states on `ModelSwap.cfg` (99).
 
 ## Lean: decision invariants
 
