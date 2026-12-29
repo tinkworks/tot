@@ -89,6 +89,7 @@ paths = [
     "scripts/ci/actionlint.sh",
     "scripts/ci/ci-setup.sh",
     "scripts/ci/flaky.sh",
+    "scripts/ci/heldout.sh",
     "scripts/ci/pinned-binary.sh",
     "scripts/ci/props.sh",
     "scripts/ci/secret-speed.sh",
@@ -121,6 +122,22 @@ paths = [
     "rust-toolchain.toml",
     "scripts/leak-check.sh",
     "scripts/release/**",
+]
+
+# The secret classifier's targets on erk's held-out set (scripts/ci/heldout.sh): the model, what scores
+# it, and the training data the set must share nothing with.
+[check.heldout]
+paths = [
+    ".github/workflows/ci.yml",
+    "apps/tot/src/cmd/eval.rs",
+    "crates/tot-core/src/dataset.rs",
+    "crates/tot-core/src/dataset/**",
+    "crates/tot-model/**",
+    "datasets/secret-real-text/**",
+    "datasets/secret-vs-not/**",
+    "models/secret.json",
+    "scripts/ci/heldout.sh",
+    "tools/datasets/gen_secret*.py",
 ]
 
 # TLC on the TLA+ safety configs (docs/verification.md).

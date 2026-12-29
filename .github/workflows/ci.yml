@@ -562,7 +562,7 @@ jobs:
   eval:
     if: contains(format(',{0},', inputs.jobs || github.event.client_payload.jobs || 'all'), ',eval,') || (inputs.jobs || github.event.client_payload.jobs || 'all') == 'all'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -602,6 +602,22 @@ jobs:
                {if(m)print m; m=""}
                END{if(m)print m}' gate.txt
           exit "$status"
+      # The owner's targets for the secret classifier (#126), on erk's held-out set: built from some 400
+      # public repositories, in minutes, so only for a change that can move the numbers (`heldout` in
+      # ci-verdict.toml), and not again on main.
+      - id: heldout
+        if: github.event_name != 'push' && steps.changes.outputs.rust == 'true'
+        run: |
+          if [[ "$EVENT" == pull_request ]]; then
+            ci-verdict plan --base HEAD^1 --check heldout
+          else
+            ci-verdict plan --all --check heldout
+          fi
+        env:
+          EVENT: ${{ github.event_name }}
+      - name: Targets on erk's held-out set
+        if: steps.heldout.outputs.heldout == 'true'
+        run: scripts/ci/heldout.sh
       # The secret classifier's speed on the merge and on main, in turn on this runner, compared by
       # perf-report (docs/benchmarks.md, "What catches a slowdown"). It only reports: neither a
       # slower change nor a failure of this step fails the job.

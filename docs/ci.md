@@ -61,6 +61,8 @@ How CI is laid out, what a red main means and how to forward-fix it.
   more than its tolerance fails, and so does a threshold or dataset changed without a new
   baseline. It runs when the Rust jobs do. Models, baselines and datasets are Rust paths in
   `ci-verdict.toml`. The evals take a fraction of a second; building `tot` is the rest.
+  A change that can move the secret classifier's numbers also runs `scripts/ci/heldout.sh`, which fails below
+  the owner's targets on erk's held-out set ([evals.md](evals.md#erks-held-out-set)).
   On a pull request its last step, `scripts/ci/secret-speed.sh`, compares the secret classifier's speed
   with main's and writes the answer in the run's summary. It only reports
   ([benchmarks.md](benchmarks.md#what-catches-a-slowdown)).
