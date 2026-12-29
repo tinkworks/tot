@@ -43,7 +43,7 @@ caseless = { version = "=0.2.2", default-features = false }
 ci-verdict = { version = "=0.4.3", default-features = false }
 ring = "0.17"
 # The log of training and eval runs (docs/runs.md). Not on crates.io: pinned to a commit.
-runz = { git = "https://github.com/tinkworks/runz", rev = "d27a364b137573dcea6c284d2d3fe8f3bfea9cd5" }
+runz = { git = "https://github.com/tinkworks/runz", rev = "940e8880288f77c3458a308e2bee4691c1f8824b" }
 serde = { version = "1", features = ["derive"] }
 # `float_roundtrip`: a number reads back to the f64 it was written from, so a model file's canonical
 # form (tot-model) is a fixed point and its weights are the ones trained.

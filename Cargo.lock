@@ -314,7 +314,7 @@ dependencies = [
 [[package]]
 name = "runz"
 version = "0.1.0"
-source = "git+https://github.com/tinkworks/runz?rev=d27a364b137573dcea6c284d2d3fe8f3bfea9cd5#d27a364b137573dcea6c284d2d3fe8f3bfea9cd5"
+source = "git+https://github.com/tinkworks/runz?rev=940e8880288f77c3458a308e2bee4691c1f8824b#940e8880288f77c3458a308e2bee4691c1f8824b"
 dependencies = [
  "clap",
  "serde",
