@@ -498,9 +498,16 @@ fn readme_table_keys(heading: &str) -> Vec<String> {
 // `surrounding_secret_word` and `provider_prefix`, -2 on `file_test_path`, 0 elsewhere. Its margins
 // on the ten examples are 3 (r01), 1 (r02, r03, r07, r09, r10) and -1 (the rest).
 
+/// `tot`, which records nothing in a log of runs that the host's environment names.
+fn tot() -> std::process::Command {
+    let mut tot = std::process::Command::new(env!("CARGO_BIN_EXE_tot"));
+    tot.env_remove("RUNZ_LOG");
+    tot
+}
+
 /// `tot eval` with `args`, from the repository root.
 fn tot_eval(args: &[&str]) -> std::process::Output {
-    std::process::Command::new(env!("CARGO_BIN_EXE_tot")).current_dir(repo_root()).arg("eval").args(args).output().expect("tot eval")
+    tot().current_dir(repo_root()).arg("eval").args(args).output().expect("tot eval")
 }
 
 const EVAL_MODEL: &str = "apps/tot/tests/eval/model.json";
@@ -929,13 +936,7 @@ const EVAL_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 /// `tot eval` with `args` and the date pinned to `epoch` (`SOURCE_DATE_EPOCH`), from the
 /// repository root.
 fn tot_eval_at(epoch: u64, args: &[&str]) -> std::process::Output {
-    std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
-        .current_dir(repo_root())
-        .env("SOURCE_DATE_EPOCH", epoch.to_string())
-        .arg("eval")
-        .args(args)
-        .output()
-        .expect("tot eval")
+    tot().current_dir(repo_root()).env("SOURCE_DATE_EPOCH", epoch.to_string()).arg("eval").args(args).output().expect("tot eval")
 }
 
 /// Copies the fixture model into `dir` and returns its path.
@@ -1164,7 +1165,7 @@ fn eval_commit_ignores_inherited_git_variables() {
     let tmp = tot_testkit::Scratch::new("e2e-eval-git-env");
     let model = eval_model_in(&tmp.join("m"));
     let (_decoy, other) = decoy_repo(&tmp);
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
+    let out = tot()
         .current_dir(repo_root())
         .env("SOURCE_DATE_EPOCH", "1765800000")
         .env("GIT_DIR", &other)
@@ -1217,7 +1218,7 @@ fn eval_records_the_commit_and_whether_the_model_is_dirty() {
     git(&repo, &["init", "-q"]);
     let (decoy, other) = decoy_repo(&tmp);
     let save = |extra: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
+        let out = tot()
             .current_dir(repo_root())
             .env("SOURCE_DATE_EPOCH", "1765800000")
             // What git exports to a hook: all of it points at another repository.
@@ -1282,7 +1283,7 @@ fn eval_runs_on_one_model_take_turns() {
         let children: Vec<_> = (0..8_u64)
             .map(|i| {
                 let flag = if i % 2 == 0 { "--accept" } else { "--save" };
-                std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
+                tot()
                     .current_dir(repo_root())
                     .env("SOURCE_DATE_EPOCH", (1_765_800_000 + round * 100 + i).to_string())
                     .arg("eval")
@@ -1326,7 +1327,7 @@ fn eval_refuses_a_bad_commit() {
 
 /// `tot gate root`.
 fn tot_gate(root: &std::path::Path) -> std::process::Output {
-    std::process::Command::new(env!("CARGO_BIN_EXE_tot")).arg("gate").arg(root).output().expect("tot gate")
+    tot().arg("gate").arg(root).output().expect("tot gate")
 }
 
 /// A scratch repository with the fixture model, its dataset and an accepted baseline. Returns the
@@ -1720,7 +1721,7 @@ fn secret_model_eval_reproduces_the_baseline() {
     let baseline: Value = serde_json::from_str(&repo_file("models/secret.json.eval/baseline.json")).expect("baseline json");
     let model = repo_root().join("models/secret.json");
     let dataset = committed_dataset("datasets/secret-vs-not");
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
+    let out = tot()
         .args(["eval", model.to_str().expect("utf-8 model path"), dataset.to_str().expect("utf-8 dataset path")])
         .args(["--positive", "secret", "--slice", "source", "--slice", "length", "--format", "json"])
         .output()
@@ -2252,7 +2253,7 @@ fn secret_model_suppresses_no_erk_shape_more_than_the_model_before_108() {
 /// code drifts unless something checks it (AGENTS.md, "Layout").
 #[test]
 fn readme_command_table_matches_the_cli() {
-    let help = std::process::Command::new(env!("CARGO_BIN_EXE_tot")).arg("--help").output().expect("tot --help");
+    let help = tot().arg("--help").output().expect("tot --help");
     let help = String::from_utf8_lossy(&help.stdout);
     let commands = help.split("Commands:\n").nth(1).expect("tot --help lists commands");
     let mut cli: Vec<&str> =
@@ -2544,7 +2545,7 @@ fn leak_check_fails_a_run_that_leaves_a_dir_or_a_process() {
 fn tot_train(tmp: &tot_testkit::Scratch, json: &Value, dataset: &str, out: &std::path::Path, more: &[&str]) -> std::process::Output {
     let recipe = tmp.join("recipe.json");
     std::fs::write(&recipe, json.to_string()).expect("write recipe");
-    let mut tot = std::process::Command::new(env!("CARGO_BIN_EXE_tot"));
+    let mut tot = tot();
     tot.current_dir(repo_root()).arg("train").arg(recipe).arg(dataset).arg("--out").arg(out).args(more);
     tot.output().expect("tot train")
 }
@@ -2554,6 +2555,62 @@ fn eval_all(model: &str, dataset: &str, positive: &str) -> Value {
     let out = tot_eval(&[model, dataset, "--positive", positive, "--format", "json"]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     serde_json::from_slice::<Value>(&out.stdout).expect("json")["all"].take()
+}
+
+/// `tot train` and `tot eval` add their runs to the log, and `tot runs` lists and compares them. No
+/// path gets into the log, and stdout is what it is without one.
+#[test]
+fn runs_are_recorded_listed_and_compared() {
+    let tmp = tot_testkit::Scratch::new("e2e-runs");
+    let log = tmp.join("runs.jsonl");
+    let log_arg = log.to_str().expect("utf-8 path");
+    let dataset = committed_dataset("datasets/secret-vs-not");
+    let dataset = dataset.to_str().expect("utf-8 path");
+    let recipe: Value = serde_json::from_str(&repo_file("models/recipes/secret.json")).expect("recipe");
+    let model = tmp.join("model.json");
+    let ok = |out: std::process::Output| {
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).expect("utf-8")
+    };
+    ok(tot_train(&tmp, &recipe, dataset, &model, &["--run-log", log_arg]));
+    let eval = [model.to_str().expect("utf-8 path"), dataset, "--positive", "secret"];
+    let plain = ok(tot_eval(&eval));
+    assert_eq!(ok(tot_eval(&[&eval[..], &["--run-log", log_arg]].concat())), plain);
+    // The variable names the log too.
+    ok(tot().current_dir(repo_root()).env("RUNZ_LOG", &log).arg("eval").args(eval).args(["--threshold", "2"]).output().expect("tot eval"));
+
+    let text = std::fs::read_to_string(&log).expect("read the log");
+    assert!(!text.contains(tmp.to_str().expect("utf-8 path")) && !text.contains(dataset), "{text}");
+    let runs: Vec<Value> = text.lines().map(|line| serde_json::from_str(line).expect("json")).collect();
+    let tools: Vec<&str> = runs.iter().filter_map(|run| run["tool"].as_str()).collect();
+    assert_eq!(tools, ["tot train", "tot eval", "tot eval"]);
+    assert_eq!((&runs[0]["recipe"], &runs[0]["params"]["linear.l2"]), (&Value::from("recipe.json"), &recipe["linear"]["l2"]));
+    assert_eq!((&runs[0]["model"], &runs[0]["dataset"]), (&runs[1]["model"], &runs[1]["dataset"]));
+    let report = eval_all(eval[0], dataset, "secret");
+    assert_eq!((&runs[1]["metrics"]["recall"], &runs[1]["metrics"]["roc_auc"]), (&report["recall"], &report["roc"]["auc"]));
+
+    let listed = |args: &[&str]| ok(tot().args(["runs", "--run-log", log_arg]).args(args).output().expect("tot runs"));
+    assert_eq!(listed(&[]).lines().count(), 5);
+    assert_eq!(listed(&["--tool", "tot eval", "--last", "1"]).lines().count(), 3);
+    let compared = listed(&["2", "3"]);
+    assert!(compared.contains("| params.threshold ") && !compared.contains("| model "), "{compared}");
+
+    // An eval that misses its target fails, and is recorded.
+    let out = tot_eval(&[&eval[..], &["--threshold", "1000", "--min-recall", "0.5", "--run-log", log_arg]].concat());
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("target missed"), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(listed(&[]).lines().count(), 6);
+
+    // A log that can't be read stops the run before it writes a model.
+    std::fs::write(&log, "not a run\n").expect("write");
+    let other = tmp.join("other.json");
+    let out = tot_train(&tmp, &recipe, dataset, &other, &["--run-log", log_arg]);
+    assert!(!out.status.success() && !other.exists());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("line 1"), "{}", String::from_utf8_lossy(&out.stderr));
+    // So does one that can't be made.
+    let nowhere = tmp.join("no-such-directory/runs.jsonl");
+    let out = tot_train(&tmp, &recipe, dataset, &other, &["--run-log", nowhere.to_str().expect("utf-8 path")]);
+    assert!(!out.status.success() && !other.exists());
 }
 
 /// The secret recipe gives the same model on every platform, pinned by its id, about as good as
@@ -2844,7 +2901,7 @@ fn tot_score(args: &[&str], stdin: &str) -> Result<Vec<Value>, String> {
 }
 
 fn score_command(args: &[&str]) -> std::process::Command {
-    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_tot"));
+    let mut command = tot();
     command.current_dir(repo_root()).arg("score").args(args);
     command.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     command
@@ -2973,7 +3030,7 @@ fn score_answers_a_line_before_the_next() {
 }
 
 fn tot_holdout(args: &[&str]) -> std::process::Output {
-    std::process::Command::new(env!("CARGO_BIN_EXE_tot")).current_dir(repo_root()).arg("holdout").args(args).output().expect("tot holdout")
+    tot().current_dir(repo_root()).arg("holdout").args(args).output().expect("tot holdout")
 }
 
 /// Both kinds of model learn the older part and are right on the newest, beside the baseline; the
@@ -3190,12 +3247,7 @@ fn holdout_refuses_what_it_cannot_split_or_show() {
 
 fn tot_plan(level: &str, budget: &str) -> std::process::Output {
     let policy = repo_root().join("models/policy.example.json");
-    std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
-        .arg("plan")
-        .arg(policy)
-        .args(["--level", level, "--budget-ns", budget])
-        .output()
-        .expect("tot plan")
+    tot().arg("plan").arg(policy).args(["--level", level, "--budget-ns", budget]).output().expect("tot plan")
 }
 
 fn plan_lines(level: &str, budget: &str) -> Vec<String> {
@@ -3243,12 +3295,7 @@ fn plan_refuses_an_unknown_level_and_a_bad_policy_without_a_panic() {
     let tmp = tot_testkit::Scratch::new("e2e-plan-bad");
     let bad = tmp.path().join("bad.json");
     std::fs::write(&bad, br#"{"version":1,"checks":[{"name":"a","cost_ns":1,"applies_through":"owner","promote":true}]}"#).expect("write");
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_tot"))
-        .arg("plan")
-        .arg(&bad)
-        .args(["--level", "owner", "--budget-ns", "1"])
-        .output()
-        .expect("tot plan");
+    let out = tot().arg("plan").arg(&bad).args(["--level", "owner", "--budget-ns", "1"]).output().expect("tot plan");
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("not a policy") && !err.contains("panicked"), "{err}");
@@ -3397,7 +3444,7 @@ fn tot_lanes_writes_a_dataset_of_lane_outcomes() {
         args.extend([a.as_os_str().to_owned(), "--campaign".into(), b.as_os_str().to_owned(), "--prs".into(), dir.join("prs.tsv").into()]);
         args.extend(["--out".into(), out.as_os_str().to_owned()]);
         args.extend(extra.iter().map(Into::into));
-        std::process::Command::new(env!("CARGO_BIN_EXE_tot")).args(args).output().expect("tot lanes")
+        tot().args(args).output().expect("tot lanes")
     };
     let refused = run(&[]);
     let err = String::from_utf8_lossy(&refused.stderr);

@@ -23,6 +23,8 @@ enum Command {
     Plan(cmd::plan::Args),
     /// Train by recipes on the older examples of a dataset and compare their answers on the newest.
     Holdout(cmd::holdout::Args),
+    /// List the runs that `tot train` and `tot eval` recorded, or compare two of them.
+    Runs(cmd::runs::Args),
     /// Decide on inputs with a model: one JSON object per line in, one decision per line out.
     Score(cmd::score::Args),
     /// Train a linear or tree model from a dataset, by a recipe, into a model file.
@@ -37,6 +39,7 @@ fn main() -> anyhow::Result<()> {
         Command::Lanes(a) => cmd::lanes::run(a),
         Command::Plan(a) => cmd::plan::run(a),
         Command::Holdout(a) => cmd::holdout::run(a),
+        Command::Runs(a) => cmd::runs::run(a),
         Command::Score(a) => cmd::score::run(a),
         Command::Train(a) => cmd::train::run(a),
     }

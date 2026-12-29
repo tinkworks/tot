@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, bail, ensure};
 use fit::{Fit, Rows};
+use runz::Value;
 use serde::{Deserialize, Serialize};
 use tot_core::dataset::{self, Dataset, Example};
 use tot_model::math::ln;
@@ -48,6 +49,8 @@ pub(crate) struct Args {
     /// then hold words of it, so `--out` must be outside every git work tree and jj workspace too.
     #[arg(long)]
     allow_real: bool,
+    #[command(flatten)]
+    log: super::runs::LogArgs,
 }
 
 #[derive(Debug, Deserialize)]
@@ -95,6 +98,33 @@ impl Recipe {
         let labels = &ds.manifest().labels;
         ensure!(labels.contains(&self.positive), "positive {:?} is not one of the dataset's labels: {}", self.positive, labels.join(", "));
         Ok(())
+    }
+
+    /// The settings, by the names the recipe file gives them, for the log of runs.
+    fn params(&self) -> BTreeMap<String, Value> {
+        let mut params = BTreeMap::from([
+            ("features".to_owned(), super::runs::text(&self.features)),
+            ("positive".to_owned(), super::runs::text(&self.positive)),
+        ]);
+        let mut add = |name: &str, value: Value| _ = params.insert(name.to_owned(), value);
+        // The recipe's limits keep its counts far below the largest `i64`.
+        let count = |n: usize| Value::Integer(i64::try_from(n).unwrap_or(i64::MAX));
+        add("margin_threshold", Value::Number(self.margin_threshold));
+        if let Some(Linear { l2 }) = self.linear {
+            add("linear.l2", Value::Number(l2));
+        }
+        if let Some(t) = &self.trees {
+            add("trees.rounds", count(t.rounds));
+            add("trees.depth", Value::Integer(t.depth.into()));
+            add("trees.learning_rate", Value::Number(t.learning_rate));
+            add("trees.l2", Value::Number(t.l2));
+            add("trees.min_weight", Value::Number(t.min_weight));
+        }
+        if let Some(t) = &self.text {
+            add("text.max_terms", count(t.max_terms));
+            add("text.min_texts", Value::Integer(t.min_texts.into()));
+        }
+        params
     }
 
     /// The recipe in the file at `path`.
@@ -211,6 +241,7 @@ fn input(ex: &Example) -> &[u8] {
 }
 
 pub(crate) fn run(a: Args) -> anyhow::Result<()> {
+    a.log.check()?;
     let recipe = Recipe::read(&a.recipe)?;
     let ds = eval::load_dataset(&a.dataset, a.allow_real)?;
     recipe.check(&ds).with_context(|| format!("recipe {} on {}", a.recipe.display(), a.dataset.display()))?;
@@ -229,6 +260,15 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     println!("wrote {}: {} features, {took}", a.out.display(), model.features);
     println!("{right} right of the {count} examples it was fitted on, {left_out} left out");
     println!("model id: {}", fitted.model().id());
+    a.log.add("tot train", |run| {
+        run.dataset = Some(ds.id().to_owned());
+        run.recipe = a.recipe.file_name().map(|name| name.to_string_lossy().into_owned());
+        run.model = Some(fitted.model().id().as_str().to_owned());
+        run.code = super::runs::code(&a.recipe);
+        run.params.extend(recipe.params());
+        run.metrics.insert("examples".to_owned(), count as f64);
+        run.metrics.insert("right_of_fitted".to_owned(), right as f64);
+    })?;
     Ok(())
 }
 

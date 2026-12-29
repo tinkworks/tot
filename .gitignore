@@ -23,3 +23,5 @@ __pycache__/
 /docs/verification/*.out
 # tot eval locks this while it writes (docs/evals.md); never committed.
 **/*.eval/.lock
+# The log of runs is local (docs/runs.md).
+/runs.jsonl
