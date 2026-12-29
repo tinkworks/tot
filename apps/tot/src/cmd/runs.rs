@@ -66,6 +66,12 @@ impl LogArgs {
         runz::read(path).map(|_| ()).with_context(name)
     }
 
+    /// [`code`] for the file at `path`, if there is a log to record it in: it runs git, which a command
+    /// with no log has no need of.
+    pub(crate) fn code(&self, path: &Path) -> Option<Code> {
+        self.run_log.as_ref().and_then(|_| code(path))
+    }
+
     /// Adds the run that `make` gives to the log, if there is one, and says so on stderr.
     pub(crate) fn add(&self, tool: &str, make: impl FnOnce(&mut Run)) -> anyhow::Result<()> {
         let Some(path) = &self.run_log else { return Ok(()) };
@@ -84,7 +90,7 @@ pub(crate) fn text(value: &str) -> Value {
 }
 
 /// The commit that the file at `path` is checked out from, and whether the file differs from it.
-pub(crate) fn code(path: &Path) -> Option<Code> {
+fn code(path: &Path) -> Option<Code> {
     let real = std::fs::canonicalize(path).ok()?;
     Some(Code { revision: super::eval::head_commit(&real)?, dirty: super::eval::is_dirty(&real) })
 }

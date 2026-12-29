@@ -151,7 +151,7 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     // A commit that is named says nothing of the working tree, as in `provenance`.
     let code = match &a.commit {
         Some(commit) => Some(runz::Code { revision: commit.clone(), dirty: None }),
-        None => super::runs::code(&a.model),
+        None => a.log.code(&a.model),
     };
     if a.save || a.accept {
         record(&a.model, &report, a.commit, a.accept, missed.is_empty())?;
