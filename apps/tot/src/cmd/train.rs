@@ -264,7 +264,7 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
         run.dataset = Some(ds.id().to_owned());
         run.recipe = a.recipe.file_name().map(|name| name.to_string_lossy().into_owned());
         run.model = Some(fitted.model().id().as_str().to_owned());
-        run.code = super::runs::code(&a.recipe);
+        run.code = a.log.code(&a.recipe);
         run.params.extend(recipe.params());
         run.metrics.insert("examples".to_owned(), count as f64);
         run.metrics.insert("right_of_fitted".to_owned(), right as f64);
