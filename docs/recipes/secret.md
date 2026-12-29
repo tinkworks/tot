@@ -19,7 +19,9 @@ nothing Python runs at inference time.
 
 ## Reproduce it
 
-Real text is never committed, so CI can't rebuild this model. With `secret-real-text` built as its
+Real text is never committed, so CI can't rebuild this model. It is trained on `secret-real-text` 3.0.0, and
+`gen_secret_train.py` refuses any other version. The script at `4f8b5bf` builds that one, once its `MAX_REPO_KIB`
+is raised to `384 << 10` (one repository has outgrown it on GitHub; the bytes stay the same). With it built as the
 [datasheet](../../datasets/secret-real-text/DATASHEET.md#rebuilding-it) says, outside every repository:
 
 ```bash
@@ -111,6 +113,9 @@ of `sources.tsv`. 37 of them gave 2,201 harmless strings, with 1,457 planted sec
 | trees | erk's | 1,454 (99.8%) | 1,475 (67.0%) | 0.939 |
 | linear | 0 | 970 (66.6%) | 1,176 (53.4%) | |
 | trees | 0 | 1,446 (99.2%) | 880 (40.0%) | |
+
+The set and the numbers above are from the script as it was at 3.0.0: run the command below on a checkout of
+`4f8b5bf`. A later version leaves more values out and gives another id.
 
 ```bash
 python3 -I tools/datasets/gen_secret_real_text.py --work ~/tot-real-text-work \

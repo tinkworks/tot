@@ -358,7 +358,7 @@ neither is an ordinary copy inside a repository. A work tree that has no `.git` 
 (`git --work-tree`, `core.worktree`) is not found either: its files carry no mark. Keep a real dataset
 out of any directory a repository works on. `load` looks at neither links nor repositories.
 
-- [`secret-real-text`](../datasets/secret-real-text/DATASHEET.md), version 3.0.0: the strings
+- [`secret-real-text`](../datasets/secret-real-text/DATASHEET.md), version 3.1.0: the strings
   erk's entropy detector flags in the owner's public repositories (tinkworks/spectra,
   auto-mobile-oss/simee and those of the account `kaeawc`) and in others' under MIT or Apache-2.0,
   all at pinned commits, labeled `not_secret`, and synthetic secrets planted in the same documents, labeled `secret`
@@ -368,7 +368,7 @@ out of any directory a repository works on. `load` looks at neither links nor re
   license, use), and the script checks with GitHub that each one it reads is public, not a fork and
   under the listed license before fetching any. The list also pins the repositories erk's held-out
   set may use; a file they also have, or a value with a long run of letters and digits they also
-  have whole, is left to them.
+  have, whole or inside a longer run, is left to them.
 
 ## Private data
 
