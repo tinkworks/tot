@@ -106,21 +106,23 @@ impl Recipe {
             ("features".to_owned(), super::runs::text(&self.features)),
             ("positive".to_owned(), super::runs::text(&self.positive)),
         ]);
-        let mut number = |name: &str, value: f64| _ = params.insert(name.to_owned(), Value::Number(value));
-        number("margin_threshold", self.margin_threshold);
+        let mut add = |name: &str, value: Value| _ = params.insert(name.to_owned(), value);
+        // The recipe's limits keep its counts far below the largest `i64`.
+        let count = |n: usize| Value::Integer(i64::try_from(n).unwrap_or(i64::MAX));
+        add("margin_threshold", Value::Number(self.margin_threshold));
         if let Some(Linear { l2 }) = self.linear {
-            number("linear.l2", l2);
+            add("linear.l2", Value::Number(l2));
         }
         if let Some(t) = &self.trees {
-            number("trees.rounds", t.rounds as f64);
-            number("trees.depth", f64::from(t.depth));
-            number("trees.learning_rate", t.learning_rate);
-            number("trees.l2", t.l2);
-            number("trees.min_weight", t.min_weight);
+            add("trees.rounds", count(t.rounds));
+            add("trees.depth", Value::Integer(t.depth.into()));
+            add("trees.learning_rate", Value::Number(t.learning_rate));
+            add("trees.l2", Value::Number(t.l2));
+            add("trees.min_weight", Value::Number(t.min_weight));
         }
         if let Some(t) = &self.text {
-            number("text.max_terms", t.max_terms as f64);
-            number("text.min_texts", f64::from(t.min_texts));
+            add("text.max_terms", count(t.max_terms));
+            add("text.min_texts", Value::Integer(t.min_texts.into()));
         }
         params
     }

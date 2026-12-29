@@ -2521,7 +2521,7 @@ fn runs_are_recorded_listed_and_compared() {
     assert_eq!(listed(&[]).lines().count(), 5);
     assert_eq!(listed(&["--tool", "tot eval", "--last", "1"]).lines().count(), 3);
     let compared = listed(&["2", "3"]);
-    assert!(compared.contains("| threshold ") && !compared.contains("| model "), "{compared}");
+    assert!(compared.contains("| params.threshold ") && !compared.contains("| model "), "{compared}");
 
     // A log that can't be read stops the run before it writes a model.
     std::fs::write(&log, "not a run\n").expect("write");
