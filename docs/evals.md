@@ -396,8 +396,8 @@ without a new baseline is a mismatch. `tot eval`:
   replaced, or that it was unreadable. Accepting is how a baseline moves to a new model or
   configuration.
 
-Unless the report misses a [target](#targets), `--accept` replaces any baseline without asking: another model's, another dataset's, an unreadable
-one. A person runs it, where the baseline is committed, and review of the `baseline.json` diff is
+Unless the report misses a [target](#targets), `--accept` replaces any baseline without asking:
+another model's, another dataset's, an unreadable one. A person runs it, where the baseline is committed, and review of the `baseline.json` diff is
 what makes the change a decision. CI must never run `--accept`: a gate that accepts its own report
 passes whatever it measures. CI runs [`tot gate`](#the-regression-gate), which writes nothing and
 fails on a mismatch or a regression.
