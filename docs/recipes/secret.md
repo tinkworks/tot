@@ -114,6 +114,9 @@ of `sources.tsv`. 37 of them gave 2,201 harmless strings, with 1,457 planted sec
 | linear | 0 | 970 (66.6%) | 1,176 (53.4%) | |
 | trees | 0 | 1,446 (99.2%) | 880 (40.0%) | |
 
+The set and the numbers above are from the script as it was at 3.0.0: run the command below on a checkout of
+`4f8b5bf`. A later version leaves more values out and gives another id.
+
 ```bash
 python3 -I tools/datasets/gen_secret_real_text.py --work ~/tot-real-text-work \
     --sources datasets/secret-real-text/unseen.tsv ~/unseen

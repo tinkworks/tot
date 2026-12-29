@@ -582,7 +582,8 @@ class ErkSideAndCopies(unittest.TestCase):
         self.assertEqual(drops(b"Zz9/" + long[2 : 1 + least] + b"+y", long), [], "a run one short of the shortest")
         self.assertEqual(drops(OTHER, TOKEN), [], "another value")
         self.assertEqual(drops(TOKEN[:18] + OTHER[::-1], TOKEN), [], "only the same start")
-        self.assertEqual(drops(TOKEN[10:] + OTHER[:10], OTHER, TOKEN), [], "pieces of two runs")
+        # OTHER sorts first, so its end and TOKEN's start would meet if the runs were joined bare.
+        self.assertEqual(drops(OTHER[10:] + TOKEN[:10], OTHER, TOKEN), [], "pieces of two runs")
 
     def test_a_secret_planted_in_a_shared_or_vendored_file_is_left_out(self):
         copy = b'const BODY: &str = "' + TOKEN + b'";\n'
