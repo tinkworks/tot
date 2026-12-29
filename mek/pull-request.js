@@ -148,7 +148,15 @@ await Promise.all([
     when: rust,
     sets: [
       { name: "linux", profile: "ci" },
-      { name: "mac", profile: "ci", target: "aarch64-apple-darwin", features: "all" },
+      // ring's build script compiles C, which mek has no compiler for on this target. A check never
+      // links, so `true` stands in, as scripts/stub-cc.sh does for scripts/cross-clippy.sh.
+      {
+        name: "mac",
+        profile: "ci",
+        target: "aarch64-apple-darwin",
+        features: "all",
+        env: { CC_aarch64_apple_darwin: "true", AR_aarch64_apple_darwin: "true" },
+      },
       { name: "windows", profile: "ci", target: "x86_64-pc-windows-msvc", features: "all" },
     ],
   }),
