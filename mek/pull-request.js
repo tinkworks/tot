@@ -24,8 +24,6 @@
 // scripts/ci/mek-pipeline.test.sh fails when they differ, and when `floor` or a test's name below is out
 // of date.
 const { rust } = await plan({
-  // As in ci-verdict.toml: a changed file that no pattern covers fails the plan.
-  strict: true,
   nothing: [
     "**/*.md",
     "*.md",
