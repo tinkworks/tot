@@ -112,17 +112,14 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
         config = config.with_costs(Costs::new(fp, fn_));
     }
     let report = evaluate(&model, &ds, &config)?;
+    // A commit that is named says nothing of the working tree, as in `provenance`.
+    let code = match &a.commit {
+        Some(commit) => Some(runz::Code { revision: commit.clone(), dirty: None }),
+        None => super::runs::code(&a.model),
+    };
     if a.save || a.accept {
         record(&a.model, &report, a.commit, a.accept)?;
     }
-    a.log.add("tot eval", |run| {
-        run.dataset = Some(ds.id().to_owned());
-        run.model = Some(model.model().id().as_str().to_owned());
-        run.code = super::runs::code(&a.model);
-        run.params.insert("positive".to_owned(), super::runs::text(&config.positive));
-        run.params.insert("threshold".to_owned(), runz::Value::Number(threshold));
-        run.metrics.extend(super::runs::metrics(&report.all));
-    })?;
     let body = match a.format {
         Format::Text => report.to_text(),
         Format::Json => report.to_json(),
@@ -134,6 +131,15 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
         }
         None => print!("{body}"),
     }
+    // After the report: a log that can't be written to must not cost it.
+    a.log.add("tot eval", |run| {
+        run.dataset = Some(ds.id().to_owned());
+        run.model = Some(model.model().id().as_str().to_owned());
+        run.code = code;
+        run.params.insert("positive".to_owned(), super::runs::text(&config.positive));
+        run.params.insert("threshold".to_owned(), runz::Value::Number(threshold));
+        run.metrics.extend(super::runs::metrics(&report.all));
+    })?;
     Ok(())
 }
 

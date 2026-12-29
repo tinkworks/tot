@@ -57,12 +57,13 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
 }
 
 impl LogArgs {
-    /// Fails if there is a log that can't be added to, before the work whose run would be lost.
+    /// Fails if the log can't be read or added to, before the work whose run would be lost. Makes an
+    /// empty log if there is none: only that shows that it can be made.
     pub(crate) fn check(&self) -> anyhow::Result<()> {
-        match &self.run_log {
-            Some(path) if path.exists() => runz::read(path).map(|_| ()).with_context(|| format!("run log {}", path.display())),
-            _ => Ok(()),
-        }
+        let Some(path) = &self.run_log else { return Ok(()) };
+        let name = || format!("run log {}", path.display());
+        std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path).with_context(name)?;
+        runz::read(path).map(|_| ()).with_context(name)
     }
 
     /// Adds the run that `make` gives to the log, if there is one, and says so on stderr.

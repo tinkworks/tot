@@ -2529,6 +2529,10 @@ fn runs_are_recorded_listed_and_compared() {
     let out = tot_train(&tmp, &recipe, dataset, &other, &["--run-log", log_arg]);
     assert!(!out.status.success() && !other.exists());
     assert!(String::from_utf8_lossy(&out.stderr).contains("line 1"), "{}", String::from_utf8_lossy(&out.stderr));
+    // So does one that can't be made.
+    let nowhere = tmp.join("no-such-directory/runs.jsonl");
+    let out = tot_train(&tmp, &recipe, dataset, &other, &["--run-log", nowhere.to_str().expect("utf-8 path")]);
+    assert!(!out.status.success() && !other.exists());
 }
 
 /// The secret recipe gives the same model on every platform, pinned by its id, about as good as
