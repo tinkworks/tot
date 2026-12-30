@@ -1,0 +1,4 @@
+# For mek's `textLint()` (mek/pull-request.js): every link's #anchor is a heading in its target too.
+# ci.yml checks the same with scripts/ci/links.py, which doesn't read this file.
+include_fragments = "anchor-only"
+extensions = ["md"]

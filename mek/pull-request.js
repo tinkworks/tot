@@ -1,13 +1,14 @@
 // What mek (tinkworks/mek) checks on a pull request to tinkworks/tot, beside .github/workflows/ci.yml.
 // Shadow only: mek posts these checks and nothing requires them; ci.yml's checks stay the required ones.
 //
-// mek runs this file as it is on the default branch, on the files as they would be after the merge. A
-// function that needs a machine runs on one of mek's, with mek's tools and no network. A call to a
+// For a branch in this repository, mek runs this file as the pull request leaves it, so a change to it
+// is tried by its own pull request; for a fork's, as it is on the target branch. Either way it judges the
+// files as they would be after the merge. A function that needs a machine runs on one of mek's, with mek's tools and no network. A call to a
 // function mek doesn't have refuses the whole run, so call only what mek's docs/design.md ("What a
 // pipeline can call") says is built.
 //
 // Only in ci.yml, because of what it runs on or signs:
-// - `cross`: macOS and Windows lints with this repository's own scripts, and the loom tests.
+// - `cross`: the loom tests. Its macOS and Windows lints run here too, with mek's tools.
 // - `bit-exact`: the same bits on x86 and ARM, so it needs a machine of each.
 // - `attest`: the signed statement on the pull request's head commit, against the base's allowlist.
 //
@@ -49,6 +50,7 @@ const { rust } = await plan({
     "ci/vm/**",
     "docs/**",
     "fuzz/**",
+    "lychee.toml",
     "mek/**",
     "repo-rules.toml",
     "scripts/**",
@@ -139,8 +141,25 @@ await Promise.all([
   shellLint({ tools: ["shellcheck", "actionlint"] }),
   shellTest({ paths: ["scripts/*.test.sh", "scripts/*/*.test.sh"] }),
 
-  // `lint`.
-  clippy({ when: rust, sets: [{ name: "linux", profile: "ci" }] }),
+  // `lint`, and `cross`'s two lints.
+  clippy({
+    when: rust,
+    sets: [
+      { name: "linux", profile: "ci" },
+      // ring's build script compiles C, which mek has no compiler for on this target. A check never
+      // links, so `true` stands in, as scripts/stub-cc.sh does for scripts/cross-clippy.sh.
+      {
+        name: "mac",
+        profile: "ci",
+        target: "aarch64-apple-darwin",
+        features: "all",
+        env: { CC_aarch64_apple_darwin: "true", AR_aarch64_apple_darwin: "true" },
+      },
+      { name: "windows", profile: "ci", target: "x86_64-pc-windows-msvc", features: "all" },
+    ],
+  }),
+  // `lint`'s `cargo doc`: broken intra-doc links fail.
+  docs({ when: rust, profile: "ci" }),
   // `test`, and `eval`: `tot gate` on the committed models is a test
   // (gate_passes_the_committed_models in apps/tot/tests/e2e.rs).
   test({ when: rust, profile: "ci", env: { PBT_FAILURE_DIR: "none", PBT_SEED: "20261212" }, filter }),
