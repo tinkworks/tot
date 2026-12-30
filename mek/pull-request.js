@@ -16,7 +16,7 @@
 // - `cargo deny`: `dependencyPolicy()`.
 // - `cargo shear`: `unusedDependencies()`.
 // - `scripts/check-unsafe.sh`: `checkUnsafe()`.
-// - TLC on docs/verification/ModelSwap.tla: `verify({ check: "tla" })`.
+// - tlala on docs/verification/ModelSwap.tla: `verify({ check: "tla" })`.
 // - the `semver` job: `publicApi()`.
 // - what merging would release: `release({ changelog })`.
 //
