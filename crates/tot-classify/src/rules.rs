@@ -97,7 +97,7 @@ fn kani_trigger(path: &str) -> bool {
     config.plan(std::slice::from_ref(&path.to_owned())).checks.get("kani").is_some_and(|check| check.run)
 }
 
-/// The formal checks a change to `path` reruns: TLC and loom as `ci-verdict.toml` says, and the
+/// The formal checks a change to `path` reruns: tlala and loom as `ci-verdict.toml` says, and the
 /// Kani harnesses of its crate (or every harness crate for the tool's own paths), read from the
 /// checkout at `root`.
 pub fn formal(root: &Path, path: &str) -> Vec<Formal> {
