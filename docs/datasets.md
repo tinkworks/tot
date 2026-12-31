@@ -313,6 +313,10 @@ input, and `fuzz/fuzz_targets/dataset_parse.rs`, `record_parse.rs` and `record_f
   `other` if not ([#144](https://github.com/tinkworks/tot/issues/144)), as records with their text. It
   has the schema of the private decisions dataset and none of its content. Its generator is
   `tools/datasets/gen_decisions_example.py`.
+- [`datasets/shell-alert-example/`](../datasets/shell-alert-example/DATASHEET.md), version 1.0.0: 600
+  made-up questions of a hook that checks shell commands, `real` if the owner said no and `false_alarm` if
+  yes, as records without text. It has the schema that waaagh exports real answers in
+  ([recipe](recipes/shell-alert.md)). Its generator is `tools/datasets/gen_shell_alert_example.py`.
 
 ### Datasets built locally
 

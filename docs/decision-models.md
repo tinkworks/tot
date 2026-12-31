@@ -10,7 +10,7 @@ owner's own session logs. The starting rule was that a decision is good
 when it was implemented; section 2 refines it.
 
 The logs and every dataset built from them stay on the owner's machine. This document gives the
-method and counts only.
+method and counts only. [decision-data.md](decision-data.md) plans the datasets, with a later pass over the logs.
 
 ## Decided
 
