@@ -38,8 +38,8 @@ Time the examples here and put the result in [benchmarks.md](benchmarks.md).
 ## Placement
 
 No check gets a per-PR job of its own. Each is a step inside a job that already runs, gated on the
-paths it checks (`ci-verdict plan` and `ci-verdict kani` decide `rust`, `tla`, `loom` and the Kani
-crates), and the slow configurations run in the nightly `Properties` workflow's `formal` job:
+paths it checks (`ci-verdict plan` and `ci-verdict kani` decide `rust`, `tla`, `lean`, `loom` and the
+Kani crates), and the slow configurations run in the nightly `Properties` workflow's `formal` job:
 
 | Check | Step in | Runs on a PR when | Pushes to main | Nightly (`properties.yml`) |
 | --- | --- | --- | --- | --- |
