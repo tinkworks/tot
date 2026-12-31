@@ -156,6 +156,19 @@ paths = [
     "scripts/verify.sh",
 ]
 
+# `tlala prove` on the Lean proofs (docs/verification.md).
+[check.lean]
+paths = [
+    ".github/workflows/ci.yml",
+    "ci/tools.sha256",
+    "ci/tools.txt",
+    "docs/verification/*.lean",
+    "scripts/ci/pinned-binary.sh",
+    "scripts/ci/pinned-lean.sh",
+    "scripts/ci/tools.sh",
+    "scripts/verify.sh",
+]
+
 # The loom model tests. A path names each file with `cfg(loom)` tests and its crate's manifest: a
 # new one needs its own line here (docs/verification.md, crates/tot-classify's test).
 [check.loom]

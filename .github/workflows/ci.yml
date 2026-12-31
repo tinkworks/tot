@@ -71,9 +71,9 @@ jobs:
       - id: changes
         run: |
           if [[ "$EVENT" == pull_request ]]; then
-            ci-verdict plan --base HEAD^1 --check tla
+            ci-verdict plan --base HEAD^1 --check tla --check lean
           else
-            ci-verdict plan --all --check tla
+            ci-verdict plan --all --check tla --check lean
           fi
         env:
           EVENT: ${{ github.event_name }}
@@ -135,6 +135,15 @@ jobs:
           # (properties.yml).
           if [[ "$TLA" == true ]]; then checks+=(tla 'scripts/verify.sh --require tla'); fi
           scripts/ci/together.sh "${checks[@]}"
+      # The Lean proofs, with `tlala prove`. Lean is 0.7 GB, so only when a proof or its checker
+      # changes (ci-verdict.toml). Not in target/.
+      - name: Lean proofs
+        if: steps.changes.outputs.lean == 'true'
+        run: |
+          bin=$(scripts/ci/pinned-lean.sh)
+          PATH="$(dirname "$bin"):$PATH" scripts/verify.sh --require lean
+        env:
+          PINNED_DIR: ${{ runner.temp }}/tools
       # The committed dataset and model must still be exactly what their generators write (#76).
       - name: Generated artifacts match their generators
         run: scripts/ci/check-generated.sh

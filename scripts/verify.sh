@@ -7,12 +7,13 @@
 #   scripts/verify.sh [--require] tla-all           every config, the nightly <Spec>.<name>.cfg too
 #   scripts/verify.sh [--require] loom              each crate's `loom_tests`, under --cfg loom
 #   scripts/verify.sh [--require] kani [crate...]   Kani harnesses (default: every crate with one)
-#   scripts/verify.sh [--require] lean              Lean 4 on docs/verification/*.lean
+#   scripts/verify.sh [--require] lean              `tlala prove` on docs/verification/*.lean
 #
-# tla and tla-all download the pinned tlala (ci/tools.txt, SHA-256 in ci/tools.sha256,
+# tla, tla-all and lean download the pinned tlala (ci/tools.txt, SHA-256 in ci/tools.sha256,
 # https://github.com/tinkworks/tlala) to target/tools/ on first use, or set TLALA to one. Kani: `cargo install
 # --locked kani-verifier@<ci/tools.txt version> && cargo kani setup`. Everything they write goes
-# under target/: builds in target/loom and target/kani.
+# under target/: builds in target/loom and target/kani. lean needs `lean` on PATH (CI:
+# scripts/ci/pinned-lean.sh).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
@@ -33,12 +34,17 @@ missing() {
   exit 0
 }
 
+# Sets TLALA to the pinned tlala, unless it names one already.
+find_tlala() {
+  if [[ -z "${TLALA:-}" ]]; then
+    TLALA=$(scripts/ci/pinned-binary.sh tinkworks/tlala) || { echo "$cmd: no tlala" >&2; exit 1; }
+  fi
+}
+
 # tlala on each config; its exit status is non-zero on a violation, a deadlock or a spec it can't check.
 tla() {
-  local all=$1 bin=${TLALA:-} cfg base spec failed=0 checked=0
-  if [[ -z "$bin" ]]; then
-    bin=$(scripts/ci/pinned-binary.sh tinkworks/tlala) || { echo "tla: no tlala" >&2; exit 1; }
-  fi
+  local all=$1 cfg base spec failed=0 checked=0
+  find_tlala
   for cfg in docs/verification/*.cfg; do
     [[ -e "$cfg" ]] || continue
     base=$(basename "$cfg" .cfg)
@@ -47,7 +53,7 @@ tla() {
     echo "== tlala check $cfg"
     checked=$((checked + 1))
     # On a violation it prints the counterexample.
-    "$bin" check "docs/verification/$spec.tla" --config "$cfg" 2>&1 || failed=1
+    "$TLALA" check "docs/verification/$spec.tla" --config "$cfg" 2>&1 || failed=1
   done
   ((checked)) || { echo "tla: no config to check in docs/verification/" >&2; return 1; }
   return $failed
@@ -86,13 +92,20 @@ case "$cmd" in
     ;;
   lean)
     command -v lean >/dev/null || missing lean lean
+    find_tlala
+    # Exits non-zero on an error, `sorry`, an axiom beyond Lean's own three, or a proof leanchecker rejects
+    # (plain `lean` exits 0 on `sorry`).
+    checked=0
     for f in docs/verification/*.lean; do
-      echo "== lean $f"
-      lean "$f" || exit 1
+      [[ -e "$f" ]] || continue
+      echo "== tlala prove $f"
+      checked=$((checked + 1))
+      "$TLALA" prove "$f" || exit 1
     done
+    ((checked)) || { echo "lean: no proof in docs/verification/" >&2; exit 1; }
     ;;
   *)
-    sed -n '2,16s/^# \{0,1\}//p' "$0" >&2
+    sed -n '2,17s/^# \{0,1\}//p' "$0" >&2
     exit 2
     ;;
 esac
