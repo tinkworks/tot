@@ -14,7 +14,7 @@ model of `tot_model`'s `Decision` (`crates/tot-model/src/decision.rs`):
 
 This file covers the current decision path, not the proposed runtime model swap: that is
 `ModelSwap.tla`. `docs/verification.md` says how each is checked and how to run Lean:
-`scripts/verify.sh lean` (or `lean docs/verification/Decision.lean`).
+`scripts/verify.sh lean`.
 -/
 
 namespace TotVerification
