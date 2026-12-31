@@ -12,7 +12,7 @@ either don't finish or need a proof project nobody maintains.
 | Unit, property and model tests (tear) | every parser, codec and state machine | `props`/`model` modules ([development.md](development.md#property-and-model-tests)) | every Rust change, fixed seed | up to 50,000 cases a test, random seed ([how many](development.md#how-many-cases)) |
 | Fuzzing (`cargo fuzz`) | parsers of network input | `fuzz/` ([fuzzing.md](fuzzing.md)) | 30 s per target, when a fuzzed parser changes | 10 min per target <!-- strip:fuzz --> |
 | TLA+ (`tlala check`) | a design with several actors and crash exits, before its code | [`ModelSwap.tla`](verification/ModelSwap.tla): proposed model load/swap | safety config, when a spec changes | every config, liveness included |
-| Lean 4 | two invariants on the current decision path | [`Decision.lean`](verification/Decision.lean): a decision carries a non-empty explanation; the verdict is `margin >= threshold` | documented command (`scripts/verify.sh lean`); Lean is not installed on CI runners | — |
+| Lean 4 | two invariants on the current decision path | [`Decision.lean`](verification/Decision.lean): a decision carries a non-empty explanation; the verdict is `margin >= threshold` | `tlala prove` in `ci.yml` `static` (`scripts/verify.sh lean`) | — |
 | loom | a lock-free protocol's atomic steps, in one dependency-free module | `tot_core::quota`: a request budget | when that module changes | every loom test |
 
 Climb only as far as the bug needs. Tests and fuzzing cover what can be run; a TLA+ spec covers a design
@@ -44,6 +44,7 @@ crates), and the slow configurations run in the nightly `Properties` workflow's 
 | Check | Step in | Runs on a PR when | Pushes to main | Nightly (`properties.yml`) |
 | --- | --- | --- | --- | --- |
 | `tlala check`, `<Spec>.cfg` | `ci.yml` `static` | `docs/verification/`, `scripts/verify.sh`, the scripts that fetch it, `ci.yml` or the tool pins change | yes | every `*.cfg` |
+| `tlala prove`, `*.lean` | `ci.yml` `static` | a proof, `scripts/verify.sh`, the scripts that fetch Lean and tlala, `ci.yml` or the tool pins change | yes | no |
 | loom | `ci.yml` `cross` | a file with `cfg(loom)` tests, its crate's manifest, the lockfile, `scripts/verify.sh` or `ci.yml` changes | yes | yes |
 | Kani | `ci.yml` `lint` | never | a source file of a crate with `cfg(kani)` harnesses changes: that crate's harnesses | every harness |
 
@@ -55,7 +56,7 @@ scripts/verify.sh tla                # tlala on each <Spec>.cfg (fetches the pin
 scripts/verify.sh tla-all            # every config, liveness included
 scripts/verify.sh loom               # each crate's loom_tests, under --cfg loom
 scripts/verify.sh kani [crate...]    # Kani harnesses (default: every crate with one)
-scripts/verify.sh lean               # Lean 4 checks in docs/verification/ (needs `lean` on PATH)
+scripts/verify.sh lean               # tlala prove on docs/verification/*.lean (needs `lean` on PATH)
 git diff --name-only --no-renames origin/main... | "$(scripts/ci/pinned-binary.sh tinkworks/ci-verdict)" plan --paths -   # which checks it touches
 ```
 
@@ -109,9 +110,9 @@ current decision path that must never break, over a small model of `tot_model`'s
 a decision always has an explanation (the type requires a mandatory `Explanation` with a
 non-empty `terms` list), and the verdict compares the raw margin with the threshold as stated
 (`positive` is `margin >= threshold`; theorems give both directions). It is checked with
-`scripts/verify.sh lean` (or `lean docs/verification/Decision.lean`) using Lean 4 (checked with
-4.37.0). Lean is not installed on CI runners, so this is a documented local check rather than a
-CI gate; TLA+ covers the proposed model-swap design and Lean covers these current decision
+`scripts/verify.sh lean`, which runs `tlala prove`: unlike plain `lean`, it fails on `sorry`, on
+an axiom beyond Lean's own three and on a proof `leanchecker` rejects. CI runs it with the Lean that
+`scripts/ci/pinned-lean.sh` pins, when a proof or what checks it changes; TLA+ covers the proposed model-swap design and Lean covers these current decision
 invariants. The exact `f64` arithmetic is pinned by `tot-model`'s golden and `bit_exact` tests.
 
 ## loom: lock-free protocols
