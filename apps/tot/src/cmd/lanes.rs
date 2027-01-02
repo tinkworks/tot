@@ -379,7 +379,7 @@ fn histories(mut reviews: Vec<Review>) -> BTreeMap<u64, History> {
                 }
             }
             let fix_round = pass || standing.values().any(|v| matches!(v, Verdict::FixFirst | Verdict::Rethink));
-            let first = list.first().map(|r| r.time.clone()).unwrap_or_default();
+            let first = list.first().map_or_default(|r| r.time.clone());
             (pr, History { first, rows: distinct.len(), fix_round })
         })
         .collect()

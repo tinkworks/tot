@@ -45,7 +45,7 @@ fn check_metrics(m: &Metrics, costs: Option<Costs>) {
     prop_assert_eq!(c.true_positives + c.false_positives + c.true_negatives + c.false_negatives, m.examples);
     prop_assert_eq!(c.true_positives + c.false_negatives, m.positives);
     prop_assert_eq!(c.false_positives + c.true_negatives, m.negatives);
-    let ratio = |a: u64, b: u64| (b > 0).then(|| a as f64 / b as f64);
+    let ratio = |a: u64, b: u64| (b > 0).then_some(a as f64 / b as f64);
     prop_assert_eq!(m.precision, ratio(c.true_positives, c.true_positives + c.false_positives));
     prop_assert_eq!(m.recall, ratio(c.true_positives, m.positives));
     prop_assert_eq!(m.f1, ratio(2 * c.true_positives, 2 * c.true_positives + c.false_positives + c.false_negatives));

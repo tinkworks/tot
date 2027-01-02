@@ -157,7 +157,7 @@ pub(crate) fn run(a: Args) -> anyhow::Result<()> {
     let datasets = datasets_by_id(&found.datasets);
     let (mut gated, mut failed, mut without) = (0_usize, 0_usize, 0_usize);
     for eval_dir in &found.evals {
-        let name = eval_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = eval_dir.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
         let model = eval_dir.with_file_name(name.strip_suffix(".eval").unwrap_or(&name));
         if !eval_dir.join(BASELINE_FILE).exists() {
             without += 1;
