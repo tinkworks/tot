@@ -205,6 +205,8 @@ cargo run -q -p tot-classify -- trace target/strace.txt --report
 `cross` lints the macOS and Windows code. Its toolchain has a cache entry of its own that holds those
 two targets' standard libraries, so nothing downloads them again. Its workspace-crate entry holds
 both targets' profile directories, so a pull request relints only the crates it changed, for each.
+Its last step compiles the workspace with the oldest Rust we promise ([development.md](development.md#msrv)),
+after the caches are saved, so none of them has anything of that compiler.
 
 ## My PR is red: is it me?
 

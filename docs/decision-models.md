@@ -444,9 +444,9 @@ Not filed. The owner decides whether and how they go upstream.
 
 ### Toolchain
 
-Rune builds on Rust 1.99.1 and edition 2024. tot is on 1.99.1 too. The owner's rule is that
-libraries others consume stay on 1.99, so `tenz`, `lorz` and `runz` are built and tested on 1.99.1
-and use no newer feature. Two things follow:
+Rune builds on Rust 1.99.1 and edition 2024. tot is built and tested with 1.101.0 and promises 1.99
+(`rust-version`), which CI compiles it with too. The owner's rule is that libraries others consume
+promise 1.99 until Rune moves, so `tenz`, `lorz` and `runz` use no newer feature. Two things follow:
 
 - Every dependency must build on 1.99.1. burn, `safetensors` and `tokenizers` have to be checked
   first; one that needs a newer compiler is pinned to an older release or left out.

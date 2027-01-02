@@ -121,6 +121,9 @@ scripts/check-unsafe.sh      # unsafe only in listed boundary crates, with SAFET
 scripts/ci/repo-rules.sh origin/main   # repo-rules.toml
 ```
 
+The workspace is built with the Rust in `rust-toolchain.toml` and promises an older one, `rust-version`. CI compiles it with
+that one too (`cargo +1.99.1 check`): use nothing newer.
+
 After any change: `cargo c && cargo lint && cargo t`. Before pushing: `scripts/prepush.sh`.
 
 When few crates changed, a quicker check (`cargo install one-unit --version 0.3.7 --locked`):

@@ -71,17 +71,16 @@ So code that reads repository files resolves the path at run time:
 
 ## MSRV
 
-The minimum supported Rust version follows the pinned toolchain: `rust-version` in `Cargo.toml`
-is `rust-toolchain.toml`'s `channel` without the patch, and `clippy.toml`'s `msrv` matches it
-(the `msrv` rule in `repo-rules.toml`, which CI's `static` job checks). Resolver 3 picks
-dependency versions compatible with `rust-version`, so a wrong value silently changes resolution.
+The workspace is built and tested with the Rust in `rust-toolchain.toml`. It promises an older one, `rust-version` in
+`Cargo.toml`: 1.99, because Rune pins 1.99.1 and an app on Rune must be able to use these crates. Use nothing newer.
 
-Bump them together. Dependabot's `rust-toolchain` PR is the
-prompt to do that, not something to merge alone.
+- `clippy.toml`'s `msrv` is the same version, so clippy reports a newer part of the standard library.
+- CI's `cross` job compiles the workspace with that one as its last step, and `tot-core` and `tot-model` alone too.
+- The `msrv` rule in `repo-rules.toml`, which CI's `static` job checks, compares these with `rust-version`.
 
-A library crate meant for crates.io may declare an older `rust-version`. It then needs a CI job
-that installs that toolchain and runs `cargo check -p <crate> --all-targets`, so the claim is
-tested.
+Resolver 3 picks dependency versions compatible with `rust-version`, so a wrong value silently changes resolution.
+Dependabot proposes a newer toolchain; `MODULE.bazel` and `ci/Dockerfile` then move by hand in the same pull request (two
+more rules compare them). The promise moves by hand, in all its places together, when Rune moves.
 
 ## Lints
 

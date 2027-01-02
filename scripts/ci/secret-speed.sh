@@ -22,7 +22,7 @@ dataset=datasets/secret-vs-not
 rev=$(scripts/ci/tools.sh version perf-report)
 tool=$work/perf-report-$rev
 if [[ ! -x $tool/bin/perf-report ]]; then
-  # Its rust-version is newer than our toolchain, which builds it all the same.
+  # Its rust-version may be newer than our toolchain, which builds it all the same.
   cargo install --quiet --locked --ignore-rust-version --root "$tool" \
     --git https://github.com/tinkworks/perf-report --rev "$rev" perf-report
 fi
