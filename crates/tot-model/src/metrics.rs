@@ -323,7 +323,7 @@ fn count(n: usize) -> u64 {
 }
 
 fn ratio(a: u64, b: u64) -> Option<f64> {
-    (b > 0).then(|| a as f64 / b as f64)
+    (b > 0).then_some(a as f64 / b as f64)
 }
 
 /// The metrics of rows already in report order (margin descending, negatives first in a tie).
@@ -343,7 +343,7 @@ fn metrics(rows: &[Scored], threshold: f64, costs: Option<Costs>) -> Metrics {
     let (tp, fp, fn_) = (c.true_positives, c.false_positives, c.false_negatives);
     let cost = costs.map(|k| {
         let total = k.false_positive * fp as f64 + k.false_negative * fn_ as f64;
-        Cost { total, per_example: (examples > 0).then(|| total / examples as f64) }
+        Cost { total, per_example: (examples > 0).then_some(total / examples as f64) }
     });
     Metrics {
         examples,
@@ -453,11 +453,11 @@ fn calibration(rows: &[Scored]) -> Calibration {
             lower: f64::from(i) / f64::from(CALIBRATION_BINS),
             upper: f64::from(i + 1) / f64::from(CALIBRATION_BINS),
             count,
-            mean_predicted: (count > 0).then(|| sum / count as f64),
+            mean_predicted: (count > 0).then_some(sum / count as f64),
             observed_rate: ratio(hit, count),
         })
         .collect();
-    Calibration { brier: (!rows.is_empty()).then(|| squared / rows.len() as f64), bins }
+    Calibration { brier: (!rows.is_empty()).then_some(squared / rows.len() as f64), bins }
 }
 
 impl Report {

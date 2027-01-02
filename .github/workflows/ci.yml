@@ -324,6 +324,16 @@ jobs:
           deps: ${{ steps.setup.outputs.deps }}
           deps-key: ${{ steps.setup.outputs.deps-key }}
           deps-path: ${{ steps.setup.outputs.deps-path }}
+      # The oldest Rust we promise (`rust-version`). repo-rules compares the version here with the promise. Last, and in a target
+      # directory of its own, so that no cache main saves has anything of it.
+      - name: The oldest Rust we promise
+        if: steps.changes.outputs.rust == 'true'
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          cargo +1.99.1 check --locked --workspace --target-dir "$RUNNER_TEMP/oldest"
+          # The workspace's own programs turn on features of dependencies that somebody who uses a library alone doesn't get.
+          cargo +1.99.1 check --locked -p tot-core --target-dir "$RUNNER_TEMP/oldest"
+          cargo +1.99.1 check --locked -p tot-model --target-dir "$RUNNER_TEMP/oldest"
 
   # crates.io semver: a PR must not break the public API of a crate that is already published
   # (release-plan publish api; README "Releases → crates.io"). An intended

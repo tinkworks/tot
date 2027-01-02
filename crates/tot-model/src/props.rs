@@ -193,7 +193,7 @@ fn decisions_are_deterministic_and_explained() {
                 }
             };
             cx.collect("decided");
-            prop_assert_eq!(d.margin().to_bits(), m.margin(&x).map(f64::to_bits).unwrap_or_default());
+            prop_assert_eq!(d.margin().to_bits(), m.margin(&x).map_or_default(f64::to_bits));
             prop_assert_eq!(d.positive(), d.margin() >= d.margin_threshold());
             match (d.explanation(), m.body()) {
                 (Explanation::Linear { bias, contributions }, Body::Linear(_)) => {
